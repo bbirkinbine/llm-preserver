@@ -101,7 +101,12 @@ def test_the_doc_stop_names_the_model_directory(archive, fake_hub_factory):
     assert str(model_dir(archive)) in str(excinfo.value)
 
 
-def test_refresh_docs_replaces_changed_doc_and_relocks(archive, fake_hub_factory):
+def test_refresh_docs_replaces_changed_doc_and_relocks(archive, fake_hub_factory, monkeypatch):
+    import datetime
+
+    import llm_preserver.supersede as supersede
+
+    monkeypatch.setattr(supersede, "utc_today", lambda: datetime.date(2026, 11, 20))
     do_pull(archive, make_client(fake_hub_factory))
     new_readme = b"# tiny-chat quantized, v2\n"
     changed = make_client(
@@ -119,7 +124,15 @@ def test_refresh_docs_replaces_changed_doc_and_relocks(archive, fake_hub_factory
     assert entry.size == len(new_readme)
     manifest = (model_dir(archive) / "manifest-sha256.txt").read_text(encoding="utf-8")
     assert hashlib.sha256(new_readme).hexdigest() in manifest
-    assert hashlib.sha256(README_BYTES).hexdigest() not in manifest
+    # Spec 0027 criterion 9: the archived card is kept, not discarded —
+    # it moves aside under a dated name, stays locked, and stays recorded.
+    kept_rel = f"{DOCS_REL}/README.md.superseded-2026-11-20"
+    kept = model_dir(archive) / kept_rel
+    assert kept.read_bytes() == README_BYTES
+    assert kept.stat().st_mode & 0o222 == 0
+    assert files[kept_rel].sha256 == hashlib.sha256(README_BYTES).hexdigest()
+    assert files[kept_rel].superseded_from == f"{DOCS_REL}/README.md"
+    assert f"{hashlib.sha256(README_BYTES).hexdigest()}  {kept_rel}" in manifest
 
 
 def test_refresh_docs_never_replaces_changed_weights(archive, fake_hub_factory):

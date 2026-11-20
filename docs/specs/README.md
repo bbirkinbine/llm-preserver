@@ -56,6 +56,7 @@ line; the source of truth is the spec file, this is a rendered cache. Run
 - ~~[0025 — Same-Repo Pull Guard](0025-same-repo-pull-guard.md)~~  (shipped (PR #60))
 - ~~[0026 — Pull Progress](0026-pull-progress.md)~~  (shipped (PR #74))
 - [0002 — Runtime views](0002-runtime-views.md)  (paused) — depends on 0001
+- [0027 — Replace Changed Files](0027-replace-changed-files.md)  (shipping (PR pending; live check owed))
 <!-- specs-status:end -->
 
 ## Numbering

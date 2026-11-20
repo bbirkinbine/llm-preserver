@@ -135,7 +135,14 @@ def test_the_whole_repo_prompt_names_the_repo_being_pulled(archive, fake_hub_fac
     assert (archive / "models" / "acme" / "tiny-orig" / "hf-snapshot" / "config.json").is_file()
 
 
-def test_refresh_docs_replaces_changed_in_tree_doc_under_all(archive, fake_hub_factory):
+def test_refresh_docs_replaces_changed_in_tree_doc_under_all(
+    archive, fake_hub_factory, monkeypatch
+):
+    import datetime
+
+    import llm_preserver.supersede as supersede
+
+    monkeypatch.setattr(supersede, "utc_today", lambda: datetime.date(2026, 11, 20))
     do_pull_all(archive, make_snapshot_client(fake_hub_factory))
     new_readme = b"# tiny original, revised\n"
     changed = make_snapshot_client(
@@ -152,7 +159,12 @@ def test_refresh_docs_replaces_changed_in_tree_doc_under_all(archive, fake_hub_f
     assert files["hf-snapshot/README.md"].sha256 == hashlib.sha256(new_readme).hexdigest()
     manifest = (model_dir(archive) / "manifest-sha256.txt").read_text(encoding="utf-8")
     assert hashlib.sha256(new_readme).hexdigest() in manifest
-    assert hashlib.sha256(README_BYTES).hexdigest() not in manifest
+    # Spec 0027 criterion 9: the archived card is kept under a dated
+    # name in the tree, still locked and recorded, not discarded.
+    kept_rel = "hf-snapshot/README.md.superseded-2026-11-20"
+    assert (model_dir(archive) / kept_rel).read_bytes() == README_BYTES
+    assert files[kept_rel].superseded_from == "hf-snapshot/README.md"
+    assert f"{hashlib.sha256(README_BYTES).hexdigest()}  {kept_rel}" in manifest
 
 
 def test_refresh_docs_under_all_never_replaces_a_changed_weight(archive, fake_hub_factory):

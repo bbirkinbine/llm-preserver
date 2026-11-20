@@ -25,7 +25,7 @@ from llm_preserver.pull_preflight import human_size, require_disk_budget
 from llm_preserver.pull_prepare import STAGING_DIRNAME, PullPreparation, prepare_pull
 from llm_preserver.pull_progress import PullProgress
 from llm_preserver.pull_record import update_record, write_manifest
-from llm_preserver.pull_transfer import download_and_archive
+from llm_preserver.pull_transfer import download_and_archive, relock_recovered
 from llm_preserver.records import FileEntry, Role, save_record
 from llm_preserver.render import clean_text
 from llm_preserver.staging_cleanup import discard_staging_leaf
@@ -96,6 +96,7 @@ def pull_model(
     base_model: str | None = None,
     repo_info: RepoInfo | None = None,
     refresh_docs: bool = False,
+    replace: Sequence[str] = (),
     select_all: bool = False,
     confirm: ConfirmCallback,
     on_transfer_start: Callable[[str], None] | None = None,
@@ -122,7 +123,10 @@ def pull_model(
             None fetches it here.
         refresh_docs: Replace changed upstream *doc* files (unlock,
             replace, re-record, re-lock). Weight paths never honor
-            this flag — a changed weight remains a hard stop.
+            this flag — a changed weight remains a hard stop. The
+            archived copy is kept under a dated name (spec 0027).
+        replace: ``--replace`` patterns (hub paths): replace matching
+            changed non-weight files, keeping the archived copy.
         select_all: Full snapshot (spec 0004; CLI flag
             ``--whole-repo``): the selection is the repo's whole
             tree, kept at its in-tree paths. Every mode asks the
@@ -184,6 +188,7 @@ def pull_model(
             include=include,
             repo_info=repo_info,
             refresh_docs=refresh_docs,
+            replace=replace,
             select_all=select_all,
             confirm=confirm,
             pin_archived_commit=pin_archived_commit,
@@ -202,7 +207,7 @@ def pull_model(
         # over-budget pull before asking anyone to confirm it. One disk
         # read (prepare's) backs both the figure shown and the decision.
         require_disk_budget(archive_root, prep.needed_bytes, prep.disk_free)
-        if not prep.plan.to_download and not prep.plan.adopted:
+        if not (prep.plan.to_download or prep.plan.adopted or prep.plan.recovered):
             # Nothing to *download* — but ``--role`` and ``--base-model``
             # are record edits, not downloads, and already-archived is
             # exactly when a curator wants to correct a lineage claim. The
@@ -239,7 +244,8 @@ def pull_model(
         if prep.plan.to_download and on_transfer_start is not None:
             on_transfer_start(f"{prep.creator}/{prep.name}")
         try:
-            new_entries: list[FileEntry] = list(prep.plan.adopted)
+            relock_recovered(prep.model_dir, prep.plan.recovered)
+            new_entries: list[FileEntry] = [*prep.plan.adopted, *prep.plan.recovered]
             if prep.plan.to_download:
                 new_entries.extend(
                     download_and_archive(
@@ -279,5 +285,7 @@ def pull_model(
             # archive; dropping it runs *outside* the try because a cleanup
             # that cannot finish is not a failed pull (spec 0019).
             discard_staging_leaf(prep.staging_dir, keep=PULL_MARKER_FILENAME)
-        logger.info("pulled %d file(s) from %s into %s", len(new_entries), repo_id, prep.model_dir)
+        # Kept copies (spec 0027) are recorded, not pulled.
+        pulled = sum(1 for entry in new_entries if not entry.is_superseded)
+        logger.info("pulled %d file(s) from %s into %s", pulled, repo_id, prep.model_dir)
         return prep.model_dir

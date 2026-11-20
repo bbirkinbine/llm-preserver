@@ -214,16 +214,36 @@ Options:
   Without it the model is archived role-less and shows under
   "(no role)" in `status` until you assign one.
 - `--refresh-docs` — replace documentation files whose upstream
-  content changed: the superseded doc is unlocked, replaced with the
-  newly downloaded and hashed version, re-locked, and the record and
-  manifest are updated. Applies to doc paths only — a changed
-  *weight* is always a hard stop, flag or no flag. You are not expected
-  to reach for this pre-emptively: the stop that needs it prints the
-  full command with the flag already in it (see "A changed
-  documentation file hands you the command that resolves it" below).
-  Note that replacing a model card discards the copy you archived —
-  if the card as of your pull date has provenance value, copy it out
-  first.
+  content changed. The archived copy is **kept**, not discarded
+  (spec 0027): it is renamed in place to
+  `<name>.superseded-YYYY-MM-DD` (UTC date), stays locked, and stays
+  in the record and manifest as a superseded copy, and the new version
+  is downloaded, hashed, locked and recorded beside it. Applies to doc
+  paths only. A changed *weight* is always a hard stop, flag or no
+  flag. You are not expected to reach for this pre-emptively: the stop
+  that needs it prints the full command with the flag already in it
+  (see "A changed documentation file hands you the command that
+  resolves it" below).
+- `--replace PATTERN` — replace a changed file that is neither a
+  weight nor a doc (a chat template, `generation_config.json`, a
+  tokenizer config). Repeatable, and uses the `--include` pattern
+  language, matched against **hub** paths (`chat_template.jinja`, not
+  `hf-snapshot/chat_template.jinja`). Only matching files are
+  replaced, and the old copy is kept under a dated name exactly as with
+  `--refresh-docs`. Weights are never replaced: `--replace '*'` means
+  "every changed file that is not a weight". The weight list covers
+  `.gguf`, `.safetensors`, `.bin`, `.pt`, `.pth`, `.onnx`,
+  `.onnx_data`, `.h5`, `.msgpack`, `.ckpt`, `.ot`, `.llamafile`,
+  `.ggml`, `.keras`, `.pdparams`, `.tflite`, `.mlmodel`, `.nemo`,
+  `.npz` and `.engine`. It also covers split shapes of GGUF and
+  safetensors files (`model.gguf-split-a`, `model.gguf.part1of2`,
+  `model.safetensors.part1`). `.pkl` is deliberately not on it,
+  because tokenizers ship pickles too. The same list decides when a
+  selection "covers every weight file" and needs confirming. A pattern that
+  matches nothing in the selection exits 2, because that is a typo. A
+  pattern that matches only unchanged files replaces nothing. As with
+  `--refresh-docs`, the stop that needs it prints the command (see "A
+  changed file hands you the command that resolves it" below).
 - `--plan` — dry run: print what the pull would do, then exit without
   downloading or writing (see the dedicated section below).
 - `--yes` — auto-accept the size confirmation (the "pull N of M files
@@ -478,7 +498,7 @@ Behavior worth knowing:
   5651 but the hub reports size 5826 and publishes no hash to compare;
   the archive is payload-immutable — re-run with --refresh-docs, which
   replaces every documentation file whose upstream content changed, not
-  only this one
+  only this one; archived copies are kept under a dated name
   to replace every changed documentation file and finish this pull:
   llm-preserver pull unsloth/Qwen3.6-27B-MTP-GGUF /archive --include '*Q8_0*' --refresh-docs
   ```
@@ -498,9 +518,81 @@ Behavior worth knowing:
   `--refresh-docs` replaces *every* changed doc in the pull, which can
   include the LICENSE as well as the model card. The wording says so
   rather than implying a single file. Before pasting, read the
-  `replacing changed doc <path>` lines the re-run logs above its size
-  prompt: that is the full list, and the prompt is your last stop
-  (the composed command deliberately omits `--yes`).
+  `will replace changed file <path> (--refresh-docs); archived copy
+  kept as <dated name>` lines the re-run logs above its size prompt:
+  that is the full list, and the prompt is your last stop (the composed
+  command deliberately omits `--yes`).
+- **A changed file hands you the command that resolves it** (spec
+  0027). The same stop on any other file that is not a weight, such as
+  a chat template upstream fixed after release, names `--replace` and
+  prints the command with the file's hub path as the pattern
+  (glob-escaped, so it matches only that file):
+
+  ```text
+  error [integrity]: hf-snapshot/chat_template.jinja (in
+  /archive/models/tencent/Hy4-flash) is recorded with size 17250 but the
+  hub reports size 17235 and publishes no hash to compare; the archive is
+  payload-immutable — re-run with --replace naming this file to replace
+  it; the archived copy is kept under a dated name
+  to replace this file, keep the archived copy, and finish this pull:
+  llm-preserver pull tencent/Hy4-flash /archive --whole-repo --replace chat_template.jinja
+  ```
+
+  Unlike `--refresh-docs`, `--replace` affects only the files you name.
+  The stop names one file at a time: if three files changed, the
+  pasted command stops on the second, and its own recovery line adds
+  that file to the first one's `--replace`. Planning never lists every
+  conflict up front (spec 0027 non-goal). The composed command replays
+  every `--replace` and `--refresh-docs` the run already had, and so
+  does the Ctrl-C resume hint, so a resumed run never stops again on a
+  file it was told to replace.
+
+  After the replacement, the artifact holds files from two commits:
+  the new file is recorded at the pull's commit, the rest keep their
+  own. `show` prints a `Revision` column for that reason, and marks
+  each kept copy `(superseded <date>, was <path>)`. Kept copies count
+  toward `status`'s size but never toward its missing-checksum flag.
+  `verify` audits them like any other recorded file, and
+  `remove --include '<dir>/<name>.superseded-*'` deletes one when you
+  no longer want it. `--plan` marks each replacement "replaces the
+  archived copy, kept as <dated name>", with the same name the real
+  pull will use.
+
+  A replacement never deletes anything. If a pull is interrupted
+  partway through one, `verify` reports the model incomplete or invalid
+  with the dated copy as unrecorded, and re-running the same command
+  finishes the job. If the new file had already moved in, it is
+  recorded without a download. If not, the bytes still in staging are
+  reused, so nothing is fetched from the hub again while staging is
+  intact. Kept and recovered copies are re-locked before the record is
+  written.
+  If upstream changed the file *again* before the re-run, the file in
+  place is an intermediate version that nothing recorded. The re-run
+  keeps it too, under its own dated name, recorded with commit
+  `unknown`, and logs a warning saying so. Then it downloads the newest
+  version, so nothing is ever deleted. This only happens when the
+  recorded copy is found unrecorded at a dated name, which is the sign
+  of an interrupted replacement. A file that matches neither its record
+  nor the hub, with no such sign, may be damage, so the pull refuses
+  (exit 5) and points to `verify`.
+
+  A file whose name is too long to fit the dated suffix (the limit is
+  255 bytes per filename) cannot be replaced by any flag. The stop says
+  so and prints no command; the route is `remove --include` and then
+  `pull`.
+
+  When the hub publishes no hash for the file, recovery can only match
+  it by size. If upstream changes it again to a same-size version
+  before the re-run, the recovered bytes are recorded at the newer
+  commit: the same best-effort rule as every hash-less re-pull.
+
+  `--revision` and `--replace` rarely meet. The spec 0024 guard
+  refuses a `--revision` pull into an artifact recorded at a different
+  commit, and that check compares the artifact's latest commit only.
+  So the two combine after an intermediate default-branch pull that
+  advanced the artifact without touching the changed file. The stop and
+  its composed command then work as usual, and the command replays
+  `--revision <sha>`.
 <!-- Stall math source: https://github.com/huggingface/xet-core
   (Apache-2.0), xet_runtime/src/config/groups/client.rs —
   read_timeout 300s, retry_max_attempts 5, retry_base_delay 3000ms;

@@ -63,9 +63,18 @@ def pull(
         bool,
         typer.Option(
             "--refresh-docs",
-            help="Replace changed upstream documentation files (never weights).",
+            help="Replace changed upstream documentation files (never weights); "
+            "the archived copies are kept under a dated name.",
         ),
     ] = False,
+    replace: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--replace",
+            help="Replace a changed non-weight file matching this hub-path pattern "
+            "(repeatable); the archived copy is kept under a dated name.",
+        ),
+    ] = None,
     plan: Annotated[
         bool,
         typer.Option(
@@ -160,6 +169,7 @@ def pull(
         roles=tuple(role or ()),
         base_model=base_model,
         refresh_docs=refresh_docs,
+        replace=list(replace or []),
         plan=plan,
         yes=yes,
         hf_logging=hf_logging,

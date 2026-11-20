@@ -10,14 +10,16 @@ and writing the file lives in ``records.io``.
 
 import datetime
 import re
-from collections.abc import Sequence
 from pathlib import PurePosixPath
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-RECORD_SCHEMA_VERSION = 4
-"""Schema v4 (issue #69): ``diffusion``, ``video`` and ``image`` roles.
+RECORD_SCHEMA_VERSION = 5
+"""Schema v5 (spec 0027): ``FileEntry.superseded_from`` and
+``superseded_on`` mark a copy a replacement moved aside. A v4 tool
+still loads such a record (extras are preserved) and flags it as newer.
+v4 (issue #69): ``diffusion``, ``video`` and ``image`` roles.
 Bumped so a v3 tool, which rejects those values, reports the record as
 newer rather than as corrupt. v3 (spec 0017) added ``base_model`` and
 ``base_model_source``. v1-v3 records still load — every change so far
@@ -97,6 +99,11 @@ class FileEntry(_PreservingModel):
             which tracks the most recent pull: per-file pins mean a
             merged artifact never implies older files were resolved at
             a newer commit. None when unknown (e.g. a v1 record).
+        superseded_from: For a copy a replacement moved aside (spec
+            0027), the path it occupied before the move; None for a
+            live file. Checked by the same validator as ``path``.
+        superseded_on: UTC date of that replacement; set exactly when
+            ``superseded_from`` is.
     """
 
     path: str
@@ -105,6 +112,28 @@ class FileEntry(_PreservingModel):
     source: FileSource
     provenance: Provenance | None = None
     revision: str | None = Field(default=None, pattern=_COMMIT_HASH_PATTERN)
+    superseded_from: str | None = None
+    superseded_on: datetime.date | None = None
+
+    @property
+    def is_superseded(self) -> bool:
+        """Whether this entry is a copy a replacement moved aside."""
+        return self.superseded_from is not None
+
+    @model_validator(mode="after")
+    def _superseded_fields_agree(self) -> "FileEntry":
+        """Require both superseded fields or neither, never a self-reference."""
+        if (self.superseded_from is None) != (self.superseded_on is None):
+            raise ValueError("superseded_from and superseded_on must be set together")
+        if self.superseded_from is not None and self.superseded_from == self.path:
+            raise ValueError("a superseded copy cannot have been superseded from its own path")
+        return self
+
+    @field_validator("superseded_from")
+    @classmethod
+    def _superseded_from_stays_in_model_dir(cls, value: str | None) -> str | None:
+        """Apply the ``path`` rules to the path a superseded copy left."""
+        return None if value is None else cls._path_stays_in_model_dir(value)
 
     @field_validator("path")
     @classmethod
@@ -260,23 +289,3 @@ class ModelRecord(_PreservingModel):
         ):
             raise ValueError(f"base_model must look like <owner>/<repo>, got {self.base_model!r}")
         return self
-
-
-def derive_artifact_provenance(files: Sequence[FileEntry]) -> Provenance:
-    """Derive an artifact's provenance from its per-file flags.
-
-    ``verified`` iff every file was independently verified against a
-    hub-declared hash; any other file state (hashed-locally, unknown)
-    demotes the artifact to ``hashed-locally``. This keeps ``verified``
-    strictly honest while a hash-less README cannot pretend the weights
-    were never checked — per-file flags carry the detail (spec 0003).
-
-    Args:
-        files: The artifact's file entries.
-
-    Returns:
-        The artifact-level provenance flag.
-    """
-    if files and all(entry.provenance == "verified" for entry in files):
-        return "verified"
-    return "hashed-locally"

@@ -6,6 +6,7 @@ code path a real pull executes, reports, and exits: confirmations are
 recorded as would-ask lines, never asked.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import typer
@@ -34,6 +35,7 @@ def run_plan(
     hf_logging: bool,
     requested_revision: str | None = None,
     progress: bool = False,
+    replace: Sequence[str] = (),
 ) -> None:
     """Prepare, report, and preflight a dry-run pull; write nothing.
 
@@ -47,6 +49,7 @@ def run_plan(
         roles: Roles a real pull would assign (validated here).
         base_model: Curator-asserted lineage (validated here).
         refresh_docs: Plan replacements for changed doc files.
+        replace: ``--replace`` patterns (spec 0027).
         emit_hint: Whether to print the follow-up pull command.
         hf_logging: Whether the follow-up command replays --hf-logging.
         requested_revision: The ``--revision`` value as typed, or None;
@@ -77,6 +80,7 @@ def run_plan(
         include=patterns,
         repo_info=info,
         refresh_docs=refresh_docs,
+        replace=replace,
         select_all=select_all,
         confirm=record_prompt,
         pin_archived_commit=requested_revision is not None,
@@ -101,6 +105,7 @@ def run_plan(
             roles=roles,
             base_model=base_model,
             refresh_docs=refresh_docs,
+            replace=replace,
             hf_logging=hf_logging,
             progress=progress,
             revision=None if requested_revision is None else prep.info.commit,

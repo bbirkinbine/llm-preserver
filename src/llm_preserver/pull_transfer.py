@@ -12,6 +12,7 @@ import logging
 from collections.abc import Sequence
 from pathlib import Path
 
+from llm_preserver.file_locks import rename_locked
 from llm_preserver.hashing import sha256_of
 from llm_preserver.hub import (
     HubClientProtocol,
@@ -45,11 +46,21 @@ def _move_into_archive(
 
     Consumes the exact target paths planning validated, and re-checks
     containment right before the write — the archive must be impossible
-    to escape even if an earlier check regresses. A ``--refresh-docs``
-    replacement (``replace_existing``) unlocks the superseded doc file
-    first; weight paths never plan a replacement.
+    to escape even if an earlier check regresses. A replacement
+    (``--replace`` / ``--refresh-docs``, spec 0027) first renames the
+    archived copy aside to the dated name planning chose; nothing is
+    ever overwritten, and weight paths never plan a replacement.
+
+    Returns:
+        Entries for the moved files, followed by the superseded entries
+        for the copies renamed aside.
+
+    Raises:
+        PullIntegrityError: If something already sits at a dated name
+            (it appeared after planning), or the copy to keep is gone.
     """
     entries: list[FileEntry] = []
+    kept: list[FileEntry] = []
     model_root = model_dir.resolve()
     for planned, local, digest in staged:
         target = model_dir / planned.target_rel
@@ -59,9 +70,9 @@ def _move_into_archive(
                 f"target escapes the model directory {model_dir}"
             )
         target.parent.mkdir(parents=True, exist_ok=True)
-        if planned.replace_existing and target.exists():
-            # --refresh-docs: unlock the superseded doc before replacing.
-            target.chmod(target.stat().st_mode | 0o200)
+        if planned.superseded is not None:
+            _keep_archived_copy(model_dir, model_root, target, planned.superseded.path)
+            kept.append(planned.superseded)
         size = local.stat().st_size
         local.replace(target)
         # ADR 0001 payload locking: clear write permission after the move.
@@ -77,7 +88,34 @@ def _move_into_archive(
                 revision=commit,
             )
         )
-    return entries
+    return [*entries, *kept]
+
+
+def _keep_archived_copy(model_dir: Path, model_root: Path, target: Path, dated_rel: str) -> None:
+    """Rename the archived copy at ``target`` aside to ``dated_rel``.
+
+    Raises:
+        PullUserError: If the dated path escapes the model directory.
+        PullIntegrityError: If the dated name is taken, or the copy to
+            keep is no longer on disk.
+    """
+    dated = model_dir / dated_rel
+    if not dated.parent.resolve().is_relative_to(model_root):
+        raise PullUserError(
+            f"dated copy path {dated_rel!r} escapes the model directory {model_dir}"
+        )
+    if not target.is_file() or target.is_symlink():
+        raise PullIntegrityError(
+            f"{target} vanished or changed type after planning; refusing to replace it "
+            "without the archived copy to keep"
+        )
+    try:
+        rename_locked(target, dated)
+    except FileExistsError as exc:
+        raise PullIntegrityError(
+            f"cannot keep the archived copy of {target}: {dated} appeared after planning; "
+            "refusing to overwrite it — re-run the pull to choose a free name"
+        ) from exc
 
 
 def _staged_at_declared_size(staging_dir: Path, planned: PlannedDownload) -> bool:
@@ -182,3 +220,24 @@ def download_and_archive(
             )
         staged.append((planned, local, digest))
     return _move_into_archive(staged, model_dir, info.commit)
+
+
+def relock_recovered(model_dir: Path, entries: Sequence[FileEntry]) -> None:
+    """Clear write bits on files recovered from an interrupted replacement.
+
+    A crash between a move and its ``chmod a-w`` leaves the file writable,
+    and recovery (spec 0027) records it as found. Re-locking here, before
+    the record is written, keeps criterion 5's "stays locked" true. A
+    file with no write bits is left alone: an immutable one rejects
+    ``chmod`` outright, and it is already locked.
+
+    Raises:
+        OSError: If a writable recovered file cannot be locked.
+    """
+    for entry in entries:
+        path = model_dir / entry.path
+        if path.is_symlink():
+            continue
+        mode = path.stat().st_mode
+        if mode & 0o222:
+            path.chmod(mode & ~0o222)

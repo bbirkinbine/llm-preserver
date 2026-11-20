@@ -89,7 +89,7 @@ a quantization), `FileEntry` one file of that artifact.
 ```mermaid
 classDiagram
     class ModelRecord {
-        record_schema_version : int, defaults to 4
+        record_schema_version : int, defaults to 5
         name : str
         hub_id : str
         roles : list~Role~ may be empty, first is primary
@@ -120,6 +120,8 @@ classDiagram
         source : FileSource
         provenance : Provenance or None, per-file since v2
         revision : str or None, 40-hex per-file pin since v2
+        superseded_from : str or None, since v5
+        superseded_on : date or None, since v5
     }
 
     class Role {
@@ -171,6 +173,7 @@ Semantics that don't fit in a box:
 | `provenance` | `verified` = local SHA256 matched a hub-declared hash; `hashed-locally` (schema v2) = the hub published no hash to check against, so the file was hashed on download but not cross-checked; `unverified` = reserved; no command writes it. Its intended writer, cache import, was withdrawn 2026-11-05 (0000 non-goals); the value stays because removing it would be a schema change. Recorded per file (v2); an artifact is `verified` only when every file is. |
 | `FileEntry.source` | Internet Archive's original-vs-generated split: `original` files (weights, tokenizer, license) are sacred and never regenerable; `generated` files (`MODEL-RECORD.md`, future manifests) can be rebuilt from originals + record. Backup and recovery logic treat the classes differently. |
 | `FileEntry.path` | Upstream filename preserved verbatim (GGUF names encode quant type and shard position). Validated: relative, POSIX, no `..`, no backslashes or control characters — filenames are upstream-supplied and therefore untrusted. The three tool-owned root filenames (`model-record.json`, `MODEL-RECORD.md`, `manifest-sha256.txt`) are also reserved (spec 0010): a record may not name one as a payload path. |
+| `FileEntry.superseded_from` / `superseded_on` | Schema v5 (spec 0027). Set together on a copy that `--replace` or `--refresh-docs` moved aside to `<name>.superseded-YYYY-MM-DD` instead of discarding it: the path it used to occupy, and the UTC date of the replacement. `superseded_from` is checked by the same validator as `path` and may not equal it. A superseded entry keeps its original `sha256`, `size`, `provenance` and per-file `revision`, and stays in the artifact's `files`, so `verify`, the manifest and `remove` cover it unchanged. `status` leaves it out of the missing-checksum flag, and `views` never links it. |
 | Nullable fields | "Unknown at this point in time", serialized as explicit `null` — never omitted — so a reader can tell "unknown" from "not part of this schema version". Schema evolution is add-a-field, never rename. |
 
 ### Example record
@@ -224,14 +227,17 @@ differently to each:
 | Version | Lives in | Constant | On a *newer* value |
 | --- | --- | --- | --- |
 | Archive schema | `archive.json` → `schema_version` | `archive.SCHEMA_VERSION = 2` | **Refuse.** Every command — including read-only `status`/`show` — errors and tells the user to upgrade. |
-| Record schema | `model-record.json` → `record_schema_version` | `records.RECORD_SCHEMA_VERSION = 4` | **Flag, don't refuse.** `status` shows it in the completeness column; `show` warns on stderr but still renders. Read-only inspection stays useful. |
+| Record schema | `model-record.json` → `record_schema_version` | `records.RECORD_SCHEMA_VERSION = 5` | **Flag, don't refuse.** `status` shows it in the completeness column; `show` warns on stderr but still renders. Read-only inspection stays useful. |
 
 Schema v2 (spec 0003) widened v1: per-file `provenance` and
 `revision`, the `hashed-locally` provenance state, and optional-empty
 `roles`. v1 records still load — every v2 change is a widening (a new
 optional field, a new enum value, a relaxed constraint), never a
 rename. v3 (spec 0017) added `base_model` and `base_model_source`; v4
-(issue #69) added the `diffusion`, `video` and `image` roles.
+(issue #69) added the `diffusion`, `video` and `image` roles; v5
+(spec 0027) added `FileEntry.superseded_from` and `superseded_on`. A v4
+tool still loads a v5 record, because unknown fields are preserved, and
+flags it as written by a newer tool.
 
 A new enum value bumps the version even though nothing else changes. An
 older tool rejects the value it does not know, and only a record that
