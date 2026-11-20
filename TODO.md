@@ -22,6 +22,18 @@ Check items off as they ship; update when priorities shift.
 
 ## Hardening (independent of any spec)
 
+- [ ] **A hash-less file moved in just before a crash blocks the
+  re-run** (found 2026-11-20 by the spec 0027 review tests; predates
+  0027). The move phase moves files one at a time and writes the
+  record last. If a pull crashes after moving a new file whose hub
+  entry has no SHA256 (a plain git file), the re-run finds it on disk
+  and unrecorded. Spec 0003's adopt-by-hash rule refuses it at exit 5
+  ("exists on disk but is not in the record"), because there is no hub
+  hash to adopt it by. The only way out is to delete it by hand. A
+  name-and-size match against the hub, the same best effort hash-less
+  re-pulls already use, would let the re-run adopt it. That is a
+  decision about how far to trust a size match on a file with no hash.
+
 - [ ] **Stale record example in `docs/data-structures.md`.** The
   example record still claims `record_schema_version: 2` and has the
   pre-ADR-0003 shape (`hub_id` differs from `source_repo`, no
@@ -119,7 +131,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0027) — pick one
+## Next spec (0028) — pick one
 
 - [ ] **Runtime views, later phases** (spec 0002; phase 1 shipped,
   PR #20 — see Shipped): LM Studio / llama.cpp / vLLM adapters over
@@ -169,6 +181,31 @@ queue entry did **not** make the spec and stay open here:
   practice, drop the heuristic entirely.
 
 ## Shipped
+
+- 0027 replace changed files (PR #79): `pull --replace PATTERN` replaces a
+  changed upstream file that is not a weight (a chat template, a
+  generation or tokenizer config). Before this, the payload-immutability
+  stop could only be cleared by deleting the archived file by hand.
+  Live trigger: `tencent/Hy4-flash`'s `chat_template.jinja` (17250 →
+  17235 bytes, no hub hash). The archived copy is **kept**, renamed to
+  `<name>.superseded-YYYY-MM-DD`, locked, and recorded as a superseded
+  `FileEntry` (record schema v5). `--refresh-docs` now keeps the old copy
+  the same way. Weights are never replaced: the weight list was widened
+  to ONNX, Keras, Flax, `.ckpt` and `.ot`, and weights are checked
+  before docs (`README.bin` can no longer be refreshed). The stop prints
+  the exact `--replace` command, glob-escaped, which also replays any
+  `--replace` / `--refresh-docs` the run already had. A crash at any
+  step is finished by re-running the same command. `show` gains
+  a per-file Revision column. The review round added three things:
+  - a second weight-list widening, including split GGUF/safetensors
+    shapes;
+  - an interrupted pull whose file upstream moved again keeps both
+    versions;
+  - a name too long for a dated copy gets a plain stop that names
+    `remove`.
+
+  Every test was proven red first, on a clean copy or by mutation.
+  2,286 tests. Live check on a real archive still owed.
 
 - 0026 pull progress: opt-in `pull --progress` (and `discover
   --progress`) prints one plain-text line every 30 s while bytes move
@@ -594,13 +631,6 @@ queue entry did **not** make the spec and stay open here:
   actively wrong — the whole point is that the selection needs
   narrowing first. Worth revisiting only if the line can say "narrow
   this" without becoming a footgun.
-- [ ] `--refresh-docs` discards the model card you archived. Replacing
-  a changed doc unlocks, overwrites, re-locks, and updates the record —
-  correct for the flag's purpose, but the superseded card is the one
-  that shipped with the weights you hold, which is provenance a
-  preservation tool arguably should not drop on the floor. Options: keep
-  the old copy beside the new one under a dated name, or refuse without
-  a second flag. Raised 2026-08-16 while shipping 0020; not scoped.
 
 - [ ] `--json` on the read-only reporting commands (queued
   2026-07-13, from the 0009 wrap-up: exit codes serve cron, but an

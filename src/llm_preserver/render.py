@@ -7,7 +7,7 @@ It is generated from the JSON record and never parsed back.
 
 import re
 
-from llm_preserver.records import ArtifactEntry, ModelRecord
+from llm_preserver.records import ArtifactEntry, FileEntry, ModelRecord
 
 _UNKNOWN = "unknown"
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
@@ -56,6 +56,20 @@ def _cell(text: str) -> str:
     return clean_text(text, single_line=True).replace("|", "\\|")
 
 
+def _file_cell(entry: FileEntry) -> str:
+    """The File cell: the path, plus a marker on a superseded copy (spec 0027).
+
+    The marker reads the recorded fields, not the dated name, so the
+    table states what the record claims about the copy.
+    """
+    if entry.superseded_from is None:
+        return _cell(entry.path)
+    return (
+        f"{_cell(entry.path)} (superseded {_value(entry.superseded_on)}, "
+        f"was {_cell(entry.superseded_from)})"
+    )
+
+
 def _artifact_section(artifact: ArtifactEntry) -> list[str]:
     """Render one artifact as a markdown section."""
     lines = [
@@ -71,12 +85,13 @@ def _artifact_section(artifact: ArtifactEntry) -> list[str]:
     ]
     if artifact.files:
         lines += [
-            "| File | SHA256 | Size (bytes) | Source | Provenance |",
-            "| --- | --- | --- | --- | --- |",
+            "| File | SHA256 | Size (bytes) | Source | Provenance | Revision |",
+            "| --- | --- | --- | --- | --- | --- |",
         ]
         lines += [
-            f"| {_cell(entry.path)} | {_value(entry.sha256)} "
-            f"| {_value(entry.size)} | {entry.source} | {_value(entry.provenance)} |"
+            f"| {_file_cell(entry)} | {_value(entry.sha256)} "
+            f"| {_value(entry.size)} | {entry.source} | {_value(entry.provenance)} "
+            f"| {_value(entry.revision)} |"
             for entry in artifact.files
         ]
         lines.append("")

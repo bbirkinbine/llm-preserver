@@ -1157,7 +1157,57 @@ parallelize only with partitioned file ownership.
   `gh issue develop` links a branch to its issue, so merging the
   partial PR #73 closed #70 despite saying "Part of #70"; it was
   reopened. 2,035 tests.
-- **Next spec (0027): pick from TODO.md** — smoke test, spec 0002's
+- **Session 33 (2026-11-20, PR #79): spec 0027 `pull --replace`, keep
+  the superseded copy.** Live trigger: a re-pull of `tencent/Hy4-flash`
+  stopped on a changed `chat_template.jinja` with "requires an explicit
+  choice" and no way to make that choice. `--refresh-docs` did not
+  apply, because `is_doc_file` covers only README/LICENSE-class
+  files, and the only recovery was `remove` plus a re-pull, which
+  deletes the template that shipped with the weights. `is_doc_file` was
+  deliberately **not** widened: it also drives auto-include, doc
+  relocation and status labels. Brian's calls:
+  - keep the old copy (dated name, locked, recorded);
+  - no collecting every conflict before the stop;
+  - widen the weight list;
+  - the doc stop keeps `--refresh-docs`;
+  - accept a `Revision` column changing every `MODEL-RECORD.md`;
+  - one PR, not two. A PR 1 alone would have shipped a stop naming a
+    flag that did not exist yet.
+
+  The planner's durable finding: **a superseded copy stays in
+  `artifact.files`**, so the six readers that walk that list (verify,
+  manifest, unrecorded scan, remove, migrate, planning) cover it with
+  no code change, and a v4 tool still loads the record (`extra="allow"`).
+  It also caught a draft criterion that could not hold: a crash between
+  the rename-aside and the move leaves a record naming a missing path.
+  The fix is recovery at planning: on-disk content is classified as
+  absent / matches record / matches hub / neither. **Pass 6's code was
+  written before its tests** (out of order), so red was proven by 20
+  scratch-copy mutations instead; every test is killed by at least one.
+  Run that way, the CLI layer had no defect.
+
+  The review round (reviewer plus adversarial) earned its keep:
+  - **Crash recovery could claim a hub file named like a dated copy as
+    the old copy**, writing a duplicate record path and blocking every
+    later re-pull. Fix: recovery excludes this pull's targets.
+  - **Six guards survived deletion.** All are now mutation-proved.
+  - **`--plan` called a recovery "already archived"** while the real
+    run would write the record.
+  - **The `--revision` claim was wrong.** "Cannot reach a replacement"
+    was the session-28 lesson again: the guard compares only the
+    artifact's latest commit.
+
+  Brian's three calls from that round:
+  - widen the weight list again, including split shapes;
+  - keep an intermediate version when upstream moved after a crash,
+    but only with the leftover dated copy as evidence, since without it
+    the bytes may be damage;
+  - an overlong name gets a plain stop naming `remove`.
+
+  `pull_replace.py` split at the cap (`replace_resolve.py` holds the
+  on-disk classification). Queued: the pre-0027 hash-less
+  adopt-after-crash gap. 2,286 tests.
+- **Next spec (0028): pick from TODO.md** — smoke test, spec 0002's
   later adapter phases (LM Studio / llama.cpp / vLLM), or the remaining
   TUI nice-to-haves (arrow-key highlight, type-to-filter, match
   preview). Also queued from live use:
@@ -1168,7 +1218,8 @@ parallelize only with partitioned file ownership.
   0005–0014 shipped; `0016` draft; `0017` shipped; `0018` shipped;
   `0019` shipped; `0020` shipped (PR #36); `0021` shipped (PR #39);
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
-  `0025` shipped (PR #60); `0026` shipped (PRs #73, #74).
+  `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
+  shipping (PR #79).
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to

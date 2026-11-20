@@ -11,6 +11,7 @@ optional pre-fetched ``RepoInfo`` (one metadata call per pull, spec
 import contextlib
 import logging
 import signal
+from collections.abc import Sequence
 from pathlib import Path
 
 import typer
@@ -47,6 +48,7 @@ def run_pull(
     roles: tuple[str, ...] = (),
     base_model: str | None = None,
     refresh_docs: bool = False,
+    replace: Sequence[str] = (),
     plan: bool = False,
     yes: bool = False,
     repo_info: RepoInfo | None = None,
@@ -67,6 +69,7 @@ def run_pull(
         roles: Roles to assign at pull time.
         base_model: Curator-asserted lineage for the record.
         refresh_docs: Replace changed upstream doc files.
+        replace: ``--replace`` patterns (spec 0027).
         plan: Dry run (spec 0005) — report and exit, write nothing.
         yes: Auto-accept the size confirmation.
         repo_info: Pre-fetched metadata (the discover handoff) — spec
@@ -150,6 +153,7 @@ def run_pull(
                 roles=roles,
                 base_model=base_model,
                 refresh_docs=refresh_docs,
+                replace=replace,
                 emit_hint=emit_hint,
                 hf_logging=hf_logging,
                 requested_revision=revision,
@@ -179,6 +183,7 @@ def run_pull(
                 roles=roles,
                 base_model=base_model,
                 refresh_docs=refresh_docs,
+                replace=replace,
                 hf_logging=hf_logging,
                 progress=progress,
                 revision=resolved_revision,
@@ -213,6 +218,7 @@ def run_pull(
                 base_model=base_model,
                 repo_info=info,
                 refresh_docs=refresh_docs,
+                replace=replace,
                 select_all=select_all,
                 # confirm_or_stop sanitizes hub-supplied prompt text and
                 # converts unanswerable prompts to deterministic exits.
@@ -264,6 +270,8 @@ def run_pull(
             hf_logging=hf_logging,
             revision=resolved_revision,
             progress=progress,
+            refresh_docs=refresh_docs,
+            replace=replace,
         )
         raise exit_exc from exc
     if metadata_only:

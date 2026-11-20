@@ -10,6 +10,7 @@ weights at ``<format>/<file>``, docs under
 """
 
 import fnmatch
+import re
 from collections.abc import Sequence
 from pathlib import PurePosixPath
 
@@ -23,9 +24,44 @@ _DOC_BASENAMES = frozenset({"readme", "license", "licence", "notice", "copying",
 material, always pulled alongside the selected artifacts. ``use_policy``
 covers Meta-Llama repos, which ship license terms in USE_POLICY.md."""
 
-_WEIGHT_SUFFIXES = frozenset({".gguf", ".safetensors", ".bin", ".pt", ".pth"})
+_WEIGHT_SUFFIXES = frozenset(
+    {
+        ".gguf",
+        ".safetensors",
+        ".bin",
+        ".pt",
+        ".pth",
+        ".onnx",
+        ".onnx_data",
+        ".h5",
+        ".msgpack",
+        ".ckpt",
+        ".ot",
+        ".llamafile",
+        ".ggml",
+        ".keras",
+        ".pdparams",
+        ".tflite",
+        ".mlmodel",
+        ".nemo",
+        ".npz",
+        ".engine",
+    }
+)
 """File extensions that carry model weights — the files whose
-select-them-all case needs explicit confirmation."""
+select-them-all case needs explicit confirmation, and which no flag
+ever replaces (spec 0027). The second row (ONNX and its external-data
+file, Keras ``.h5``, Flax ``.msgpack``, ``.ckpt`` checkpoints,
+rust-bert ``.ot``) was added by spec 0027 so ``--replace '*'`` cannot
+reach a weight the original list missed, and the third (llamafile,
+legacy GGML, Keras v3, PaddlePaddle, TFLite, Core ML, NeMo, NumPy
+archives, TensorRT engines) after its review round found more. ``.pkl``
+stays out on purpose: tokenizers ship pickles too."""
+
+_SPLIT_WEIGHT_RE = re.compile(r"\.(?:gguf|safetensors)(?:-split-[a-z0-9]+|\.part\d+(?:of\d+)?)$")
+"""Split-file shapes of a weight format, whose real suffix is the split
+marker: ``model.gguf-split-a``, ``model.gguf.part1of2``,
+``model.safetensors.part1`` (older large repos split this way)."""
 
 
 def is_doc_file(path: str) -> bool:
@@ -42,9 +78,19 @@ def is_doc_file(path: str) -> bool:
     return stem in _DOC_BASENAMES
 
 
-def _is_weight_file(path: str) -> bool:
-    """Return True when the file extension indicates model weights."""
-    return PurePosixPath(path).suffix.lower() in _WEIGHT_SUFFIXES
+def is_weight_file(path: str) -> bool:
+    """Return True when the file extension indicates model weights.
+
+    Args:
+        path: Repo-relative or archive-relative file path.
+
+    Returns:
+        True for a weight suffix or a split weight shape
+        (case-insensitive), whatever the stem: ``README.bin`` is a
+        weight, not a doc.
+    """
+    name = PurePosixPath(path).name.lower()
+    return PurePosixPath(name).suffix in _WEIGHT_SUFFIXES or bool(_SPLIT_WEIGHT_RE.search(name))
 
 
 def _doc_subdir_for(repo_id: str) -> str:
@@ -210,7 +256,7 @@ def selects_all_weights(files: Sequence[RepoFile], selected: Sequence[RepoFile])
         True when the repo has more than one weight file and the
         selection includes all of them.
     """
-    weight_paths = {f.path for f in files if _is_weight_file(f.path)}
+    weight_paths = {f.path for f in files if is_weight_file(f.path)}
     selected_paths = {f.path for f in selected}
     return len(weight_paths) > 1 and weight_paths <= selected_paths
 

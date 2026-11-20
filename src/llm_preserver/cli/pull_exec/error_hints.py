@@ -6,12 +6,18 @@ a next step, and each is chosen by the exception's *type*, never by its
 message text.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import typer
 
-from llm_preserver.cli.resume_hint import compose_doc_refresh_hint
-from llm_preserver.hub import PullDocRefreshError, PullError, PullInvalidIdError
+from llm_preserver.cli.resume_hint import compose_doc_refresh_hint, compose_replace_hint
+from llm_preserver.hub import (
+    PullDocRefreshError,
+    PullError,
+    PullInvalidIdError,
+    PullReplaceableError,
+)
 from llm_preserver.ollama_store import ollama_shape_hint
 
 
@@ -27,6 +33,8 @@ def echo_recovery_hints(
     hf_logging: bool,
     revision: str | None,
     progress: bool = False,
+    refresh_docs: bool = False,
+    replace: Sequence[str] = (),
 ) -> None:
     """Print the recovery command a pull error has one for, on stderr.
 
@@ -42,6 +50,9 @@ def echo_recovery_hints(
         hf_logging: Whether ``--hf-logging`` was in effect.
         revision: The commit a ``--revision`` resolved to, or None.
         progress: Whether ``--progress`` was in effect (spec 0026).
+        refresh_docs: Whether ``--refresh-docs`` was in effect.
+        replace: The ``--replace`` patterns in effect (spec 0027); every
+            composed command replays them.
     """
     if isinstance(exc, PullDocRefreshError):
         # Spec 0020: this stop fires inside prepare_pull — before the
@@ -56,12 +67,33 @@ def echo_recovery_hints(
             select_all=select_all,
             roles=roles,
             base_model=base_model,
+            replace=replace,
             hf_logging=hf_logging,
             progress=progress,
             revision=revision,
         )
         if recovery is not None:
             typer.echo(recovery, err=True)
+    if isinstance(exc, PullReplaceableError):
+        # Spec 0027: the same planning stop for any other changed file
+        # that is not a weight. The carrier names the hub path, because
+        # only planning knows which file conflicted.
+        replacement = compose_replace_hint(
+            repo_id,
+            path,
+            hub_path=exc.hub_path,
+            include=include,
+            select_all=select_all,
+            roles=roles,
+            base_model=base_model,
+            refresh_docs=refresh_docs,
+            replace=replace,
+            hf_logging=hf_logging,
+            progress=progress,
+            revision=revision,
+        )
+        if replacement is not None:
+            typer.echo(replacement, err=True)
     if isinstance(exc, PullInvalidIdError):
         # Spec 0013: an Ollama-shaped id gets the deterministic recovery
         # command appended to the 0011 error. Detection lives in the

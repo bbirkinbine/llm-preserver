@@ -16,6 +16,7 @@ from .errors import (
     PullHubError,
     PullIntegrityError,
     PullInvalidIdError,
+    PullReplaceableError,
     PullUserError,
     map_hub_exception,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "PullHubError",
     "PullIntegrityError",
     "PullInvalidIdError",
+    "PullReplaceableError",
     "PullUserError",
     "RepoFile",
     "RepoInfo",

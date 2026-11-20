@@ -1,6 +1,6 @@
 """Compose copy-paste ``pull`` commands for a human left without one.
 
-Two composers, one quoting path.
+Three composers, one quoting path.
 
 Spec 0007: when a pull's shape was assembled interactively — the
 discover handoff or pull's interactive file listing — the exact direct
@@ -18,11 +18,15 @@ so the 0007 hint has not been composed yet and the human is told a flag
 with nothing to append it to. ``compose_doc_refresh_hint`` composes the
 same command with that flag pinned on.
 
+Spec 0027: the same stop on any other changed non-weight file names
+``--replace``; ``compose_replace_hint`` appends the escaped hub path.
+
 Both go through ``_compose_pull_command``, which owns the validation and
 the scrub-then-quote — load-bearing security behavior (spec 0007's
 review round), and not something to reimplement per caller.
 """
 
+import glob
 import shlex
 from collections.abc import Sequence
 from pathlib import Path
@@ -33,6 +37,7 @@ from llm_preserver.revision import is_full_sha
 
 RESUME_HINT_LEAD_IN = "to continue this pull later"
 DOC_REFRESH_LEAD_IN = "to replace every changed documentation file and finish this pull"
+REPLACE_LEAD_IN = "to replace this file, keep the archived copy, and finish this pull"
 
 
 def _compose_pull_command(
@@ -44,6 +49,7 @@ def _compose_pull_command(
     roles: Sequence[str] = (),
     base_model: str | None = None,
     refresh_docs: bool = False,
+    replace: Sequence[str] = (),
     hf_logging: bool = False,
     progress: bool = False,
     revision: str | None = None,
@@ -69,6 +75,9 @@ def _compose_pull_command(
         roles: Roles assigned at pull time.
         base_model: Curator-asserted lineage, replayed like a role.
         refresh_docs: Whether --refresh-docs rides along.
+        replace: ``--replace`` patterns (spec 0027), each a repeated
+            flag, duplicates dropped. A resumed run that lost them would
+            stop again on the file it was told to replace.
         hf_logging: Whether --hf-logging rides along.
         progress: Whether --progress rides along (spec 0026).
         revision: The *resolved* full commit to pin as ``--revision``
@@ -100,6 +109,8 @@ def _compose_pull_command(
         parts.extend(["--base-model", base_model])
     if refresh_docs:
         parts.append("--refresh-docs")
+    for pattern in dict.fromkeys(replace):
+        parts.extend(["--replace", pattern])
     if hf_logging:
         parts.append("--hf-logging")
     if progress:
@@ -116,6 +127,7 @@ def compose_resume_hint(
     roles: Sequence[str] = (),
     base_model: str | None = None,
     refresh_docs: bool = False,
+    replace: Sequence[str] = (),
     hf_logging: bool = False,
     progress: bool = False,
     revision: str | None = None,
@@ -130,6 +142,7 @@ def compose_resume_hint(
         roles: Roles assigned at pull time.
         base_model: Curator-asserted lineage, replayed like a role.
         refresh_docs: Whether --refresh-docs was in effect.
+        replace: The ``--replace`` patterns in effect (spec 0027).
         hf_logging: Whether --hf-logging was in effect; it rides along
             because the stalled-transfer scenario the hint serves is
             the one the flag exists for (spec 0008). ``--verbose``
@@ -152,6 +165,7 @@ def compose_resume_hint(
         roles=roles,
         base_model=base_model,
         refresh_docs=refresh_docs,
+        replace=replace,
         hf_logging=hf_logging,
         progress=progress,
         revision=revision,
@@ -169,6 +183,7 @@ def compose_doc_refresh_hint(
     select_all: bool = False,
     roles: Sequence[str] = (),
     base_model: str | None = None,
+    replace: Sequence[str] = (),
     hf_logging: bool = False,
     progress: bool = False,
     revision: str | None = None,
@@ -190,6 +205,7 @@ def compose_doc_refresh_hint(
         select_all: Whole-repo snapshot mode (--whole-repo).
         roles: Roles the refused pull would have assigned.
         base_model: Curator-asserted lineage to replay.
+        replace: ``--replace`` patterns the run already had (spec 0027).
         hf_logging: Whether --hf-logging was in effect.
         progress: Whether --progress was in effect (spec 0026).
         revision: The resolved full commit to pin, or None (spec 0024).
@@ -206,6 +222,7 @@ def compose_doc_refresh_hint(
         roles=roles,
         base_model=base_model,
         refresh_docs=True,
+        replace=replace,
         hf_logging=hf_logging,
         progress=progress,
         revision=revision,
@@ -213,3 +230,66 @@ def compose_doc_refresh_hint(
     if command is None:
         return None
     return f"{DOC_REFRESH_LEAD_IN}: {command}"
+
+
+def compose_replace_hint(
+    repo_id: str,
+    archive_path: Path,
+    *,
+    hub_path: str,
+    include: Sequence[str] = (),
+    select_all: bool = False,
+    roles: Sequence[str] = (),
+    base_model: str | None = None,
+    refresh_docs: bool = False,
+    replace: Sequence[str] = (),
+    hf_logging: bool = False,
+    progress: bool = False,
+    revision: str | None = None,
+) -> str | None:
+    """Compose the ``pull ... --replace '<path>'`` command for a changed file.
+
+    Spec 0027, the sibling of the doc hint. The conflicting hub path is
+    ``glob.escape``d so it matches only itself (spec 0013's lesson: a
+    filename carrying ``[`` or ``*`` would otherwise match nothing, or
+    more than intended). A path that scrubbing would change prints no
+    command at all, since the printed pattern would not be the one that
+    matches.
+
+    Args:
+        repo_id: Exact hub repo id the refused pull targeted.
+        archive_path: Archive root as the CLI received it.
+        hub_path: The hub path of the changed file the stop named.
+        include: fnmatch patterns the pull was shaped with.
+        select_all: Whole-repo snapshot mode (--whole-repo).
+        roles: Roles the refused pull would have assigned.
+        base_model: Curator-asserted lineage to replay.
+        refresh_docs: Whether --refresh-docs was in effect.
+        replace: ``--replace`` patterns the run already had; the new one
+            is appended after them.
+        hf_logging: Whether --hf-logging was in effect.
+        progress: Whether --progress was in effect (spec 0026).
+        revision: The resolved full commit to pin, or None (spec 0024).
+
+    Returns:
+        The full recovery line, lead-in included — or None.
+    """
+    pattern = glob.escape(hub_path)
+    if clean_text(pattern, single_line=True) != pattern:
+        return None
+    command = _compose_pull_command(
+        repo_id,
+        archive_path,
+        include=include,
+        select_all=select_all,
+        roles=roles,
+        base_model=base_model,
+        refresh_docs=refresh_docs,
+        replace=[*replace, pattern],
+        hf_logging=hf_logging,
+        progress=progress,
+        revision=revision,
+    )
+    if command is None:
+        return None
+    return f"{REPLACE_LEAD_IN}: {command}"

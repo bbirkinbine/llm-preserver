@@ -58,6 +58,24 @@ class PullDocRefreshError(PullIntegrityError):
     """
 
 
+class PullReplaceableError(PullIntegrityError):
+    """A non-weight, non-doc file changed upstream (spec 0027).
+
+    Same fault domain and exit code as ``PullIntegrityError``. Unlike
+    spec 0020's type-only carrier it carries ``hub_path``: the CLI
+    composes ``pull ... --replace '<path>'``, and only planning knows
+    which file conflicted.
+
+    Attributes:
+        hub_path: The conflicting file's path in the hub repo, which is
+            what ``--replace`` patterns match.
+    """
+
+    def __init__(self, message: str, hub_path: str) -> None:
+        super().__init__(message)
+        self.hub_path = hub_path
+
+
 def _server_message(exc: hf_errors.HfHubHTTPError) -> str:
     """Render the hub's own error text, never the request or headers."""
     return exc.server_message or "no server message"

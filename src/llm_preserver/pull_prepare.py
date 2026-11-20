@@ -8,10 +8,11 @@ confirmation; ``pull --plan`` renders one and exits. One code path is
 what makes the printed plan match what a real pull does.
 """
 
+import dataclasses
 import logging
 import shutil
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from llm_preserver.archive import require_archive
@@ -29,6 +30,7 @@ from llm_preserver.pull_marker import require_no_marker_collision
 from llm_preserver.pull_metadata import fetch_adapter_base, resolved_base_model
 from llm_preserver.pull_plan import PullPlan, plan_downloads
 from llm_preserver.pull_preflight import already_staged_bytes, total_selected_size
+from llm_preserver.pull_replace import require_replace_patterns_match
 from llm_preserver.records import ArtifactFormat, ModelRecord
 from llm_preserver.revision_guard import require_archived_commit
 from llm_preserver.selection import (
@@ -77,6 +79,7 @@ def prepare_pull(
     include: Sequence[str],
     repo_info: RepoInfo | None = None,
     refresh_docs: bool = False,
+    replace: Sequence[str] = (),
     select_all: bool = False,
     confirm: ConfirmCallback,
     pin_archived_commit: bool = False,
@@ -101,6 +104,8 @@ def prepare_pull(
         repo_info: Pre-fetched repo metadata — spec 0003 mandates one
             metadata call per pull; None fetches it here.
         refresh_docs: Plan replacements for changed upstream doc files.
+        replace: ``--replace`` patterns: plan replacements for matching
+            changed non-weight files (spec 0027).
         select_all: Full snapshot: the selection is the whole tree.
         confirm: Yes/no callback for the plan-affecting questions.
         pin_archived_commit: The pull named a ``--revision`` (spec
@@ -129,7 +134,7 @@ def prepare_pull(
     # anything about *where* files land — under ADR 0003 the
     # destination is a pure function of the repo id the human typed —
     # so it is advisory only.
-    info = replace(info, base_model=resolved_base_model(client, info.base_model))
+    info = dataclasses.replace(info, base_model=resolved_base_model(client, info.base_model))
     if select_all:
         selected = list(info.files)
     else:
@@ -137,6 +142,7 @@ def prepare_pull(
         require_nondoc_selection(selected, info.files, repo_id, include)
     require_case_distinct_targets(selected)
     require_no_marker_collision(selected)
+    require_replace_patterns_match(selected, replace)
     subdir = infer_format_subdir([f.path for f in selected], repo_id)
     # One directory per source repo (ADR 0003): the destination is the
     # repo id, verbatim. No inference, no prompt, no metadata call —
@@ -156,6 +162,7 @@ def prepare_pull(
         repo_id=repo_id,
         commit=info.commit,
         refresh_docs=refresh_docs,
+        replace=replace,
         relocate_docs=not select_all,  # snapshots keep the tree verbatim
     )
     # Ask only when there is work to do (spec 0014): with nothing to
@@ -164,7 +171,7 @@ def prepare_pull(
     # question that used to lead here is gone: ADR 0003 leaves nothing
     # about the destination to ask.
     if (
-        (plan.to_download or plan.adopted)
+        (plan.to_download or plan.adopted or plan.recovered)
         and not select_all
         and selects_all_weights(info.files, selected)
         and not confirm(f"selection covers every weight file in {repo_id}; pull them all?")
