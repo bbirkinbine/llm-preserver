@@ -1,6 +1,6 @@
 # 0027 — Replace Changed Files
 
-**Status:** shipping (PR pending; live check owed)
+**Status:** shipping (PR #79; live check owed)
 **Last updated:** 2026-11-20
 
 ## Goal

@@ -182,7 +182,7 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
-- 0027 replace changed files: `pull --replace PATTERN` replaces a
+- 0027 replace changed files (PR #79): `pull --replace PATTERN` replaces a
   changed upstream file that is not a weight (a chat template, a
   generation or tokenizer config). Before this, the payload-immutability
   stop could only be cleared by deleting the archived file by hand.

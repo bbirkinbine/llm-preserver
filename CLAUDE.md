@@ -1157,8 +1157,8 @@ parallelize only with partitioned file ownership.
   `gh issue develop` links a branch to its issue, so merging the
   partial PR #73 closed #70 despite saying "Part of #70"; it was
   reopened. 2,035 tests.
-- **Session 33 (2026-11-20): spec 0027 `pull --replace`, keep the
-  superseded copy.** Live trigger: a re-pull of `tencent/Hy4-flash`
+- **Session 33 (2026-11-20, PR #79): spec 0027 `pull --replace`, keep
+  the superseded copy.** Live trigger: a re-pull of `tencent/Hy4-flash`
   stopped on a changed `chat_template.jinja` with "requires an explicit
   choice" and no way to make that choice. `--refresh-docs` did not
   apply, because `is_doc_file` covers only README/LICENSE-class
@@ -1219,7 +1219,7 @@ parallelize only with partitioned file ownership.
   `0019` shipped; `0020` shipped (PR #36); `0021` shipped (PR #39);
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
   `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
-  shipping.
+  shipping (PR #79).
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to
