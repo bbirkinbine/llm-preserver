@@ -16,6 +16,12 @@ shell the command is pasted into even when the flag set the cap);
 rule ``compose_resume_hint`` follows); ``--max-rate`` never. The
 command is read from where it starts in the line to the end of the line,
 so a lead-in or log prefix in front of it is free to vary.
+
+Spec 0029 keeps that one-file shape only for the undeclared-size
+transfer-time stop (byte-identical, criterion 10), and adds the shapes
+at the bottom of this module: a capped pull now *defers* over-limit
+files, and both its follow-up and its docs-only refusal print the
+capped pull's own shape without the cap (``assert_uncapped_rerun``).
 """
 
 import glob
@@ -32,8 +38,10 @@ def recovery_argv(line: str) -> list[str] | None:
     if COMMAND_START not in line:
         return None
     start = line.index(COMMAND_START)
-    env_at = line.find(ENV_START)
-    if 0 <= env_at < start:
+    # The last ``env -u`` before the command, not the first: spec 0029's
+    # deferred lead-in itself says "(env -u clears ...)".
+    env_at = line.rfind(ENV_START, 0, start)
+    if env_at >= 0:
         start = env_at
     return shlex.split(line[start:])
 
@@ -98,3 +106,90 @@ def assert_uncapped_recovery(
     if revision is not None:
         expected.append(("--revision", revision))
     assert option_pairs(argv[4:]) == sorted(expected), argv
+
+
+# --- spec 0029: deferred files and the one uncapped command -----------------
+#
+# The literals below are the spec 0029 "Output contract", copied rather
+# than imported so a renamed constant fails the assert that pins its
+# text, not the whole module at collection. The uncapped command is the
+# capped pull's OWN shape (its typed patterns or --whole-repo, and every
+# replayed flag) minus --max-rate, prefixed ``env -u`` (review round,
+# 2026-11-30): never a list of per-file escaped paths.
+
+LIMIT_TEXT = "50,000,000,000"
+_ENV_CLAUSE = "(env -u clears LLM_PRESERVER_MAX_RATE for this one command)"
+_DEFERRED_TAIL = f"pull the deferred files without the cap {_ENV_CLAUSE}"
+DEFERRED_LEAD_IN = f"after this pull has finished, {_DEFERRED_TAIL}"
+PLAN_DEFERRED_LEAD_IN = f"after the capped pull above has finished, {_DEFERRED_TAIL}"
+RERUN_CAPPED_LEAD_IN = "to re-run this pull capped"
+RERUN_UNCAPPED_LEAD_IN = "to run this pull without the cap"
+ONE_UNCAPPED_LEAD_IN = "to pull just this file without the cap"
+REFUSAL_TAIL = "refused before downloading anything: run it without the cap with the command below"
+HTTP_LIMIT_LOGGER = "llm_preserver.cli.pull_exec.http_limit"
+WARNING_PREFIX = f"WARNING {HTTP_LIMIT_LOGGER}: "
+DEFERRED_ROW_MARKER = "  — deferred: over the plain-HTTP limit"
+_UNPAIRED = {"--whole-repo", "--refresh-docs", "--hf-logging", "--progress"}
+
+
+def deferred_command_lines(lines: list[str], lead_in: str = DEFERRED_LEAD_IN) -> list[str]:
+    """Lines carrying the spec 0029 uncapped command, under ``lead_in``."""
+    return [line for line in lines if line.startswith(f"{lead_in}: ")]
+
+
+def lines_under(lines: list[str], lead_in: str) -> list[str]:
+    """Lines that start with ``lead_in`` followed by the command separator."""
+    return [line for line in lines if line.lstrip().startswith(f"{lead_in}: ")]
+
+
+def planning_warning_lines(lines: list[str]) -> list[str]:
+    """The planning WARNING block's records, logger prefix stripped."""
+    return [line[len(WARNING_PREFIX) :] for line in lines if line.startswith(WARNING_PREFIX)]
+
+
+def assert_uncapped_rerun(
+    argv: list[str],
+    *,
+    repo_id: str,
+    archive: Path,
+    include: tuple[str, ...] | list[str] = (),
+    select_all: bool = False,
+    revision: str | None = None,
+    pairs: tuple[tuple[str, str], ...] = (),
+    flags: tuple[str, ...] = (),
+) -> None:
+    """``argv`` is the capped pull's shape, uncapped: ``env -u``, no ``--max-rate``.
+
+    ``include`` is the patterns as typed, in order (never escaped hub
+    paths); ``--whole-repo`` replaces them for a snapshot; ``--revision``
+    only when given; ``pairs`` / ``flags`` are the other replayed
+    options (``--role``, ``--replace``, ``--progress``, ...).
+    """
+    assert argv[:3] == ENV_PREFIX, f"expected the env -u prefix: {argv!r}"
+    argv = argv[3:]
+    assert argv[:4] == ["llm-preserver", "pull", repo_id, str(archive.resolve())], argv
+    options = argv[4:]
+    assert "--max-rate" not in options, options
+    expected_flags = sorted([*(["--whole-repo"] if select_all else []), *flags])
+    assert sorted(part for part in options if part in _UNPAIRED) == expected_flags, options
+    rest = [part for part in options if part not in _UNPAIRED]
+    includes = [rest[i + 1] for i, part in enumerate(rest) if part == "--include"]
+    assert includes == list(include), options
+    expected = [("--include", pattern) for pattern in include]
+    if revision is not None:
+        expected.append(("--revision", revision))
+    expected.extend(pairs)
+    assert option_pairs(rest) == sorted(expected), argv
+
+
+def without_revision(argv: list[str], expected: str) -> list[str]:
+    """``argv`` with its ``--revision <expected>`` pin removed (it must carry exactly that)."""
+    at = argv.index("--revision")
+    assert argv[at + 1] == expected, argv
+    return argv[:at] + argv[at + 2 :]
+
+
+def without_rate(argv: list[str]) -> list[str]:
+    """``argv`` with its ``--max-rate <value>`` pair removed (it must have one)."""
+    at = argv.index("--max-rate")
+    return argv[:at] + argv[at + 2 :]

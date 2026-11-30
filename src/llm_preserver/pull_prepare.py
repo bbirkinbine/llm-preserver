@@ -17,6 +17,7 @@ from pathlib import Path
 
 from llm_preserver.archive import require_archive
 from llm_preserver.hub import HubClientProtocol, PullUserError, RepoFile, RepoInfo
+from llm_preserver.hub.http_path import exceeds_http_limit
 from llm_preserver.layout import (
     model_dir_for,
     require_migrated_archive,
@@ -28,7 +29,7 @@ from llm_preserver.pull_decline import EVERY_WEIGHT_DECLINED, PullDeclined
 from llm_preserver.pull_home import ConfirmCallback, load_existing_record
 from llm_preserver.pull_marker import require_no_marker_collision
 from llm_preserver.pull_metadata import fetch_adapter_base, resolved_base_model
-from llm_preserver.pull_plan import PullPlan, plan_downloads
+from llm_preserver.pull_plan import PlannedDownload, PullPlan, plan_downloads
 from llm_preserver.pull_preflight import already_staged_bytes, total_selected_size
 from llm_preserver.pull_replace import require_replace_patterns_match
 from llm_preserver.records import ArtifactFormat, ModelRecord
@@ -69,6 +70,34 @@ class PullPreparation:
     # "--plan downloads nothing" so the report can say so.
     record: ModelRecord | None = None
     adapter_config_fetched: bool = False
+    # Spec 0029: files a capped pull leaves out because the plain HTTP
+    # path refuses them. Never in plan.to_download; selected keeps them.
+    deferred: tuple[PlannedDownload, ...] = ()
+
+    @property
+    def covered_count(self) -> int:
+        """The selection this run answers for: selected minus deferred (spec 0029)."""
+        return len(self.selected) - len(self.deferred)
+
+
+def _defer_over_http_limit(plan: PullPlan) -> tuple[PullPlan, tuple[PlannedDownload, ...]]:
+    """Split the plain-HTTP-refused files off a plan's downloads (spec 0029).
+
+    Only the to-download set is split: an archived or adopted file is
+    never fetched, so it is never deferred.
+
+    Args:
+        plan: The plan ``plan_downloads`` returned.
+
+    Returns:
+        The plan without the over-limit downloads, and those downloads
+        in plan order.
+    """
+    deferred = tuple(p for p in plan.to_download if exceeds_http_limit(p.repo_file.size))
+    if not deferred:
+        return plan, ()
+    kept = [p for p in plan.to_download if not exceeds_http_limit(p.repo_file.size)]
+    return dataclasses.replace(plan, to_download=kept), deferred
 
 
 def prepare_pull(
@@ -83,6 +112,7 @@ def prepare_pull(
     select_all: bool = False,
     confirm: ConfirmCallback,
     pin_archived_commit: bool = False,
+    defer_over_http_limit: bool = False,
 ) -> PullPreparation:
     """Resolve, select, group, plan, and advise — download nothing.
 
@@ -111,6 +141,9 @@ def prepare_pull(
         pin_archived_commit: The pull named a ``--revision`` (spec
             0024): refuse when the target artifact is recorded at a
             different commit, rather than merge two trees.
+        defer_over_http_limit: A capped pull (spec 0029): leave files the
+            plain HTTP path refuses out of the downloads, into
+            ``deferred``, before anything is counted or asked.
 
     Returns:
         The pull's complete decision state.
@@ -165,6 +198,12 @@ def prepare_pull(
         replace=replace,
         relocate_docs=not select_all,  # snapshots keep the tree verbatim
     )
+    # Spec 0029: right after planning, so archived and adoptable files
+    # are never deferred, and every count, question and byte total below
+    # sees only what this run will fetch.
+    deferred: tuple[PlannedDownload, ...] = ()
+    if defer_over_http_limit:
+        plan, deferred = _defer_over_http_limit(plan)
     # Ask only when there is work to do (spec 0014): with nothing to
     # download and nothing to adopt, y reaches the no-op and N aborts —
     # both no-ops — so no answer can change the outcome. The grouping
@@ -210,4 +249,5 @@ def prepare_pull(
         select_all=select_all,
         record=record,
         adapter_config_fetched=adapter_config_fetched,
+        deferred=deferred,
     )

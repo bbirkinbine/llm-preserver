@@ -13,9 +13,11 @@ import typer
 
 from llm_preserver.cli.pull_exec.http_limit import echo_http_limit_recovery
 from llm_preserver.cli.resume_hint import (
+    RERUN_UNCAPPED_LEAD_IN,
     compose_doc_refresh_hint,
     compose_replace_hint,
     compose_resume_hint,
+    compose_uncapped_rerun,
 )
 from llm_preserver.hub import (
     PullDocRefreshError,
@@ -105,13 +107,31 @@ def echo_recovery_hints(
         )
         if replacement is not None:
             typer.echo(replacement, err=True)
-    if isinstance(exc, PullHttpLimitError):
-        # Spec 0028: a capped pull met files over the plain-HTTP limit,
-        # refused at planning (declared size) or at transfer (undeclared).
-        # Not a dead end: one uncapped command per file, then the capped
-        # resume for the rest as the final line. Composed here, from the
-        # shape this run holds, because the planning refusal fires before
-        # the on_transfer_start seam composes the 0007 hint.
+    if isinstance(exc, PullHttpLimitError) and exc.rerun_uncapped:
+        # Spec 0029 criterion 9: deferral would have left only docs. The
+        # same pull without the cap finishes it in one run, in the same
+        # artifact and doc layout; nothing follows it.
+        rerun = compose_uncapped_rerun(
+            repo_id,
+            path,
+            include=include,
+            select_all=select_all,
+            roles=roles,
+            base_model=base_model,
+            refresh_docs=refresh_docs,
+            replace=replace,
+            hf_logging=hf_logging,
+            progress=progress,
+            revision=revision,
+            lead_in=RERUN_UNCAPPED_LEAD_IN,
+        )
+        if rerun is not None:
+            typer.echo(rerun, err=True)
+    elif isinstance(exc, PullHttpLimitError):
+        # Spec 0028: a capped pull met a file over the plain-HTTP limit,
+        # here only at transfer (an undeclared size). Not a dead end: one
+        # uncapped command per file, then the capped resume for the rest
+        # as the final line. Composed here, from the shape this run holds.
         resume_hint = compose_resume_hint(
             repo_id,
             path,

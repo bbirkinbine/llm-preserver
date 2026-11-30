@@ -12,6 +12,10 @@ Spec 0027: the same stop on any other changed non-weight file names
 Spec 0028: a capped pull cannot fetch a file over the client's
 plain-HTTP limit; ``compose_uncapped_recovery`` composes the command
 that pulls just that file without the cap.
+
+Spec 0029: a capped pull defers those files instead of refusing;
+``compose_uncapped_rerun`` composes the same pull without the cap,
+which fetches them once the capped pull has finished.
 """
 
 import glob
@@ -25,6 +29,13 @@ from llm_preserver.render import clean_text
 DOC_REFRESH_LEAD_IN = "to replace every changed documentation file and finish this pull"
 REPLACE_LEAD_IN = "to replace this file, keep the archived copy, and finish this pull"
 UNCAPPED_LEAD_IN = "to pull just this file without the cap"
+_DEFERRED_TAIL = (
+    f"pull the deferred files without the cap (env -u clears {ENV_NAME} for this one command)"
+)
+DEFERRED_LEAD_IN = f"after this pull has finished, {_DEFERRED_TAIL}"
+PLAN_DEFERRED_LEAD_IN = f"after the capped pull above has finished, {_DEFERRED_TAIL}"
+RERUN_CAPPED_LEAD_IN = "to re-run this pull capped"
+RERUN_UNCAPPED_LEAD_IN = "to run this pull without the cap"
 
 
 def compose_doc_refresh_hint(
@@ -194,3 +205,66 @@ def compose_uncapped_recovery(
     if command is None:
         return None
     return f"{UNCAPPED_LEAD_IN}: env -u {ENV_NAME} {command}"
+
+
+def compose_uncapped_rerun(
+    repo_id: str,
+    archive_path: Path,
+    *,
+    include: Sequence[str] = (),
+    select_all: bool = False,
+    roles: Sequence[str] = (),
+    base_model: str | None = None,
+    refresh_docs: bool = False,
+    replace: Sequence[str] = (),
+    hf_logging: bool = False,
+    progress: bool = False,
+    revision: str | None = None,
+    lead_in: str = DEFERRED_LEAD_IN,
+) -> str | None:
+    """Compose the capped pull's own command without the cap (spec 0029).
+
+    The pull's shape, not a list of what is left: a remainder has a
+    different shape, and shape decides the artifact, the doc layout,
+    and what staging holds. Run after the capped pull, everything else
+    is archived, so only the deferred files transfer; run early, its
+    selection contains the capped one's, so staged bytes are reused,
+    never cleared. Never ``--max-rate``; always the ``env -u`` prefix
+    (see :func:`compose_uncapped_recovery`).
+
+    Args:
+        repo_id: Exact hub repo id the capped pull targets.
+        archive_path: Archive root as the CLI received it.
+        include: The capped pull's fnmatch patterns, as typed.
+        select_all: Whole-repo snapshot mode (--whole-repo).
+        roles: Roles the capped pull assigns.
+        base_model: Curator-asserted lineage to replay.
+        refresh_docs: Replay --refresh-docs.
+        replace: --replace patterns to replay (spec 0027).
+        hf_logging: Replay --hf-logging.
+        progress: Replay --progress.
+        revision: The resolved commit, only when the capped pull named
+            ``--revision`` (spec 0024); a default-branch no-op writes no
+            record, so a pinned command could hit the revision guard.
+        lead_in: The words before the command.
+
+    Returns:
+        The full line, lead-in included, or None when the repo id or
+        revision fails validation.
+    """
+    command = _compose_pull_command(
+        repo_id,
+        archive_path,
+        include=include,
+        select_all=select_all,
+        roles=roles,
+        base_model=base_model,
+        refresh_docs=refresh_docs,
+        replace=replace,
+        hf_logging=hf_logging,
+        progress=progress,
+        revision=revision,
+    )
+    if command is None:
+        return None
+    return f"{lead_in}: env -u {ENV_NAME} {command}"

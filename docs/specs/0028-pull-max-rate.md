@@ -91,7 +91,10 @@ bridge.
    explicit flag, so the pasted command is capped in any shell. -->
 10. `discover` accepts `--max-rate` and passes it through to the pull
     flow it hands off to, like `--progress` (spec 0026 criterion 8).
-11. A planned file larger than the client's plain-HTTP limit
+11. *(The declared-size refusal below is superseded by spec 0029: a
+    capped pull now defers those files and prints the uncapped
+    follow-up. The undeclared-size transfer-time stop is unchanged.)*
+    A planned file larger than the client's plain-HTTP limit
     (`constants.MAX_HTTP_DOWNLOAD_SIZE`, 50 GB at the lock) stops a
     capped pull at that file with a clean `PullUserError` (exit 2). The
     message names the file and says the cap cannot apply to it. Files

@@ -31,7 +31,6 @@ line; the source of truth is the spec file, this is a rendered cache. Run
 <!-- Generated block — do not edit by hand; the specs-status hook overwrites it. Source of truth is each spec's **Status:** field. -->
 - [0000 — llm-preserver (product spec)](0000-product.md)  (evergreen)
 - [0016 — Artifact Classification And Lineage](0016-artifact-classification-and-lineage.md)  (draft)
-- [0028 — Pull Max Rate](0028-pull-max-rate.md)  (draft)
 - ~~[0001 — Archive init and model-record manifest](0001-archive-init-and-manifest.md)~~  (shipped)
 - ~~[0003 — Selective Pull](0003-selective-pull.md)~~  (shipped)
 - ~~[0004 — Full Snapshot](0004-full-snapshot.md)~~  (shipped)
@@ -58,6 +57,8 @@ line; the source of truth is the spec file, this is a rendered cache. Run
 - ~~[0026 — Pull Progress](0026-pull-progress.md)~~  (shipped (PR #74))
 - [0002 — Runtime views](0002-runtime-views.md)  (paused) — depends on 0001
 - [0027 — Replace Changed Files](0027-replace-changed-files.md)  (shipping (PR #79; live check owed))
+- [0028 — Pull Max Rate](0028-pull-max-rate.md)  (shipping (PR #80; live check on a real model owed))
+- [0029 — Capped pulls defer over-limit files](0029-max-rate-defer-oversize.md)  (shipping (PR #81; live `--plan` on the Hy4 repo owed))
 <!-- specs-status:end -->
 
 ## Numbering
