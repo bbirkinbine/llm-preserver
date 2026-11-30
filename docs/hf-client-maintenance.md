@@ -43,11 +43,17 @@ Then qualify both supported endpoints without rewriting `uv.lock`:
 uv run --frozen --with 'huggingface-hub==1.26.0' pytest \
   tests/test_hf_client_compatibility.py tests/test_hf_client_progress_contract.py \
   tests/test_hf_client_cache_probe.py tests/test_hub_progress_bridge.py \
-  tests/test_hub.py tests/test_hub_discovery_client.py tests/test_hf_logging.py
+  tests/test_hub.py tests/test_hub_discovery_client.py tests/test_hf_logging.py \
+  tests/test_hf_client_rate_contract.py tests/test_hf_client_rate_xet_contract.py \
+  tests/test_hub_http_path.py tests/test_hub_throttled_bar.py tests/test_hf_rate_timing.py \
+  tests/test_hf_rate_burst.py
 uv run --frozen --with 'huggingface-hub<2' pytest \
   tests/test_hf_client_compatibility.py tests/test_hf_client_progress_contract.py \
   tests/test_hf_client_cache_probe.py tests/test_hub_progress_bridge.py \
-  tests/test_hub.py tests/test_hub_discovery_client.py tests/test_hf_logging.py
+  tests/test_hub.py tests/test_hub_discovery_client.py tests/test_hf_logging.py \
+  tests/test_hf_client_rate_contract.py tests/test_hf_client_rate_xet_contract.py \
+  tests/test_hub_http_path.py tests/test_hub_throttled_bar.py tests/test_hf_rate_timing.py \
+  tests/test_hf_rate_burst.py
 uv run --frozen --with 'huggingface-hub==1.26.0' --with pip-audit pip-audit
 uv run --frozen --with 'huggingface-hub<2' --with pip-audit pip-audit
 ```
@@ -72,8 +78,28 @@ them at the floor and at latest 1.x:
   copies from its cache rather than the network. Pinned by
   `tests/test_hf_client_cache_probe.py`.
 
+`pull --max-rate` (spec 0028) leans on three more, pinned by
+`tests/test_hf_client_rate_xet_contract.py` (the real client, offline, with a
+fake endpoint that offers Xet) and `tests/test_hf_client_rate_contract.py`:
+
+- **`constants.HF_HUB_DISABLE_XET` read at call time.** A capped download sets
+  it for the length of the call to force plain HTTP. A release that copies the
+  value at import, or adds a Xet call site that does not check it, sends capped
+  pulls to Xet, where the cap does nothing.
+- **`constants.DOWNLOAD_CHUNK_SIZE` read at call time** by `http_get`'s read
+  loop. The cap sets it to about one second of the rate.
+- **The plain-HTTP size refusal.** `http_get` raises a plain `ValueError`
+  ("too large to be downloaded") for a file over
+  `constants.MAX_HTTP_DOWNLOAD_SIZE`; the tool recognizes it by that text and
+  turns it into a clean exit 2. A reworded message turns it back into a
+  traceback.
+
+The throttling bar also subclasses the client's own `utils.tqdm`, relying on
+`_create_progress_bar` giving such a subclass the default bar's disable logic.
+`tests/test_hub_throttled_bar.py` renders it through the real client.
+
 When a release note in the range touches progress bars, `tqdm`, Xet progress
-reporting, or the cache layout, read those code paths in the new version as
+reporting, the HTTP download loop, Xet selection, or the cache layout, read those code paths in the new version as
 well as running the tests.
 
 The scheduled workflow is also available through `workflow_dispatch`. It

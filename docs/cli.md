@@ -26,7 +26,7 @@ and appear here when they ship.
 ## Environment variables
 
 Everything is optional — every path can be given explicitly — but a
-configured shell makes most commands zero-argument. The first two are
+configured shell makes most commands zero-argument. The first three are
 read by `llm-preserver`; the `OLLAMA_*` pair is read by Ollama and
 only ever *printed* by this tool:
 
@@ -34,6 +34,7 @@ only ever *printed* by this tool:
 | --- | --- | --- |
 | `LLM_PRESERVER_ARCHIVE` | llm-preserver | Default archive root; the trailing path argument on every command falls back to it. Explicit path wins. |
 | `LLM_PRESERVER_VIEWS` | llm-preserver | Views root for `views --dest` fallback: the dest becomes `$LLM_PRESERVER_VIEWS/<tool>` (one subdirectory per runtime). Created automatically on first `--seed-store`; keep it *outside* the archive — a dest inside the archive is refused (Ollama needs read-write on its store, and the archive is never handed out writable). Local disk is ideal: the view is kilobytes. Explicit `--dest` wins. |
+| `LLM_PRESERVER_MAX_RATE` | llm-preserver | Download cap for `pull` and `discover`, in the same form as `--max-rate` (e.g. `20M`). An explicit `--max-rate` wins; an empty value counts as unset; an invalid value is refused at exit 2. See "Capping download speed" below. |
 | `OLLAMA_MODELS` | ollama | Points Ollama's model store at the *generated view* (never at the archive). Read at `ollama serve` startup. |
 | `OLLAMA_NOPRUNE=1` | ollama | Disables Ollama's startup prune, which would delete seeded blob links it considers unreferenced. Set it whenever serving a seeded view. |
 
@@ -279,6 +280,10 @@ Options:
   without it, `pull` prints exactly what it printed before the flag
   existed. See "Agent-driven pulls (`--progress`)" below for the line
   format.
+- `--max-rate <rate>` — cap the pull's download speed, e.g. `20M` for
+  20 MiB/s; also read from `LLM_PRESERVER_MAX_RATE`. Off by default.
+  A capped pull downloads over plain HTTP instead of Xet. See "Capping
+  download speed (`--max-rate`)" below.
 
 Behavior worth knowing:
 
@@ -704,7 +709,7 @@ reading source:
 | --- | --- | --- |
 | 0 | success | files pulled; also nothing left to pull (an already-complete re-pull), and a **declined prompt** — `q` at the file listing, `n` at either confirmation, or Ctrl-C / Ctrl-D at any of them on a terminal (before any transfer starts; an interrupt mid-transfer is still 130). Nothing was pulled, but nothing failed; read the final line, not the exit code, to tell the two apart |
 | 1 | archive/usage | path is not an archive; bad arguments |
-| 2 | user input | malformed or unknown repo id; gated repo not accepted; no matching files; a prompt that **could not be answered** because stdin is not interactive (the message names the bypass) |
+| 2 | user input | malformed or unknown repo id; gated repo not accepted; no matching files; an invalid `--max-rate` or `LLM_PRESERVER_MAX_RATE` value; a capped pull reaching a file over the plain-HTTP limit (see [Capping download speed](#capping-download-speed---max-rate)); a prompt that **could not be answered** because stdin is not interactive (the message names the bypass) |
 | 3 | local environment | network unreachable, disk full — check your machine; also **another pull of the same repo is running**, from this machine or another (see [Running pulls in parallel](#running-pulls-in-parallel)) |
 | 4 | hub-side | 5xx or rate limiting — retry later; not your fault |
 | 5 | integrity | hash mismatch after download — the file never entered the archive |
@@ -1004,6 +1009,110 @@ as a stable machine-parseable contract: wording and clauses may change
 between releases. Match on the meaning (a moving byte count, a nonzero
 rate), not on exact text.
 
+## Capping download speed (`--max-rate`)
+
+A large pull takes as much of the link as it can get, for as long as
+it runs. On a shared connection that slows everything else on the
+network for hours. `--max-rate` caps the pull's average download speed:
+
+```sh
+llm-preserver pull unsloth/Qwen3.6-27B-GGUF --include '*Q8_0*' --max-rate 20M
+
+# or for every pull from this shell, including agent-driven and cron pulls:
+export LLM_PRESERVER_MAX_RATE=20M
+```
+
+**Units.** A positive number with one `K`, `M`, or `G` suffix (either
+case), meaning KiB/s, MiB/s, or GiB/s: bytes, in the same binary units
+the tool prints sizes in. `20M` is 20 MiB/s. ISPs quote link speed in
+bits, so divide a megabit figure by about 8.4 to get `M`: a 100 Mbit/s
+link is about `11.9M`, so `5M` leaves a bit over half of it free. The
+minimum is `64K` (about 0.5 Mbit/s): below it the pauses between reads
+grow long enough for a server to drop the connection mid-file. A bare
+number, zero, a negative value, a rate under the minimum, or any other
+suffix (`20MB/s`, `20Mbit`) is refused at exit 2, so a cron job with a
+typo fails instead of running uncapped.
+
+**Where the value comes from.** `--max-rate` wins over
+`LLM_PRESERVER_MAX_RATE`; an empty variable counts as unset. There is
+no off switch: `0` is refused, so to pull uncapped from a shell that
+sets the variable, unset it for that command
+(`env -u LLM_PRESERVER_MAX_RATE llm-preserver pull ...`). When a pull
+has something to download, one INFO line says the cap is on, at what
+rate, which source set it, and that Xet is bypassed. A no-op re-pull
+and `--plan` print none.
+
+Behavior worth knowing:
+
+- **Capped pulls do not use Xet.** The Xet client has no bandwidth
+  setting, and its transfers cannot be slowed from outside it. The
+  plain HTTP path can: the tool paces each chunk the client reads, so
+  the server slows to match. A capped pull therefore downloads every
+  file, Xet-backed ones included, over plain HTTP. Uncapped pulls are
+  unchanged and still use Xet.
+- **What skipping Xet costs.** Plain HTTP fetches each file over one
+  stream, so a cap above what one stream reaches on your link will not
+  be reached (Xet fetches in parallel). It also loses Xet's chunk
+  dedup: Xet skips chunks it already holds, HTTP fetches every byte.
+  On one first-time pull measured while building this (an 84 MiB GGUF),
+  Xet moved 83.2 MiB and HTTP 84.1 MiB, about 1% more; on a re-pull of
+  a quant that shares chunks with one already fetched, Xet may save
+  more, and that has not been measured.
+- **Smooth reads, not bursts.** While capped, the client reads about
+  100 ms of the cap at a time (between 8 KiB and 1 MiB), so the network
+  sees a steady rate rather than full-speed bursts with pauses between
+  them. Idle time (hashing, prompts) earns no burst credit.
+- **One cap per process.** Two capped pulls running at once can use up
+  to twice the rate together. Give each a share, or run them one after
+  another.
+- **Files over 50 GB need an uncapped pull.** The Hugging Face client
+  will not fetch a file larger than 50 GB (50 x 10^9 bytes, about
+  46.6 GiB in the units this tool prints) over plain HTTP, so a shard
+  listed as 48.0 GiB is over it. A capped pull that would download such
+  a file refuses before it transfers anything (exit 2). It names each
+  file and prints the command that pulls just that file uncapped, then
+  the capped command for the rest:
+
+  ```text
+  to pull just this file without the cap: env -u LLM_PRESERVER_MAX_RATE llm-preserver pull <repo> <archive> --include <file>
+  to continue this pull later: llm-preserver pull <repo> <archive> --include <patterns> --max-rate 20M
+  ```
+
+  Run them in that order; the second one skips the file the first one
+  archived. The uncapped command always starts with
+  `env -u LLM_PRESERVER_MAX_RATE`, so it runs uncapped even in a shell
+  that exports the variable. `--plan` with a cap lists the same files
+  and commands. A file the hub lists with no size can only be caught
+  when the client refuses it mid-pull. The pull then stops at that file
+  with the same two commands, and running the uncapped one clears the
+  files the capped pull had staged before it, so the capped command
+  downloads them again.
+- **Ctrl-C works as usual**, including during a pause: exit 130 and a
+  resume command that carries `--max-rate` (written out as a flag even
+  when the cap came from the environment, so the pasted command is
+  capped in any shell). `--plan` follow-up commands and the
+  `--refresh-docs` / `--replace` recovery commands carry it too.
+- **Progress still shows.** On a terminal without `--progress`, the
+  client's own progress bar still draws. With `--progress`, the
+  progress lines report the capped rate.
+- **Only the payload is capped.** Hub metadata calls are small and run
+  uncapped.
+
+**Capping every process instead.** `--max-rate` caps only this tool.
+To cap the whole machine, Xet transfers at full speed included, use the
+operating system or the router:
+
+- macOS: the dummynet traffic shaper, configured with `dnctl` pipes and
+  `pf` rules. See
+  [dnctl(8)](https://keith.github.io/xcode-man-pages/dnctl.8.html).
+- Linux: `tc`. Shaping applies to *outgoing* traffic, so capping
+  downloads means policing ingress or redirecting it through an `ifb`
+  device. See [tc(8)](https://man7.org/linux/man-pages/man8/tc.8.html),
+  [tc-tbf(8)](https://man7.org/linux/man-pages/man8/tc-tbf.8.html), and
+  [tc-mirred(8)](https://man7.org/linux/man-pages/man8/tc-mirred.8.html).
+- Most home routers offer per-device bandwidth limits or QoS, which
+  cap the machine without any software on it.
+
 ## pull --plan — dry run (verify, then run)
 
 `--plan` runs the whole decision half of a pull — resolve the tree,
@@ -1232,7 +1341,10 @@ never wrap-adjusted, so runs stay byte-identical.
 real); `--verbose` and `--hf-logging` as in `pull`. `--progress` passes
 through to the pull (see "Agent-driven pulls" above), and the resume
 hint replays it; with `--match-ollama`, which never pulls, it is
-refused at exit 2 rather than silently ignored. Failures map to the same exit codes
+refused at exit 2 rather than silently ignored. `--max-rate` (and
+`LLM_PRESERVER_MAX_RATE`) works the same way: it caps the pull that
+discover hands off to, rides along in the resume hint, and is refused
+with `--match-ollama`, which ignores the variable. Failures map to the same exit codes
 as `pull` (network 3, hub-side 4). Discovery is deliberately
 interactive-only: scripts already have exact repo ids, `--include`,
 `--yes`, and `--plan`. The tool shows facts and takes your picks — it
@@ -1295,8 +1407,8 @@ never pulls — paste the command yourself (append the archive path if
 want to direct the home).
 
 Boundaries worth knowing: match mode takes no positional arguments,
-never touches the archive, and refuses `--plan` and `--progress` at
-exit 2 (each promises something about a pull, and match mode never
+never touches the archive, and refuses `--plan`, `--progress`, and
+`--max-rate` at exit 2 (each promises something about a pull, and match mode never
 pulls); a candidate whose metadata fails
 to load is noted and the scan continues; "no exact match was verified" is a
 successful scan (exit 0) — the facts just came back negative. A

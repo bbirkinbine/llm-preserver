@@ -1,8 +1,9 @@
 """CLI session plumbing shared by the pull and discover commands.
 
-The hub-client seam, logging setup, and the fault-domain exit mapping
-(spec 0003): four distinct nonzero exit codes so a human or an agent
-can triage a failure without reading source.
+The hub-client seam, logging setup, the ``--max-rate`` resolution and
+its INFO line (spec 0028), and the fault-domain exit mapping (spec
+0003): four distinct nonzero exit codes so a human or an agent can
+triage a failure without reading source.
 """
 
 import logging
@@ -20,9 +21,16 @@ from llm_preserver.hub import (
     PullIntegrityError,
     PullUserError,
 )
+from llm_preserver.rate import ENV_NAME, MaxRate, RateError, RateSource, resolve_max_rate
 from llm_preserver.render import clean_text
 
 logger = logging.getLogger(__name__)
+
+MAX_RATE_HELP = (
+    "Cap the download rate: a number with K, M, or G for KiB/s, MiB/s, or GiB/s "
+    "(bytes, not bits), e.g. 20M. Also read from LLM_PRESERVER_MAX_RATE; the flag "
+    "wins. While capped, downloads use plain HTTP instead of Xet."
+)
 
 PULL_FAULT_DOMAINS: list[tuple[type[PullError], str, int]] = [
     # (class, domain label, exit code) — four distinct nonzero codes for
@@ -34,17 +42,67 @@ PULL_FAULT_DOMAINS: list[tuple[type[PullError], str, int]] = [
 ]
 
 
-def make_hub_client() -> HubClientProtocol:
+def make_hub_client(max_rate: MaxRate | None = None) -> HubClientProtocol:
     """Build the hub client through the package's patchable seam.
 
     Tests replace ``llm_preserver.cli.HubClient``; resolving the
     attribute at call time (not import time) is what makes that seam
     work across the package split.
+
+    Args:
+        max_rate: The download cap (spec 0028), or None. Uncapped builds
+            exactly ``HubClient()`` — no ``max_rate=None`` keyword — so
+            an uncapped pull's client call is byte-identical to before.
     """
     import llm_preserver.cli as cli_package
 
-    client: HubClientProtocol = cli_package.HubClient()
+    if max_rate is None:
+        client: HubClientProtocol = cli_package.HubClient()
+    else:
+        client = cli_package.HubClient(max_rate=max_rate)
     return client
+
+
+def resolve_max_rate_or_exit(flag: str | None) -> tuple[MaxRate, RateSource] | None:
+    """Resolve the cap from ``--max-rate`` and the environment, or exit 2.
+
+    Called before any archive check or client build, as ``--revision``
+    is validated: a typo in either source must stop the run before it
+    touches the archive or the network.
+
+    Args:
+        flag: The ``--max-rate`` value, or None when not given. A given
+            flag means ``LLM_PRESERVER_MAX_RATE`` is never read.
+
+    Returns:
+        The cap and the name of its source, or None for an uncapped run.
+
+    Raises:
+        typer.Exit: Exit 2, after a scrubbed ``error [user input]:``
+            line naming the refused source and the accepted forms.
+    """
+    try:
+        return resolve_max_rate(flag, os.environ.get(ENV_NAME))
+    except RateError as exc:
+        typer.echo(f"error [user input]: {clean_text(str(exc), single_line=True)}", err=True)
+        raise typer.Exit(code=2) from None
+
+
+def log_max_rate_active(rate_cap: tuple[MaxRate, RateSource]) -> None:
+    """Say once, at INFO, that a cap is in effect (spec 0028 criterion 4).
+
+    Logged at the transfer-start seam, so it prints only when there is
+    something to download: a no-op pull and ``--plan`` print none.
+
+    Args:
+        rate_cap: The cap and the name of the source it came from.
+    """
+    rate, source = rate_cap
+    logger.info(
+        "download cap %s (from %s): downloads use plain HTTP, not Xet, while capped",
+        rate.text,
+        source,
+    )
 
 
 def setup_logging(verbose: bool, hf_logging: bool = False) -> None:

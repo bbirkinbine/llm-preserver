@@ -60,7 +60,13 @@ jobs:
             tests/test_hub_progress_bridge.py \
             tests/test_hub.py \
             tests/test_hub_discovery_client.py \
-            tests/test_hf_logging.py
+            tests/test_hf_logging.py \
+            tests/test_hf_client_rate_contract.py \
+            tests/test_hf_client_rate_xet_contract.py \
+            tests/test_hub_http_path.py \
+            tests/test_hub_throttled_bar.py \
+            tests/test_hf_rate_timing.py \
+            tests/test_hf_rate_burst.py
 
       - name: Run live metadata and discovery canary
         run: |
@@ -76,3 +82,8 @@ jobs:
         run: |
           uv run --no-sync pytest \
             tests/test_hf_live_canary.py::test_live_xet_download_reports_progress_through_the_sink
+
+      - name: Run live capped download canary
+        run: |
+          uv run --no-sync pytest \
+            tests/test_hf_live_canary.py::test_live_capped_xet_file_downloads_over_plain_http

@@ -22,6 +22,16 @@ Check items off as they ship; update when priorities shift.
 
 ## Hardening (independent of any spec)
 
+- [ ] **`compose_replace_hint`'s `glob.escape` is unpinned** (found
+  2026-11-29 by a spec 0028 mutation run; predates 0028). Replacing
+  `glob.escape(hub_path)` with `hub_path` in
+  `cli/resume_hint/recovery.py`'s spec 0027 replace hint left every test
+  green. A changed file named with `[` or `*` would get a `--replace`
+  pattern that matches nothing, or more than intended. Add a test with a
+  glob-metacharacter filename to the 0027 hint tests.
+- [ ] **`hub/client.py` is at exactly 300 lines** (2026-11-29, spec
+  0028). Split it before the next change lands there, e.g. the
+  discovery methods into their own module.
 - [ ] **A hash-less file moved in just before a crash blocks the
   re-run** (found 2026-11-20 by the spec 0027 review tests; predates
   0027). The move phase moves files one at a time and writes the
@@ -131,7 +141,10 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0028) — pick one
+## Next spec (0029) — pick one
+
+Spec 0028 (`pull --max-rate`) is in progress on
+`spec-0028-pull-max-rate`.
 
 - [ ] **Runtime views, later phases** (spec 0002; phase 1 shipped,
   PR #20 — see Shipped): LM Studio / llama.cpp / vLLM adapters over
@@ -181,6 +194,23 @@ queue entry did **not** make the spec and stay open here:
   practice, drop the heuristic entirely.
 
 ## Shipped
+
+- 0028 pull --max-rate (PR #80): `pull --max-rate 20M` (or
+  `LLM_PRESERVER_MAX_RATE`) caps a pull's download rate so it does not
+  take a shared link for hours; `discover` passes it through and every
+  composed command carries it. The Xet client has no bandwidth setting
+  (checked against xet-core at v1.6.0 and main), so a capped download
+  takes the plain HTTP path and paces the client's per-chunk
+  `update_transfer` with a token bucket that earns no idle credit.
+  Reads are about 100 ms of the cap: the review round measured
+  11.7x-the-cap bursts at one-second reads. Caps under `64K` are
+  refused. A capped pull that would download a file over the client's
+  50 GB plain-HTTP limit is refused before any transfer, printing an
+  uncapped command for that file (always `env -u
+  LLM_PRESERVER_MAX_RATE`) and the capped command for the rest.
+  Uncapped pulls are byte-identical. Live: 84 MiB Xet file at
+  `--max-rate 5M` averaged 4.1 MiB/s over HTTP; uncapped 18.0 MiB/s over
+  Xet. 2,560 tests. Owed: a capped pull of a real model on a shared link.
 
 - 0027 replace changed files (PR #79): `pull --replace PATTERN` replaces a
   changed upstream file that is not a weight (a chat template, a

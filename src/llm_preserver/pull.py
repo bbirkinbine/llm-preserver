@@ -15,7 +15,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from llm_preserver.archive import require_archive
-from llm_preserver.hub import HubClientProtocol, PullEnvError, PullError, RepoInfo
+from llm_preserver.hub import HubClientProtocol, PullEnvError, PullError, RepoFile, RepoInfo
 from llm_preserver.layout import require_migrated_archive
 from llm_preserver.pull_claim import PULL_MARKER_FILENAME, claim_repo
 from llm_preserver.pull_decline import SIZE_DECLINED, PullDeclined
@@ -100,6 +100,7 @@ def pull_model(
     select_all: bool = False,
     confirm: ConfirmCallback,
     on_transfer_start: Callable[[str], None] | None = None,
+    on_planned: Callable[[Sequence[RepoFile]], None] | None = None,
     on_no_op: Callable[[], None] | None = None,
     on_metadata_only: Callable[[], None] | None = None,
     pin_archived_commit: bool = False,
@@ -141,6 +142,9 @@ def pull_model(
             the resume hint is both accurate (the selection is settled)
             and useful (spec 0007). Not called for adopt-only pulls:
             there is no transfer to interrupt.
+        on_planned: Called once with the files the plan will download,
+            beside the advisories and before any confirmation (spec 0028:
+            a capped pull refuses files over the plain-HTTP limit here).
         on_metadata_only: Called when the pull moved no bytes but did
             record curator metadata (``--role`` / ``--base-model``).
             A separate seam from ``on_no_op`` because the two outcomes
@@ -202,6 +206,8 @@ def pull_model(
             logger.log(
                 level, "%s: %s", advisory.severity, clean_text(advisory.message, single_line=True)
             )
+        if on_planned is not None:
+            on_planned([planned.repo_file for planned in prep.plan.to_download])
         # Plan → preflight → confirm on every mode (spec 0004 shape,
         # extended to selective pulls by the spec 0005 rider): refuse an
         # over-budget pull before asking anyone to confirm it. One disk

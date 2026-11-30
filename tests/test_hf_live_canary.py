@@ -128,3 +128,53 @@ def test_live_xet_download_reports_progress_through_the_sink(
     assert xet_calls == ["xet_get"]
     assert len(sink.increments) >= 2
     assert sum(sink.increments) > XET_CANARY_SIZE // 2
+
+
+def test_live_capped_xet_file_downloads_over_plain_http(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A capped download of a Xet-backed file takes ``http_get`` against the real hub (spec 0028).
+
+    The cap (1 GiB/s) is far above a runner's link, so this proves the
+    path, not the pacing. The precondition shows that without the cap the
+    client would pick Xet for this file; the spies prove it did not, and
+    that the plain path still delivered the exact bytes.
+    """
+    import huggingface_hub.constants as hf_constants
+    import huggingface_hub.file_download as file_download
+    from huggingface_hub.utils._runtime import is_xet_available
+
+    from llm_preserver.hashing import sha256_of
+    from llm_preserver.rate import MaxRate
+
+    monkeypatch.setattr(hf_constants, "HF_HUB_CACHE", str(tmp_path / "hub-cache"))
+    monkeypatch.setenv("HF_XET_CACHE", str(tmp_path / "xet-cache"))
+    calls: list[str] = []
+    real_http_get = file_download.http_get
+
+    def spy_http_get(*args: object, **kwargs: object) -> None:
+        calls.append("http_get")
+        real_http_get(*args, **kwargs)  # type: ignore[arg-type]
+
+    def refuse_xet_get(*args: object, **kwargs: object) -> None:
+        calls.append("xet_get")
+        raise AssertionError("a capped download reached xet_get")
+
+    monkeypatch.setattr(file_download, "http_get", spy_http_get)
+    monkeypatch.setattr(file_download, "xet_get", refuse_xet_get)
+    assert is_xet_available() is True
+    sink = _CountingSink()
+
+    downloaded = HubClient(max_rate=MaxRate(bytes_per_second=1024**3, text="1G")).download(
+        XET_CANARY_REPO_ID,
+        XET_CANARY_FILENAME,
+        XET_CANARY_REVISION,
+        tmp_path / "staging",
+        progress=sink,
+    )
+
+    assert calls == ["http_get"]
+    assert downloaded.stat().st_size == XET_CANARY_SIZE
+    assert sha256_of(downloaded) == XET_CANARY_SHA256
+    assert sum(sink.increments) == XET_CANARY_SIZE
+    assert is_xet_available() is True

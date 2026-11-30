@@ -33,6 +33,25 @@ class PullInvalidIdError(PullUserError):
     """
 
 
+class PullHttpLimitError(PullUserError):
+    """A capped pull meets the client's plain-HTTP size limit (spec 0028).
+
+    Same fault domain and exit code as ``PullUserError``. Raised at
+    planning for every file whose declared size is over the limit, and
+    at transfer time for the one file whose undeclared size the client
+    refused. Like spec 0027's carrier it names the files: the CLI
+    composes one command per file that pulls it uncapped, and only the
+    raiser knows which files they were.
+
+    Attributes:
+        paths: The refused files' paths in the hub repo, in plan order.
+    """
+
+    def __init__(self, message: str, paths: tuple[str, ...]) -> None:
+        super().__init__(message)
+        self.paths = paths
+
+
 class PullEnvError(PullError):
     """Local-environment fault: network unreachable, disk full, offline mode."""
 
