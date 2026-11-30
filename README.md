@@ -53,6 +53,9 @@ uv run llm-preserver verify ~/models # audit: every file present, every hash int
 - **`pull --progress`** — a plain-text progress line every 30 seconds
   and a closing summary, for agent-driven and piped pulls where a
   terminal progress bar cannot be read.
+- **`pull --max-rate 20M`** (or `LLM_PRESERVER_MAX_RATE`) — caps a
+  pull's download speed so it does not take the whole link; see
+  "Capping download speed" in [`docs/cli.md`](docs/cli.md).
 - **`verify`** — audits disk against the records: every recorded file
   present (*complete*), every SHA256 intact (*valid*). `--quick` skips
   hashing for a seconds-long structural check; the exit code makes it

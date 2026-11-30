@@ -22,19 +22,21 @@ same v1.33.0 reference and installed source; provenance in spec 0024.
 """
 
 import logging
-import re
-from collections.abc import Iterator
+import time
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from huggingface_hub import HfApi, hf_hub_download, try_to_load_from_cache
 from huggingface_hub.hf_api import ExpandModelProperty_T
 
 from llm_preserver.hub.errors import MAPPED_EXCEPTIONS, PullHubError, map_hub_exception
+from llm_preserver.hub.http_path import chunk_size_for, run_capped
 from llm_preserver.hub.progress_bridge import transfer_tqdm_class
+from llm_preserver.hub.resolved_commit import require_resolved_commit
+from llm_preserver.hub.throttled_bar import download_bar_class, make_throttle
 from llm_preserver.hub.types import RepoFile, RepoInfo, TransferSink
 from llm_preserver.hub_discovery import HubPager, ModelSummary, RelationType, summarize
-from llm_preserver.render import clean_text
-from llm_preserver.revision import is_full_sha
+from llm_preserver.rate import MaxRate
 
 logger = logging.getLogger(__name__)
 
@@ -56,38 +58,6 @@ def _first_str(value: object) -> str | None:
     return None
 
 
-# The hub answers with lowercase hex (``ModelInfo.sha``: "Repo SHA at
-# this particular revision" — huggingface_hub v1.33.0 reference,
-# https://huggingface.co/docs/huggingface_hub/v1.33.0/en/package_reference/hf_api,
-# retrieved 2026-10-20, Apache-2.0); anything else is refused before it
-# can be printed, composed into a command, or pinned (spec 0024).
-_RESOLVED_SHA_RE = re.compile(r"[0-9a-f]{40}")
-
-
-def require_resolved_commit(repo_id: str, requested: str, sha: str) -> None:
-    """Refuse a revision answer that is not a usable immutable pin.
-
-    Args:
-        repo_id: The repo the request named (for the message).
-        requested: The revision as requested.
-        sha: The commit the hub returned for it.
-
-    Raises:
-        PullHubError: ``sha`` is not 40 lowercase hex, or the request
-            was itself a full SHA and the hub answered with another.
-    """
-    if _RESOLVED_SHA_RE.fullmatch(sha) is None:
-        raise PullHubError(
-            f"hub resolved revision {clean_text(requested, single_line=True)!r} of {repo_id} "
-            f"to {clean_text(sha, single_line=True)!r}, not a full commit hash: retry later"
-        )
-    if is_full_sha(requested) and requested.lower() != sha:
-        raise PullHubError(
-            f"hub answered commit {requested} of {repo_id} with a different commit {sha}: "
-            "retry later"
-        )
-
-
 class HubClient:
     """Hugging Face implementation of the hub seam.
 
@@ -96,8 +66,24 @@ class HubClient:
     token arguments anywhere.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        max_rate: MaxRate | None = None,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        """Create the client.
+
+        Args:
+            max_rate: The ``--max-rate`` cap (spec 0028), spanning every
+                download this client makes; None changes nothing.
+            clock: Monotonic clock for the cap (test seam).
+            sleep: Pause for the cap (test seam).
+        """
         self._api = HfApi()
+        self._throttle = make_throttle(max_rate, clock=clock, sleep=sleep)
+        self._chunk_size = chunk_size_for(max_rate.bytes_per_second) if max_rate is not None else 0
 
     def repo_info(self, repo_id: str, revision: str | None = None) -> RepoInfo:
         """Fetch repo metadata in one ``model_info`` call.
@@ -176,8 +162,11 @@ class HubClient:
             The path of the downloaded file inside ``dest_dir``.
 
         Raises:
-            PullError: The fault-domain mapping of any client failure.
+            PullError: The fault-domain mapping of any client failure;
+                ``PullUserError`` for a capped file over the HTTP limit.
         """
+        if self._throttle is not None:
+            return self._download_capped(repo_id, filename, revision, dest_dir, progress)
         try:
             if progress is None:
                 local = hf_hub_download(
@@ -194,6 +183,31 @@ class HubClient:
                     local_dir=dest_dir,
                     tqdm_class=transfer_tqdm_class(progress),
                 )
+        except MAPPED_EXCEPTIONS as exc:
+            raise map_hub_exception(exc) from exc
+        return Path(local)
+
+    def _download_capped(
+        self,
+        repo_id: str,
+        filename: str,
+        revision: str,
+        dest_dir: Path,
+        progress: TransferSink | None,
+    ) -> Path:
+        bar = download_bar_class(progress, self._throttle)
+        try:
+            local = run_capped(
+                lambda: hf_hub_download(
+                    repo_id=repo_id,
+                    filename=filename,
+                    revision=revision,
+                    local_dir=dest_dir,
+                    tqdm_class=bar,
+                ),
+                filename,
+                self._chunk_size,
+            )
         except MAPPED_EXCEPTIONS as exc:
             raise map_hub_exception(exc) from exc
         return Path(local)

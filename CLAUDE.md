@@ -1207,7 +1207,10 @@ parallelize only with partitioned file ownership.
   `pull_replace.py` split at the cap (`replace_resolve.py` holds the
   on-disk classification). Queued: the pre-0027 hash-less
   adopt-after-crash gap. 2,286 tests.
-- **Next spec (0028): pick from TODO.md** — smoke test, spec 0002's
+- **Spec 0028 in progress (2026-11-29): `pull --max-rate`** — a
+  download cap for shared links; capped pulls bypass Xet (no cap
+  setting there) and throttle in the 0026 progress bridge.
+- **Next spec (0029): pick from TODO.md** — smoke test, spec 0002's
   later adapter phases (LM Studio / llama.cpp / vLLM), or the remaining
   TUI nice-to-haves (arrow-key highlight, type-to-filter, match
   preview). Also queued from live use:
@@ -1219,7 +1222,7 @@ parallelize only with partitioned file ownership.
   `0019` shipped; `0020` shipped (PR #36); `0021` shipped (PR #39);
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
   `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
-  shipping (PR #79).
+  shipping (PR #79); `0028` draft.
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to

@@ -11,10 +11,16 @@ from pathlib import Path
 
 import typer
 
-from llm_preserver.cli.resume_hint import compose_doc_refresh_hint, compose_replace_hint
+from llm_preserver.cli.pull_exec.http_limit import echo_http_limit_recovery
+from llm_preserver.cli.resume_hint import (
+    compose_doc_refresh_hint,
+    compose_replace_hint,
+    compose_resume_hint,
+)
 from llm_preserver.hub import (
     PullDocRefreshError,
     PullError,
+    PullHttpLimitError,
     PullInvalidIdError,
     PullReplaceableError,
 )
@@ -35,6 +41,7 @@ def echo_recovery_hints(
     progress: bool = False,
     refresh_docs: bool = False,
     replace: Sequence[str] = (),
+    max_rate: str | None = None,
 ) -> None:
     """Print the recovery command a pull error has one for, on stderr.
 
@@ -53,6 +60,8 @@ def echo_recovery_hints(
         refresh_docs: Whether ``--refresh-docs`` was in effect.
         replace: The ``--replace`` patterns in effect (spec 0027); every
             composed command replays them.
+        max_rate: The cap's canonical text, or None (spec 0028); the
+            capped resume printed under a plain-HTTP limit stop keeps it.
     """
     if isinstance(exc, PullDocRefreshError):
         # Spec 0020: this stop fires inside prepare_pull — before the
@@ -71,6 +80,7 @@ def echo_recovery_hints(
             hf_logging=hf_logging,
             progress=progress,
             revision=revision,
+            max_rate=max_rate,
         )
         if recovery is not None:
             typer.echo(recovery, err=True)
@@ -91,9 +101,32 @@ def echo_recovery_hints(
             hf_logging=hf_logging,
             progress=progress,
             revision=revision,
+            max_rate=max_rate,
         )
         if replacement is not None:
             typer.echo(replacement, err=True)
+    if isinstance(exc, PullHttpLimitError):
+        # Spec 0028: a capped pull met files over the plain-HTTP limit,
+        # refused at planning (declared size) or at transfer (undeclared).
+        # Not a dead end: one uncapped command per file, then the capped
+        # resume for the rest as the final line. Composed here, from the
+        # shape this run holds, because the planning refusal fires before
+        # the on_transfer_start seam composes the 0007 hint.
+        resume_hint = compose_resume_hint(
+            repo_id,
+            path,
+            include=include,
+            select_all=select_all,
+            roles=roles,
+            base_model=base_model,
+            refresh_docs=refresh_docs,
+            replace=replace,
+            hf_logging=hf_logging,
+            progress=progress,
+            revision=revision,
+            max_rate=max_rate,
+        )
+        echo_http_limit_recovery(exc, repo_id, path, revision=revision, resume_hint=resume_hint)
     if isinstance(exc, PullInvalidIdError):
         # Spec 0013: an Ollama-shaped id gets the deterministic recovery
         # command appended to the 0011 error. Detection lives in the

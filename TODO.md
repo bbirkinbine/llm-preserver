@@ -22,6 +22,16 @@ Check items off as they ship; update when priorities shift.
 
 ## Hardening (independent of any spec)
 
+- [ ] **`compose_replace_hint`'s `glob.escape` is unpinned** (found
+  2026-11-29 by a spec 0028 mutation run; predates 0028). Replacing
+  `glob.escape(hub_path)` with `hub_path` in
+  `cli/resume_hint/recovery.py`'s spec 0027 replace hint left every test
+  green. A changed file named with `[` or `*` would get a `--replace`
+  pattern that matches nothing, or more than intended. Add a test with a
+  glob-metacharacter filename to the 0027 hint tests.
+- [ ] **`hub/client.py` is at exactly 300 lines** (2026-11-29, spec
+  0028). Split it before the next change lands there, e.g. the
+  discovery methods into their own module.
 - [ ] **A hash-less file moved in just before a crash blocks the
   re-run** (found 2026-11-20 by the spec 0027 review tests; predates
   0027). The move phase moves files one at a time and writes the
@@ -131,7 +141,10 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0028) — pick one
+## Next spec (0029) — pick one
+
+Spec 0028 (`pull --max-rate`) is in progress on
+`spec-0028-pull-max-rate`.
 
 - [ ] **Runtime views, later phases** (spec 0002; phase 1 shipped,
   PR #20 — see Shipped): LM Studio / llama.cpp / vLLM adapters over

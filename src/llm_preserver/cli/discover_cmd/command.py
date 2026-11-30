@@ -15,8 +15,10 @@ from llm_preserver.cli.app import app, fail
 from llm_preserver.cli.discover_cmd.flow import run_discovery
 from llm_preserver.cli.discover_match import MATCH_LIMIT_MAX, refuse, run_match
 from llm_preserver.cli.pull_exec import (
+    MAX_RATE_HELP,
     exit_for_pull_error,
     make_hub_client,
+    resolve_max_rate_or_exit,
     setup_logging,
 )
 from llm_preserver.hub import PullError
@@ -93,6 +95,10 @@ def discover(
             ),
         ),
     ] = False,
+    max_rate: Annotated[
+        str | None,
+        typer.Option("--max-rate", metavar="RATE", help=f"Pass to the pull. {MAX_RATE_HELP}"),
+    ] = None,
 ) -> None:
     """Find a model by name and pull it — search, model tree, pull, no browser."""
     setup_logging(verbose, hf_logging=hf_logging)
@@ -119,6 +125,11 @@ def discover(
             # Same reason as --plan: a flag about a pull, in a mode that
             # never pulls, must not be swallowed (spec 0026).
             raise refuse("--progress does not apply to --match-ollama; match mode never pulls")
+        if max_rate is not None:
+            # Same again (spec 0028). LLM_PRESERVER_MAX_RATE is not read
+            # here at all: nobody typed it at this command, and a mode
+            # that never downloads has nothing to cap.
+            raise refuse("--max-rate does not apply to --match-ollama; match mode never pulls")
         if limit is not None and not 1 <= limit <= MATCH_LIMIT_MAX:
             raise refuse(f"--limit must be between 1 and {MATCH_LIMIT_MAX}, got {limit}")
         try:
@@ -130,13 +141,23 @@ def discover(
         raise refuse("missing QUERY argument — what should the hub search for?")
     if path is None:
         raise refuse("missing archive PATH argument (or set $LLM_PRESERVER_ARCHIVE)")
+    # Spec 0028: refused at exit 2 before the archive check, as in pull.
+    rate_cap = resolve_max_rate_or_exit(max_rate)
     # Fail fast on a bad archive path — before any network call.
     try:
         require_archive(path)
     except ArchiveError as exc:
         raise fail(str(exc)) from exc
-    client = make_hub_client()
+    client = make_hub_client(None if rate_cap is None else rate_cap[0])
     try:
-        run_discovery(path, client, query, plan, hf_logging=hf_logging, progress=progress)
+        run_discovery(
+            path,
+            client,
+            query,
+            plan,
+            hf_logging=hf_logging,
+            progress=progress,
+            rate_cap=rate_cap,
+        )
     except PullError as exc:
         raise exit_for_pull_error(exc) from exc

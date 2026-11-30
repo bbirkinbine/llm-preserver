@@ -11,6 +11,11 @@ from pathlib import Path
 
 import typer
 
+from llm_preserver.cli.pull_exec.http_limit import (
+    describe_over_limit,
+    echo_uncapped_recoveries,
+    over_http_limit,
+)
 from llm_preserver.cli.resume_hint import compose_resume_hint
 from llm_preserver.hub import HubClientProtocol, RepoInfo
 from llm_preserver.pull_inputs import validated_base_model, validated_roles
@@ -36,6 +41,7 @@ def run_plan(
     requested_revision: str | None = None,
     progress: bool = False,
     replace: Sequence[str] = (),
+    max_rate: str | None = None,
 ) -> None:
     """Prepare, report, and preflight a dry-run pull; write nothing.
 
@@ -57,6 +63,11 @@ def run_plan(
             the follow-up command pins that commit (spec 0024).
         progress: Whether the follow-up command replays --progress
             (spec 0026); a dry run itself prints no progress lines.
+        max_rate: The cap's canonical text, or None when uncapped,
+            replayed by the follow-up command (spec 0028); a dry run
+            itself logs no cap line. A capped plan reports each file the
+            real pull would refuse as over the plain-HTTP limit, with its
+            uncapped recovery and the capped resume (criterion 11).
 
     Raises:
         PullError: Planning faults, mapped by the caller.
@@ -92,11 +103,25 @@ def run_plan(
             typer.secho(line, fg=typer.colors.YELLOW, bold=True)
         else:
             typer.echo(line)
-    if emit_hint:
+    revision = None if requested_revision is None else prep.info.commit
+    # Only the to-download set: an archived file cannot refuse the pull.
+    over = () if max_rate is None else over_http_limit([p.repo_file for p in prep.plan.to_download])
+    if over:
+        typer.secho(
+            f"warning: {describe_over_limit(over)}, so the capped pull would be refused "
+            "before downloading anything: pull without the cap first, then resume capped",
+            fg=typer.colors.YELLOW,
+            bold=True,
+        )
+        echo_uncapped_recoveries(
+            [f.path for f in over], repo_id, path, revision=revision, err=False
+        )
+    if emit_hint or over:
         # No --model: plan mode recorded the confirmations instead of
         # asking; the destination is the typed repo and the hint must
         # not bake one in (0006 adjudication). No --plan: the follow-up
-        # wanted is the real pull.
+        # wanted is the real pull. An over-limit report owes it even to
+        # a typed shape: it is the second of the two commands to paste.
         plan_hint = compose_resume_hint(
             repo_id,
             path,
@@ -108,7 +133,8 @@ def run_plan(
             replace=replace,
             hf_logging=hf_logging,
             progress=progress,
-            revision=None if requested_revision is None else prep.info.commit,
+            revision=revision,
+            max_rate=max_rate,
         )
         if plan_hint is not None:
             typer.echo(plan_hint)

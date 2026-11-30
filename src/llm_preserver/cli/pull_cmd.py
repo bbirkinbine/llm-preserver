@@ -12,7 +12,13 @@ import typer
 
 from llm_preserver.archive import ArchiveError, require_archive
 from llm_preserver.cli.app import ArchivePath, app, fail
-from llm_preserver.cli.pull_exec import make_hub_client, run_pull, setup_logging
+from llm_preserver.cli.pull_exec import (
+    MAX_RATE_HELP,
+    make_hub_client,
+    resolve_max_rate_or_exit,
+    run_pull,
+    setup_logging,
+)
 from llm_preserver.layout import UnmigratedArchiveError, require_migrated_archive
 from llm_preserver.render import clean_text
 
@@ -109,6 +115,10 @@ def pull(
             ),
         ),
     ] = False,
+    max_rate: Annotated[
+        str | None,
+        typer.Option("--max-rate", metavar="RATE", help=MAX_RATE_HELP),
+    ] = None,
 ) -> None:
     """Pull selected files (or with --whole-repo, the whole tree) from a Hugging Face repo."""
     setup_logging(verbose, hf_logging=hf_logging)
@@ -148,6 +158,9 @@ def pull(
             err=True,
         )
         raise typer.Exit(code=2)
+    # Spec 0028: a bad cap from either source is exit 2, refused before
+    # any archive check or client build, exactly like --revision above.
+    rate_cap = resolve_max_rate_or_exit(max_rate)
     # Fail fast on a bad archive path — before any network call or prompt.
     # The content gate rides here too: an unconverted archive must not
     # take new content (spec 0017 criteria 23-25), and refusing before
@@ -163,7 +176,7 @@ def pull(
     run_pull(
         path,
         repo_id,
-        make_hub_client(),
+        make_hub_client(None if rate_cap is None else rate_cap[0]),
         include=list(include or []),
         select_all=select_all,
         roles=tuple(role or ()),
@@ -175,4 +188,5 @@ def pull(
         hf_logging=hf_logging,
         progress=progress,
         revision=revision,
+        rate_cap=rate_cap,
     )

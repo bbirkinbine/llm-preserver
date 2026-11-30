@@ -9,7 +9,6 @@ optional pre-fetched ``RepoInfo`` (one metadata call per pull, spec
 """
 
 import contextlib
-import logging
 import signal
 from collections.abc import Sequence
 from pathlib import Path
@@ -21,9 +20,11 @@ from llm_preserver.archive_status import picker_status
 from llm_preserver.cli.app import fail
 from llm_preserver.cli.pull_exec.confirmations import confirm_or_stop
 from llm_preserver.cli.pull_exec.error_hints import echo_recovery_hints
+from llm_preserver.cli.pull_exec.http_limit import refuse_over_http_limit
+from llm_preserver.cli.pull_exec.outcome import echo_pull_outcome
 from llm_preserver.cli.pull_exec.plan_run import run_plan
-from llm_preserver.cli.pull_exec.plumbing import exit_for_pull_error
-from llm_preserver.cli.pull_exec.progress_ticker import ProgressTicker, log_progress_line
+from llm_preserver.cli.pull_exec.plumbing import exit_for_pull_error, log_max_rate_active
+from llm_preserver.cli.pull_exec.progress_ticker import ProgressTicker
 from llm_preserver.cli.pull_exec.prompts import prompt_for_selection
 from llm_preserver.cli.pull_exec.termination import Terminated, unwind_on_termination
 from llm_preserver.cli.resume_hint import compose_resume_hint
@@ -31,11 +32,10 @@ from llm_preserver.hub import HubClientProtocol, PullError, RepoInfo
 from llm_preserver.layout import UnmigratedArchiveError
 from llm_preserver.pull import pull_model
 from llm_preserver.pull_decline import PullDeclined
-from llm_preserver.pull_progress import PullProgress, render_summary
+from llm_preserver.pull_progress import PullProgress
+from llm_preserver.rate import MaxRate, RateSource
 from llm_preserver.render import clean_text
 from llm_preserver.revision import fetch_repo_info, revision_line
-
-logger = logging.getLogger(__name__)
 
 
 def run_pull(
@@ -56,6 +56,7 @@ def run_pull(
     hf_logging: bool = False,
     revision: str | None = None,
     progress: bool = False,
+    rate_cap: tuple[MaxRate, RateSource] | None = None,
 ) -> None:
     """Run the pull flow: interactive listing, plan or pull, exit mapping.
 
@@ -90,6 +91,11 @@ def run_pull(
             logs a plain line every 30 s once bytes can move, and a
             summary line after a pull that transferred. Composed
             commands replay the flag. False changes nothing.
+        rate_cap: The ``--max-rate`` cap and its source (spec 0028), or
+            None. The caller built ``client`` with it; here it earns one
+            INFO line at transfer start, refuses at planning a file over
+            the plain-HTTP limit, and rides every composed command as
+            ``--max-rate <text>``. None changes nothing.
 
     Raises:
         typer.Exit: The fault-domain exit for any pull failure; exit
@@ -126,6 +132,7 @@ def run_pull(
     # moves no bytes, so it gets neither.
     meter = PullProgress() if progress and not plan else None
     ticker = ProgressTicker(meter) if meter is not None else None
+    max_rate = None if rate_cap is None else rate_cap[0].text
     try:
         info = repo_info
         if revision is not None:
@@ -158,6 +165,7 @@ def run_pull(
                 hf_logging=hf_logging,
                 requested_revision=revision,
                 progress=progress,
+                max_rate=max_rate,
             )
             return
 
@@ -187,9 +195,12 @@ def run_pull(
                 hf_logging=hf_logging,
                 progress=progress,
                 revision=resolved_revision,
+                max_rate=max_rate,
             )
             if hint is not None and emit_hint:
                 typer.echo(hint)
+            if rate_cap is not None:
+                log_max_rate_active(rate_cap)
             if ticker is not None:
                 # After the hint and every prompt: nothing prints while
                 # a human is answering a question.
@@ -224,6 +235,9 @@ def run_pull(
                 # converts unanswerable prompts to deterministic exits.
                 confirm=lambda prompt: confirm_or_stop(prompt, yes),
                 on_transfer_start=capture_resume_hint,
+                # Spec 0028 criterion 11: a capped pull with a file over the
+                # plain-HTTP limit is refused here, before anything stages.
+                on_planned=None if rate_cap is None else refuse_over_http_limit,
                 on_no_op=mark_no_op,
                 on_metadata_only=mark_metadata_only,
                 pin_archived_commit=revision is not None,
@@ -272,19 +286,7 @@ def run_pull(
             progress=progress,
             refresh_docs=refresh_docs,
             replace=replace,
+            max_rate=max_rate,
         )
         raise exit_exc from exc
-    if metadata_only:
-        final = f"{repo_id} was already archived; recorded the metadata you passed, no files pulled"
-    elif no_op:
-        final = f"{repo_id} is already archived in {model_dir}; nothing new to pull"
-    else:
-        final = f"pulled {repo_id} into {model_dir}"
-    if meter is not None and meter.started:
-        # Criterion 6: a summary that cannot be written costs the pull
-        # nothing; the archive is already complete.
-        try:
-            log_progress_line(render_summary(meter.snapshot()))
-        except Exception:
-            logger.debug("progress summary not written", exc_info=True)
-    typer.echo(clean_text(final, single_line=True))
+    echo_pull_outcome(repo_id, model_dir, no_op=no_op, metadata_only=metadata_only, meter=meter)
