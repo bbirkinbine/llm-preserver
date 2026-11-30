@@ -1207,9 +1207,38 @@ parallelize only with partitioned file ownership.
   `pull_replace.py` split at the cap (`replace_resolve.py` holds the
   on-disk classification). Queued: the pre-0027 hash-less
   adopt-after-crash gap. 2,286 tests.
-- **Spec 0028 in progress (2026-11-29): `pull --max-rate`** — a
-  download cap for shared links; capped pulls bypass Xet (no cap
-  setting there) and throttle in the 0026 progress bridge.
+- **Session 34 (2026-11-29, PR #80): spec 0028 `pull --max-rate`.**
+  Brian's ask: a bandwidth limiter so pulls do not use up the link.
+  Research before the spec decided the design: hf_xet has no
+  bandwidth setting (a string listing of the compiled module, then
+  xet-core's source at v1.6.0 and main), but `http_get` calls
+  `update_transfer` synchronously inside its read loop, so a pause
+  there slows the read itself. Capped downloads therefore override
+  `constants.HF_HUB_DISABLE_XET` and `DOWNLOAD_CHUNK_SIZE` around each
+  call (`hub/http_path.py`, restored in `finally`; setting the env var
+  was impossible because the CLI imports huggingface_hub before Typer
+  parses the flag) and pace with a GCRA bucket. Three review rounds,
+  each finding reproduced before fixing:
+  - **The read size is the burst size.** One-second reads let the
+    sender run at 11.7x the cap for 200 ms and then idle, because
+    each pause reopens the TCP window by one whole chunk. Reads are
+    now 100 ms of the cap; a server-side send-timing test pins it,
+    with a one-second control that must burst.
+  - **A recovery command can trigger an existing bug.** The first
+    over-50 GB recovery told the human to paste an uncapped
+    `--include` pull, which clears the whole staging leaf (the queued
+    staging bug) and threw away the capped pull's staged files. Brian
+    chose refusing before any transfer instead.
+  - **"Uncapped" must mean uncapped in the pasting shell.** A flag cap
+    over an exported variable printed a command that ran capped again;
+    the prefix is now unconditional.
+  Brian's calls: bytes with binary K/M/G, bare numbers refused, no off
+  switch, 64K floor, refuse-before-transfer. Hard-won: tqdm checks
+  keywords only when a bar renders, so a keyword-filter test built
+  with `disable=True` passes with the filter deleted; and a mutation
+  that sets a 1 B/s cap with real sleeps hangs the run, so mutation
+  scripts need per-run timeouts. `hub/client.py` is at exactly 300
+  lines (queued in TODO). 2,560 tests.
 - **Next spec (0029): pick from TODO.md** — smoke test, spec 0002's
   later adapter phases (LM Studio / llama.cpp / vLLM), or the remaining
   TUI nice-to-haves (arrow-key highlight, type-to-filter, match
@@ -1222,7 +1251,7 @@ parallelize only with partitioned file ownership.
   `0019` shipped; `0020` shipped (PR #36); `0021` shipped (PR #39);
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
   `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
-  shipping (PR #79); `0028` draft.
+  shipping (PR #79); `0028` shipping (PR #80).
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to

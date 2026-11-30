@@ -1,6 +1,6 @@
 # 0028 — Pull Max Rate
 
-**Status:** draft
+**Status:** shipping (PR #80; live check on a real model owed)
 **Last updated:** 2026-11-29
 
 ## Goal
