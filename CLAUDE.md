@@ -1207,7 +1207,7 @@ parallelize only with partitioned file ownership.
   `pull_replace.py` split at the cap (`replace_resolve.py` holds the
   on-disk classification). Queued: the pre-0027 hash-less
   adopt-after-crash gap. 2,286 tests.
-- **Session 35 (2026-11-30): spec 0029 capped pulls defer over-limit
+- **Session 35 (2026-11-30, PR #81): spec 0029 capped pulls defer over-limit
   files.** Live trigger: Hy4-flash GGUF repos hold shards over the
   client's 50 GB plain-HTTP limit, and spec 0028 refused the whole
   capped pull, leaving nothing to run while the link was busy. Now the
@@ -1292,7 +1292,7 @@ parallelize only with partitioned file ownership.
   `0019` shipped; `0020` shipped (PR #36); `0021` shipped (PR #39);
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
   `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
-  shipping (PR #79); `0028` shipping (PR #80); `0029` shipping (PR pending).
+  shipping (PR #79); `0028` shipping (PR #80); `0029` shipping (PR #81).
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to

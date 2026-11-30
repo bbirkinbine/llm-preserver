@@ -1,6 +1,6 @@
 # 0029 — Capped pulls defer over-limit files
 
-**Status:** shipping (PR pending; live `--plan` on the Hy4 repo owed)
+**Status:** shipping (PR #81; live `--plan` on the Hy4 repo owed)
 **Last updated:** 2026-11-30
 
 ## Goal

@@ -58,7 +58,7 @@ line; the source of truth is the spec file, this is a rendered cache. Run
 - [0002 — Runtime views](0002-runtime-views.md)  (paused) — depends on 0001
 - [0027 — Replace Changed Files](0027-replace-changed-files.md)  (shipping (PR #79; live check owed))
 - [0028 — Pull Max Rate](0028-pull-max-rate.md)  (shipping (PR #80; live check on a real model owed))
-- [0029 — Capped pulls defer over-limit files](0029-max-rate-defer-oversize.md)  (shipping (PR pending; live `--plan` on the Hy4 repo owed))
+- [0029 — Capped pulls defer over-limit files](0029-max-rate-defer-oversize.md)  (shipping (PR #81; live `--plan` on the Hy4 repo owed))
 <!-- specs-status:end -->
 
 ## Numbering

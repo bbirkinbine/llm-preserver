@@ -192,7 +192,7 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
-- 0029 capped pulls defer over-limit files (PR pending): a capped pull
+- 0029 capped pulls defer over-limit files (PR #81): a capped pull
   no longer refuses when its selection holds files over the client's
   50 GB plain-HTTP limit. It leaves them out, warns before any transfer
   (one `WARNING` line per file), archives the rest at the cap, exits 0,
