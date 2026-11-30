@@ -43,13 +43,24 @@ class PullHttpLimitError(PullUserError):
     composes one command per file that pulls it uncapped, and only the
     raiser knows which files they were.
 
+    Spec 0029: a capped pull now defers declared over-limit files, and
+    raises this only when deferral would leave no weight to fetch. That
+    refusal sets ``rerun_uncapped``: its recovery is the same pull
+    without the cap, not one command per file.
+
     Attributes:
         paths: The refused files' paths in the hub repo, in plan order.
+        rerun_uncapped: Recover by re-running the whole pull uncapped
+            (the spec 0029 docs-only refusal); False for the
+            undeclared-size transfer-time stop.
     """
 
-    def __init__(self, message: str, paths: tuple[str, ...]) -> None:
+    def __init__(
+        self, message: str, paths: tuple[str, ...], *, rerun_uncapped: bool = False
+    ) -> None:
         super().__init__(message)
         self.paths = paths
+        self.rerun_uncapped = rerun_uncapped
 
 
 class PullEnvError(PullError):

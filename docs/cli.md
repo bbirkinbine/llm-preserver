@@ -707,9 +707,9 @@ reading source:
 
 | Code | Domain | Typical cause / next step |
 | --- | --- | --- |
-| 0 | success | files pulled; also nothing left to pull (an already-complete re-pull), and a **declined prompt** — `q` at the file listing, `n` at either confirmation, or Ctrl-C / Ctrl-D at any of them on a terminal (before any transfer starts; an interrupt mid-transfer is still 130). Nothing was pulled, but nothing failed; read the final line, not the exit code, to tell the two apart |
+| 0 | success | files pulled, including a capped pull that **deferred** files over 50 GB (its end lines name them and print the uncapped command; the record does not list them until that command runs); also nothing left to pull (an already-complete re-pull), and a **declined prompt** — `q` at the file listing, `n` at either confirmation, or Ctrl-C / Ctrl-D at any of them on a terminal (before any transfer starts; an interrupt mid-transfer is still 130). Nothing was pulled, but nothing failed; read the final line, not the exit code, to tell the two apart |
 | 1 | archive/usage | path is not an archive; bad arguments |
-| 2 | user input | malformed or unknown repo id; gated repo not accepted; no matching files; an invalid `--max-rate` or `LLM_PRESERVER_MAX_RATE` value; a capped pull reaching a file over the plain-HTTP limit (see [Capping download speed](#capping-download-speed---max-rate)); a prompt that **could not be answered** because stdin is not interactive (the message names the bypass) |
+| 2 | user input | malformed or unknown repo id; gated repo not accepted; no matching files; an invalid `--max-rate` or `LLM_PRESERVER_MAX_RATE` value; a capped pull that would be left with only docs once its over-50 GB files are deferred, or that reaches a file of undeclared size over the plain-HTTP limit (see [Capping download speed](#capping-download-speed---max-rate)); a prompt that **could not be answered** because stdin is not interactive (the message names the bypass) |
 | 3 | local environment | network unreachable, disk full — check your machine; also **another pull of the same repo is running**, from this machine or another (see [Running pulls in parallel](#running-pulls-in-parallel)) |
 | 4 | hub-side | 5xx or rate limiting — retry later; not your fault |
 | 5 | integrity | hash mismatch after download — the file never entered the archive |
@@ -1065,28 +1065,59 @@ Behavior worth knowing:
 - **One cap per process.** Two capped pulls running at once can use up
   to twice the rate together. Give each a share, or run them one after
   another.
-- **Files over 50 GB need an uncapped pull.** The Hugging Face client
-  will not fetch a file larger than 50 GB (50 x 10^9 bytes, about
-  46.6 GiB in the units this tool prints) over plain HTTP, so a shard
-  listed as 48.0 GiB is over it. A capped pull that would download such
-  a file refuses before it transfers anything (exit 2). It names each
-  file and prints the command that pulls just that file uncapped, then
-  the capped command for the rest:
+- **Files over 50 GB are deferred to a later, uncapped pull.** The
+  Hugging Face client will not fetch a file larger than 50 GB
+  (50 x 10^9 bytes, about 46.6 GiB in the units this tool prints) over
+  plain HTTP, so a shard listed as 47.6 GiB is over it. A capped pull
+  leaves such files out and archives everything else at the cap. Before
+  anything downloads, it prints a `WARNING` block on stderr naming each
+  deferred file and its size; the download total, the disk check, and
+  the size question count only the files it will fetch. When the pull
+  finishes (exit 0), it ends with a short reminder and two commands:
 
   ```text
-  to pull just this file without the cap: env -u LLM_PRESERVER_MAX_RATE llm-preserver pull <repo> <archive> --include <file>
-  to continue this pull later: llm-preserver pull <repo> <archive> --include <patterns> --max-rate 20M
+  pulled <repo> into <model dir>
+  WARNING: deferred 4 files (245.9 GiB) over the plain-HTTP limit; they are not archived yet
+  to re-run this pull capped: llm-preserver pull <repo> <archive> --include <patterns> --max-rate 20M
+  after this pull has finished, pull the deferred files without the cap (env -u clears LLM_PRESERVER_MAX_RATE for this one command): env -u LLM_PRESERVER_MAX_RATE llm-preserver pull <repo> <archive> --include <patterns>
   ```
 
-  Run them in that order; the second one skips the file the first one
-  archived. The uncapped command always starts with
+  Run the last one when the link is free. It is the same pull without
+  the cap: everything else is archived by then, so only the deferred
+  files transfer, and they land in the same model directory and
+  artifact as the rest. It always starts with
   `env -u LLM_PRESERVER_MAX_RATE`, so it runs uncapped even in a shell
-  that exports the variable. `--plan` with a cap lists the same files
-  and commands. A file the hub lists with no size can only be caught
-  when the client refuses it mid-pull. The pull then stops at that file
-  with the same two commands, and running the uncapped one clears the
-  files the capped pull had staged before it, so the capped command
-  downloads them again.
+  that exports the variable (or `unset LLM_PRESERVER_MAX_RATE` first and
+  drop the prefix). It carries `--revision <commit>`, the commit the
+  archived files are recorded at, so the deferred files come from the
+  same upload as the rest even if the repo is re-uploaded before you
+  run it (unpinned, a re-uploaded weight would stop it as a changed
+  file). Re-running the capped pull later is safe: with everything else
+  archived it downloads nothing, and prints the uncapped command again.
+
+  If a deferred file is already complete in the staging folder
+  (`.staging/<owner>/<repo>/`), because an earlier uncapped pull of the
+  repo staged it before being interrupted, the capped pull **keeps that
+  folder** instead of clearing it; the uncapped pull reuses the file and
+  clears the folder when it succeeds. Until then `verify --staging`
+  lists that folder. Do not `remove` it: that deletes the model. The uncapped command
+  prints only after a capped pull finishes; an interrupted one prints
+  its capped resume, as any pull does. Pasting the uncapped command
+  early costs bandwidth, not bytes: its selection includes the capped
+  files, so anything the capped pull had staged is reused.
+
+  A capped pull still **refuses** (exit 2, before any transfer) when
+  deferring would leave it with no weight file to fetch, only docs and
+  configs, e.g. `--include '*Q3_K*'` on a repo whose Q3_K shards are all
+  over the limit. It prints one command, the same pull without the cap,
+  which finishes it in one run (pinned only if you passed `--revision`). `--plan` with a cap reports the same
+  deferral or refusal, marks deferred rows, and prints the same commands.
+
+  A file the hub lists with no size can only be caught when the client
+  refuses it mid-pull. The pull then stops at that file (exit 2) with
+  an uncapped command for it and the capped resume, and running the
+  uncapped one clears the files the capped pull had staged before it,
+  so the capped command downloads them again.
 - **Ctrl-C works as usual**, including during a pause: exit 130 and a
   resume command that carries `--max-rate` (written out as a flag even
   when the cap came from the environment, so the pasted command is
@@ -1637,7 +1668,14 @@ a successful pull whose final staging cleanup was refused leaves a few
 KiB of pure client bookkeeping behind, and it is counted here like any
 other (see `pull` → "When the cleanup itself cannot finish"). A tiny
 byte total with a file count near the repo's is the tell, and clearing
-it is a manual `rm` — nothing in the tool removes it. `--quick` is a
+it is a manual `rm` — nothing in the tool removes it. A second is not
+one either: a capped pull that deferred files over 50 GB keeps its
+staging folder when one of those files is already complete there (an
+earlier uncapped pull of that repo staged it), so the uncapped
+follow-up can reuse it (see `pull` → "Capping download speed"). It
+lists a size near that file's. Resolve it by running the uncapped
+command the capped pull printed, **never with `remove`**, which would
+delete the archived model too. `--quick` is a
 no-op alongside `--staging` (the scan never hashes anyway). Under `--staging` the `--repo` id namespace is
 the staging tree, not `models/` — a first-ever interrupted pull has no
 model directory at all — so an unknown `--repo` lists the ids present
@@ -1655,7 +1693,9 @@ Resolving a leftover uses commands that already exist, and the scan
 prints the id both need: resume the original
 `pull <owner>/<repo> …` (staging is reused, so completed shards are
 not re-fetched), or discard it with `remove <owner>/<repo>` (which
-clears a staging-only leftover even when no `models/` directory exists).
+clears a staging-only leftover even when no `models/` directory exists,
+and **also deletes the archived model when one exists**, so check
+`status` first).
 One caveat: a pull running *right now* also has content in `.staging/`,
 and the scan lists it like any other leftover. A leaf holding
 `.llm-preserver-pull.json` belongs to a pull that is running, or one

@@ -115,3 +115,32 @@ def require_disk_space(archive_root: Path, needed_bytes: int) -> None:
             ``needed_bytes``, stating required vs. available.
     """
     require_disk_budget(archive_root, needed_bytes, shutil.disk_usage(archive_root).free)
+
+
+def size_confirmation(to_download: int, selected: int, needed_bytes: int, repo_id: str) -> str:
+    """Compose the size confirmation: what will actually download.
+
+    Asked on every pull mode (spec 0004 for whole-repo; the spec 0005
+    rider extends it to selective pulls). Shows the remaining work —
+    download count out of the selection total, net bytes still needed,
+    and the already-covered count when any file is skipped. Never
+    filenames: listing 500 shards is noise. The ``pull `` prefix is
+    the seam the CLI's ``--yes`` classification keys on.
+
+    Args:
+        to_download: Files this pull will download.
+        selected: Files in the selection this pull covers.
+        needed_bytes: Bytes still to download.
+        repo_id: Exact hub repo id the pull targets.
+
+    Returns:
+        The question, e.g. ``pull 2 of 3 files (1.0 GiB to download;
+        1 already archived) from org/repo?``.
+    """
+    plural = "file" if selected == 1 else "files"
+    covered = selected - to_download
+    already = f"; {covered} already archived" if covered else ""
+    return (
+        f"pull {to_download} of {selected} {plural} "
+        f"({human_size(needed_bytes)} to download{already}) from {repo_id}?"
+    )

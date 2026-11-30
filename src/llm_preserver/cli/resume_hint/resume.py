@@ -33,6 +33,7 @@ def compose_resume_hint(
     progress: bool = False,
     revision: str | None = None,
     max_rate: str | None = None,
+    lead_in: str = RESUME_HINT_LEAD_IN,
 ) -> str | None:
     """Compose the one-line direct ``pull`` command that resumes this pull.
 
@@ -55,6 +56,8 @@ def compose_resume_hint(
             needs the same legible output as the one interrupted.
         revision: The resolved full commit to pin, or None (spec 0024).
         max_rate: The cap's canonical text, or None (spec 0028).
+        lead_in: The words before the command; spec 0029's re-run line
+            passes its own.
 
     Returns:
         The full hint line, lead-in included — or None for a repo id
@@ -76,4 +79,4 @@ def compose_resume_hint(
     )
     if command is None:
         return None
-    return f"{RESUME_HINT_LEAD_IN}: {command}"
+    return f"{lead_in}: {command}"

@@ -141,10 +141,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0029) — pick one
-
-Spec 0028 (`pull --max-rate`) is in progress on
-`spec-0028-pull-max-rate`.
+## Next spec (0030) — pick one
 
 - [ ] **Runtime views, later phases** (spec 0002; phase 1 shipped,
   PR #20 — see Shipped): LM Studio / llama.cpp / vLLM adapters over
@@ -194,6 +191,23 @@ queue entry did **not** make the spec and stay open here:
   practice, drop the heuristic entirely.
 
 ## Shipped
+
+- 0029 capped pulls defer over-limit files (PR pending): a capped pull
+  no longer refuses when its selection holds files over the client's
+  50 GB plain-HTTP limit. It leaves them out, warns before any transfer
+  (one `WARNING` line per file), archives the rest at the cap, exits 0,
+  and ends with a capped re-run plus the same pull without the cap
+  (`env -u LLM_PRESERVER_MAX_RATE`, pinned to the archived commit) to
+  run later. Same shape, so the deferred files land in the same
+  artifact and staged capped bytes are reused, not cleared; pinned, so
+  an upstream re-upload cannot dead-end it. Staging is kept only while
+  it holds a complete staged deferred file (a regression against
+  `main` otherwise). A selection left with only docs still refuses
+  (exit 2) and prints that one uncapped command. Live trigger:
+  `alesha-pro/Hy4-flash-Uncensored-GGUF`, 4 shards (245.9 GiB) over the
+  limit beside 31 small files. Two review rounds reshaped it. 42 guard
+  mutations, all killed. 2,648 tests. Owed: live `--plan` and a capped
+  pull on that repo.
 
 - 0028 pull --max-rate (PR #80): `pull --max-rate 20M` (or
   `LLM_PRESERVER_MAX_RATE`) caps a pull's download rate so it does not

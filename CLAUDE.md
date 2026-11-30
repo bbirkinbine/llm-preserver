@@ -1207,6 +1207,47 @@ parallelize only with partitioned file ownership.
   `pull_replace.py` split at the cap (`replace_resolve.py` holds the
   on-disk classification). Queued: the pre-0027 hash-less
   adopt-after-crash gap. 2,286 tests.
+- **Session 35 (2026-11-30): spec 0029 capped pulls defer over-limit
+  files.** Live trigger: Hy4-flash GGUF repos hold shards over the
+  client's 50 GB plain-HTTP limit, and spec 0028 refused the whole
+  capped pull, leaving nothing to run while the link was busy. Now the
+  capped pull defers those files and ends with the command that fetches
+  them uncapped later. **The review round rewrote the follow-up**: the
+  first version named only the deferred files, and both reviewers
+  reproduced a successful capped pull deleting a deferred shard an
+  earlier uncapped pull had fully staged (a regression against `main`,
+  which refused); the adversarial reviewer added a follow-up landing in
+  another artifact (`hf-snapshot/` beside `gguf/`), a pasted `--plan`
+  command clearing staged capped bytes, and a duplicate README after a
+  `--whole-repo` refusal. One change fixed most of it: the follow-up is
+  the capped pull's own shape without the cap, so its selection
+  contains the capped one's and staged bytes are reused, not cleared;
+  and a capped pull that deferred files keeps its staging leaf. Durable
+  lesson: **a recovery command should replay the pull's shape, not
+  enumerate its remainder** — a remainder has a different shape, and
+  shape decides the artifact, the doc layout and what staging holds.
+  The plan round corrected two spec claims before any code: an
+  always-pinned `--revision` in the follow-up would hit the 0024 guard
+  after a no-op re-pull, which writes no record (pin only when given),
+  and an `--include` follow-up to a `--whole-repo` pull would archive a
+  second README at the relocated path. Brian's calls: exit 0 when files
+  were deferred; a docs-only remainder still refuses. Deferral happens
+  in `prepare_pull` right after `plan_downloads`, so archived and
+  adoptable files are never deferred, and the totals, disk check and
+  size question see only the fetched set (the every-weight question
+  still counts the whole selection, by Brian's call). Pass 0 moved the size question to `pull_preflight` and
+  `run_pull`'s closures to `pull_exec/callbacks.py`, both files back
+  under the cap. Test-first's own helper found the contract's lead-in
+  contains `env -u`, so it located the wrong command: split at the last
+  `env -u` before `llm-preserver pull`. **Round 2 found the redesign's
+  own gaps**: the same-shape follow-up re-plans every archived file, so
+  an upstream re-upload dead-ended it at exit 5 (now pinned to the
+  archived artifact's commit, which the `--revision` guard accepts by
+  construction), and keeping staging on *every* deferral made `verify`
+  call a healthy pull an abandoned download while its docs pointed at
+  `remove` (now kept only for a complete staged deferred file, via the
+  existing `already_staged_bytes` rule). 42 guard mutations, all killed.
+  2,648 tests.
 - **Session 34 (2026-11-29, PR #80): spec 0028 `pull --max-rate`.**
   Brian's ask: a bandwidth limiter so pulls do not use up the link.
   Research before the spec decided the design: hf_xet has no
@@ -1239,7 +1280,7 @@ parallelize only with partitioned file ownership.
   that sets a 1 B/s cap with real sleeps hangs the run, so mutation
   scripts need per-run timeouts. `hub/client.py` is at exactly 300
   lines (queued in TODO). 2,560 tests.
-- **Next spec (0029): pick from TODO.md** — smoke test, spec 0002's
+- **Next spec (0030): pick from TODO.md** — smoke test, spec 0002's
   later adapter phases (LM Studio / llama.cpp / vLLM), or the remaining
   TUI nice-to-haves (arrow-key highlight, type-to-filter, match
   preview). Also queued from live use:
@@ -1251,7 +1292,7 @@ parallelize only with partitioned file ownership.
   `0019` shipped; `0020` shipped (PR #36); `0021` shipped (PR #39);
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
   `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
-  shipping (PR #79); `0028` shipping (PR #80).
+  shipping (PR #79); `0028` shipping (PR #80); `0029` shipping (PR pending).
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to

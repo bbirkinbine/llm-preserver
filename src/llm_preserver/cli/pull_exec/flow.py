@@ -18,16 +18,21 @@ import typer
 from llm_preserver.archive import ArchiveError
 from llm_preserver.archive_status import picker_status
 from llm_preserver.cli.app import fail
+from llm_preserver.cli.pull_exec.callbacks import PullCallbacks
 from llm_preserver.cli.pull_exec.confirmations import confirm_or_stop
 from llm_preserver.cli.pull_exec.error_hints import echo_recovery_hints
-from llm_preserver.cli.pull_exec.http_limit import refuse_over_http_limit
-from llm_preserver.cli.pull_exec.outcome import echo_pull_outcome
+from llm_preserver.cli.pull_exec.outcome import echo_deferred_follow_up, echo_pull_outcome
 from llm_preserver.cli.pull_exec.plan_run import run_plan
-from llm_preserver.cli.pull_exec.plumbing import exit_for_pull_error, log_max_rate_active
+from llm_preserver.cli.pull_exec.plumbing import exit_for_pull_error
 from llm_preserver.cli.pull_exec.progress_ticker import ProgressTicker
 from llm_preserver.cli.pull_exec.prompts import prompt_for_selection
 from llm_preserver.cli.pull_exec.termination import Terminated, unwind_on_termination
-from llm_preserver.cli.resume_hint import compose_resume_hint
+from llm_preserver.cli.resume_hint import (
+    RERUN_CAPPED_LEAD_IN,
+    RESUME_HINT_LEAD_IN,
+    compose_resume_hint,
+    compose_uncapped_rerun,
+)
 from llm_preserver.hub import HubClientProtocol, PullError, RepoInfo
 from llm_preserver.layout import UnmigratedArchiveError
 from llm_preserver.pull import pull_model
@@ -108,12 +113,6 @@ def run_pull(
     # Spec 0007: a hint is owed whenever the pull's shape was assembled
     # interactively; hint holds the printed line for the Ctrl-C repeat.
     emit_hint = resume_hint or (not select_all and not include)
-    hint: str | None = None
-    # Spec 0014: a pull that moved no bytes and wrote no record must
-    # not end with the pull-success line — scripts and scrollback key
-    # on it.
-    no_op = False
-    metadata_only = False
     # Bound before the try, not inside it. This is not a bug fix — as
     # the first statement in the body it was always bound by the time
     # anything could raise — but the doc-refresh recovery line (spec
@@ -133,6 +132,47 @@ def run_pull(
     meter = PullProgress() if progress and not plan else None
     ticker = ProgressTicker(meter) if meter is not None else None
     max_rate = None if rate_cap is None else rate_cap[0].text
+
+    def compose_hint(lead_in: str = RESUME_HINT_LEAD_IN) -> str | None:
+        # Late-bound: reads patterns and resolved_revision as they stand
+        # at transfer start, after the listing and the revision resolve.
+        return compose_resume_hint(
+            repo_id,
+            path,
+            include=patterns,
+            select_all=select_all,
+            roles=roles,
+            base_model=base_model,
+            refresh_docs=refresh_docs,
+            replace=replace,
+            hf_logging=hf_logging,
+            progress=progress,
+            revision=resolved_revision,
+            max_rate=max_rate,
+            lead_in=lead_in,
+        )
+
+    def compose_uncapped(commit: str | None) -> str | None:
+        # Spec 0029's follow-up: this pull's own shape without the cap,
+        # pinned to the commit the archived files are recorded at.
+        return compose_uncapped_rerun(
+            repo_id,
+            path,
+            include=patterns,
+            select_all=select_all,
+            roles=roles,
+            base_model=base_model,
+            refresh_docs=refresh_docs,
+            replace=replace,
+            hf_logging=hf_logging,
+            progress=progress,
+            revision=commit,
+        )
+
+    # Spec 0007 hint for the Ctrl-C repeat; spec 0014 no-op and
+    # metadata-only flags, so a pull that moved no bytes does not end
+    # with the pull-success line (scripts and scrollback key on it).
+    callbacks = PullCallbacks(compose_hint, emit_hint, rate_cap, ticker)
     try:
         info = repo_info
         if revision is not None:
@@ -169,51 +209,6 @@ def run_pull(
             )
             return
 
-        def capture_resume_hint(resolved_model: str) -> None:
-            # Runs after every confirmation, before the first byte
-            # (pull_model's on_transfer_start seam). resolved_model is
-            # the selection the human just confirmed — replaying it as
-            # --model keeps the continue in the same model directory.
-            # The scrollback print is owed only to interactively
-            # shaped pulls (a user-typed shape is in shell history),
-            # but the hint is captured on EVERY pull: Ctrl-C always
-            # ends with the continue line (live-use adjudication
-            # 2026-07-13 — a resumed pull's second interrupt printed
-            # nothing, and silence read as a miss). None means the
-            # repo id failed hint validation; no hint beats a
-            # booby-trapped one, and the pull itself proceeds.
-            nonlocal hint
-            hint = compose_resume_hint(
-                repo_id,
-                path,
-                include=patterns,
-                select_all=select_all,
-                roles=roles,
-                base_model=base_model,
-                refresh_docs=refresh_docs,
-                replace=replace,
-                hf_logging=hf_logging,
-                progress=progress,
-                revision=resolved_revision,
-                max_rate=max_rate,
-            )
-            if hint is not None and emit_hint:
-                typer.echo(hint)
-            if rate_cap is not None:
-                log_max_rate_active(rate_cap)
-            if ticker is not None:
-                # After the hint and every prompt: nothing prints while
-                # a human is answering a question.
-                ticker.arm()
-
-        def mark_no_op() -> None:
-            nonlocal no_op
-            no_op = True
-
-        def mark_metadata_only() -> None:
-            nonlocal metadata_only
-            metadata_only = True
-
         # Spec 0026: the ticker lives inside the unwind, so leaving the
         # block on Ctrl-C / SIGTERM stops it before the handlers below
         # print the resume hint, which must stay the final line.
@@ -234,12 +229,13 @@ def run_pull(
                 # confirm_or_stop sanitizes hub-supplied prompt text and
                 # converts unanswerable prompts to deterministic exits.
                 confirm=lambda prompt: confirm_or_stop(prompt, yes),
-                on_transfer_start=capture_resume_hint,
-                # Spec 0028 criterion 11: a capped pull with a file over the
-                # plain-HTTP limit is refused here, before anything stages.
-                on_planned=None if rate_cap is None else refuse_over_http_limit,
-                on_no_op=mark_no_op,
-                on_metadata_only=mark_metadata_only,
+                on_transfer_start=callbacks.on_transfer_start,
+                # Spec 0029: a capped pull defers files over the plain-HTTP
+                # limit, and warns here, before the preflight and any prompt.
+                on_planned=callbacks.on_planned,
+                defer_over_http_limit=rate_cap is not None,
+                on_no_op=callbacks.mark_no_op,
+                on_metadata_only=callbacks.mark_metadata_only,
                 pin_archived_commit=revision is not None,
                 progress=meter,
             )
@@ -260,9 +256,9 @@ def run_pull(
         # number; after SIGHUP the terminal may be gone, and a hint that
         # cannot be printed must not turn the exit into a traceback.
         signum = exc.signum if isinstance(exc, Terminated) else signal.SIGINT
-        if hint is not None:
+        if callbacks.hint is not None:
             with contextlib.suppress(OSError):
-                typer.echo(hint)
+                typer.echo(callbacks.hint)
         raise typer.Exit(code=128 + signum) from None
     except ArchiveError as exc:
         raise fail(str(exc)) from exc
@@ -289,4 +285,14 @@ def run_pull(
             max_rate=max_rate,
         )
         raise exit_exc from exc
-    echo_pull_outcome(repo_id, model_dir, no_op=no_op, metadata_only=metadata_only, meter=meter)
+    echo_pull_outcome(
+        repo_id,
+        model_dir,
+        no_op=callbacks.no_op,
+        metadata_only=callbacks.metadata_only,
+        meter=meter,
+        deferred=callbacks.deferred_count,
+    )
+    echo_deferred_follow_up(
+        callbacks, rerun=lambda: compose_hint(RERUN_CAPPED_LEAD_IN), uncapped=compose_uncapped
+    )

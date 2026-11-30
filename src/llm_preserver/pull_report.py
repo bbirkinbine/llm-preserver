@@ -45,6 +45,9 @@ def render_plan(
     }
     # Spec 0027 recovery: what a real run records without downloading.
     recovered_targets = {e.path for e in prep.plan.recovered if not e.is_superseded}
+    # Spec 0029: left out of a capped pull, so neither downloaded nor
+    # already archived; the row must not claim either.
+    deferred = {planned.repo_file.path for planned in prep.deferred}
     lines = [f"plan: pull from {prep.repo_id} into {prep.model_dir}"]
     if requested_revision is not None:
         lines.append(revision_line(requested_revision, prep.info.commit))
@@ -53,7 +56,9 @@ def render_plan(
         target = checked_target_path(
             prep.subdir, prep.repo_id, repo_file.path, relocate_docs=not prep.select_all
         )
-        if target in recovered_targets:
+        if repo_file.path in deferred:
+            marker = "  — deferred: over the plain-HTTP limit"
+        elif target in recovered_targets:
             marker = "  — already in place from an interrupted pull; will be recorded"
         elif repo_file.path in kept_as:
             kept = clean_text(kept_as[repo_file.path], single_line=True)
@@ -75,7 +80,7 @@ def render_plan(
     )
     lines.append(
         f"total to download: {human_size(prep.needed_bytes)} "
-        f"({len(prep.plan.to_download)} of {len(prep.selected)} files)"
+        f"({len(prep.plan.to_download)} of {prep.covered_count} files)"
     )
     if prep.needed_bytes > prep.disk_free:
         lines.append(
