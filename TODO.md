@@ -692,6 +692,33 @@ queue entry did **not** make the spec and stay open here:
   on-disk record) but low value — the record file is already JSON;
   include it only for surface consistency. `discover` stays
   human-interactive by design — no JSON there.
+  *Re-weighted 2026-12-06:* most real pulls are now run by an agent
+  ("grab this model to the NAS and set it up"), so the agent is the
+  primary consumer of this output, not cron. That adds the **`pull`
+  result itself** to the list, ahead of `--plan`: what was archived,
+  the model directory and record path, files reused vs fetched, and
+  any follow-up command (spec 0029's deferred-file command, the 0020
+  recovery line) as fields rather than prose an agent must scrape. A
+  stop should also be readable as data (fault domain, exit code,
+  message, recovery command). Reference point: the `hf` CLI (1.33.0)
+  offers `--format human|agent|json|quiet` on every command; decide
+  whether one `--json` flag is enough before copying that surface.
+- [ ] **Ship an agent skill** (2026-12-06, same trigger as `--json`
+  above). `hf` ships one (`hf skills add` / `hf --skills` prints a
+  `SKILL.md` generated from its own CLI); llm-preserver ships none, so
+  every agent learns the tool from `--help` and `docs/cli.md` prose.
+  The skill should teach the agent-safe forms: `--plan` before any
+  pull, `--include` + `--yes` + `--progress` for unattended runs,
+  `--revision` for repos that keep quants on branches (spec 0024),
+  `views` for Ollama instead of copying into its store, what each exit
+  code means and which ones need the human, and that deletion inside
+  an archive goes through `remove`, never `rm`. Open questions: a
+  checked-in file vs a `llm-preserver skills` command that generates
+  it from the Typer app (hf's approach, which cannot drift from the
+  CLI); if checked in, a test that every command and flag the skill
+  names still exists. Keep it free of personal paths and hosts
+  (public repo). Pairs with `--json`: the skill can tell the agent
+  to read results as data instead of parsing text.
 - [ ] Goal-definitive archiving (live-use 2026-07-13: "my goal was
   fine-tuning and I couldn't tell if I'd archived enough"). Two
   halves, both deterministic from existing data: (a) post-pull
