@@ -18,18 +18,20 @@ to weight paths (spec 0003, review adjudications 2026-07-10).
 
 import logging
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from llm_preserver.hashing import sha256_of
 from llm_preserver.hub import (
-    PullDocRefreshError,
     PullEnvError,
     PullIntegrityError,
+    PullUserError,
     RepoFile,
 )
+from llm_preserver.pull_replace import immutability_stop, is_replaceable, matches_replace
 from llm_preserver.records import FileEntry, ModelRecord
-from llm_preserver.selection import checked_target_path, is_doc_file
+from llm_preserver.replace_resolve import resolve_replacement
+from llm_preserver.selection import checked_target_path
 
 logger = logging.getLogger(__name__)
 
@@ -42,14 +44,15 @@ class PlannedDownload:
         repo_file: The hub file (path/size/hash) to download.
         target_rel: The model-dir-relative destination, already
             path-safety checked.
-        replace_existing: True only for a ``--refresh-docs``
-            replacement of a changed doc — the move phase unlocks and
-            overwrites the superseded file. Never set for weights.
+        superseded: For a replacement (``--replace`` / ``--refresh-docs``,
+            spec 0027), the entry recording the archived copy the move
+            phase renames aside to its dated name first. None for every
+            other download. Never set for weights.
     """
 
     repo_file: RepoFile
     target_rel: str
-    replace_existing: bool = False
+    superseded: FileEntry | None = None
 
 
 @dataclass(frozen=True)
@@ -61,43 +64,15 @@ class PullPlan:
         adopted: Entries for unrecorded on-disk files whose hash
             matched the hub (reconcile-by-hash) — recorded, never
             re-downloaded.
+        recovered: Entries recovered from a crashed replacement (spec
+            0027): a dated copy left unrecorded, or new bytes already in
+            place. Kept out of ``adopted`` so the progress meter's
+            reused-bytes credit is not inflated.
     """
 
     to_download: list[PlannedDownload]
     adopted: list[FileEntry]
-
-
-def _immutability_stop(
-    target_rel: str, detail: str, hub_path: str, model_dir: Path
-) -> PullIntegrityError:
-    """Build the payload-immutability hard stop, naming the way out for docs.
-
-    A doc conflict returns the ``PullDocRefreshError`` carrier so the CLI
-    can append the exact ``--refresh-docs`` command that resolves it
-    (spec 0020) — the same predicate picks the class and the wording, so
-    the two can never disagree. A changed *weight* stays a plain
-    ``PullIntegrityError``: there is no flag, and none is offered.
-    """
-    is_doc = is_doc_file(hub_path)
-    # The flag is plan-wide, not file-scoped: it replaces every changed
-    # doc in the pull, and this stop raises on the FIRST conflict, so the
-    # tool cannot name the others without planning past its own refusal.
-    # It can at least stop implying there is only one — a review round
-    # (2026-08-17) built a repo where README and LICENSE both changed and
-    # pasting the recovery command replaced the archived license text too.
-    way_out = (
-        "re-run with --refresh-docs, which replaces every documentation "
-        "file whose upstream content changed, not only this one"
-        if is_doc
-        else "replacing or adding the new content requires an explicit choice"
-    )
-    # Name the directory, not just the path relative to it: this stop can
-    # fire before any prompt or line has put the model home on screen,
-    # and the human cannot inspect a file they cannot locate (spec 0020).
-    message = (
-        f"{target_rel} (in {model_dir}) {detail}; the archive is payload-immutable — {way_out}"
-    )
-    return PullDocRefreshError(message) if is_doc else PullIntegrityError(message)
+    recovered: list[FileEntry] = field(default_factory=list)
 
 
 def _reconcile_unrecorded_file(
@@ -148,6 +123,7 @@ def plan_downloads(
     repo_id: str,
     commit: str,
     refresh_docs: bool = False,
+    replace: Sequence[str] = (),
     relocate_docs: bool = True,
 ) -> PullPlan:
     """Classify each selected file: skip, download, adopt, or hard stop.
@@ -170,6 +146,8 @@ def plan_downloads(
         repo_id: The source repo — names the per-source doc directory.
         commit: The pull's resolved commit, pinned on adopted files.
         refresh_docs: Allow replacing changed *doc* files, never weights.
+        replace: ``--replace`` patterns (hub paths): allow replacing the
+            matching changed non-weight files (spec 0027).
         relocate_docs: Route docs to the per-source docs directory
             (selective default); False keeps the tree verbatim
             (whole-tree snapshots, spec 0004).
@@ -188,10 +166,16 @@ def plan_downloads(
         for artifact in record.artifacts:
             for file_entry in artifact.files:
                 recorded[file_entry.path] = file_entry
+    targets = [
+        (repo_file, checked_target_path(subdir, repo_id, repo_file.path, relocate_docs))
+        for repo_file in selected
+    ]
+    # Names a dated copy must never take; grows as replacements choose names.
+    reserved = set(recorded) | {target_rel for _, target_rel in targets}
     to_download: list[PlannedDownload] = []
     adopted: list[FileEntry] = []
-    for repo_file in selected:
-        target_rel = checked_target_path(subdir, repo_id, repo_file.path, relocate_docs)
+    recovered: list[FileEntry] = []
+    for repo_file, target_rel in targets:
         planned = PlannedDownload(repo_file=repo_file, target_rel=target_rel)
         target_abs = model_dir / target_rel
         entry = recorded.get(target_rel)
@@ -201,43 +185,52 @@ def plan_downloads(
             else:
                 to_download.append(planned)
             continue
-        on_disk = target_abs.is_file()
-        refreshable = refresh_docs and is_doc_file(repo_file.path)
-        if repo_file.sha256 is not None and entry.sha256 is not None:
-            if entry.sha256.lower() != repo_file.sha256.lower():
-                if refreshable:
-                    logger.info("replacing changed doc %s (--refresh-docs)", target_rel)
-                    to_download.append(replace(planned, replace_existing=on_disk))
-                    continue
-                raise _immutability_stop(
-                    target_rel,
-                    f"changed upstream: archived sha256 {entry.sha256} differs from "
-                    f"hub-declared sha256 {repo_file.sha256}",
-                    repo_file.path,
-                    model_dir,
-                )
-            if on_disk:
-                logger.info("already archived: %s (hub hash matches the record)", target_rel)
-                continue
-        elif entry.size == repo_file.size:
-            # Best effort without a hub hash: name + size match.
-            if on_disk:
-                logger.info(
-                    "already archived: %s (name and size match; hub publishes no hash)", target_rel
-                )
-                continue
-        else:
-            if refreshable:
-                logger.info("replacing changed doc %s (--refresh-docs)", target_rel)
-                to_download.append(replace(planned, replace_existing=on_disk))
-                continue
-            raise _immutability_stop(
-                target_rel,
-                f"is recorded with size {entry.size} but the hub reports size "
-                f"{repo_file.size} and publishes no hash to compare",
-                repo_file.path,
-                model_dir,
+        if entry.is_superseded:
+            raise PullUserError(
+                f"repo file {repo_file.path!r} targets {target_rel} (in {model_dir}), which "
+                "the record holds as a superseded copy; refusing to pull over it"
             )
+        if repo_file.sha256 is not None and entry.sha256 is not None:
+            conflict = (
+                None
+                if entry.sha256.lower() == repo_file.sha256.lower()
+                else f"changed upstream: archived sha256 {entry.sha256} differs from "
+                f"hub-declared sha256 {repo_file.sha256}"
+            )
+        elif entry.size == repo_file.size:
+            conflict = None  # best effort without a hub hash: name + size match
+        else:
+            conflict = (
+                f"is recorded with size {entry.size} but the hub reports size "
+                f"{repo_file.size} and publishes no hash to compare"
+            )
+        if conflict is not None:
+            if not is_replaceable(repo_file.path, refresh_docs=refresh_docs, replace=replace):
+                raise immutability_stop(target_rel, conflict, repo_file.path, model_dir, replace)
+            resolved = resolve_replacement(
+                repo_file,
+                target_rel,
+                entry,
+                model_dir,
+                commit=commit,
+                reserved=reserved,
+                via="--replace" if matches_replace(repo_file.path, replace) else "--refresh-docs",
+            )
+            recovered.extend(resolved.recovered)
+            if resolved.download:
+                to_download.append(
+                    PlannedDownload(repo_file, target_rel, superseded=resolved.superseded)
+                )
+            continue
+        if target_abs.is_file():
+            logger.info(
+                "already archived: %s (%s)",
+                target_rel,
+                "hub hash matches the record"
+                if repo_file.sha256 is not None and entry.sha256 is not None
+                else "name and size match; hub publishes no hash",
+            )
+            continue
         # Recorded and content-matched, but the file is gone: the
         # archive was damaged outside the tool. Re-download rather than
         # trust the stale record; full drift detection is verify's job.
@@ -245,4 +238,4 @@ def plan_downloads(
             "recorded file %s is missing on disk (archive drift); re-downloading", target_rel
         )
         to_download.append(planned)
-    return PullPlan(to_download=to_download, adopted=adopted)
+    return PullPlan(to_download=to_download, adopted=adopted, recovered=recovered)

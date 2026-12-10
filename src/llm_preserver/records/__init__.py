@@ -14,6 +14,7 @@ from .io import (
     save_record,
     stamp_current_schema,
 )
+from .provenance import derive_artifact_provenance
 from .schema import (
     ID_COMPONENT_RE,
     MANIFEST_FILENAME,
@@ -24,12 +25,13 @@ from .schema import (
     ArtifactEntry,
     ArtifactFormat,
     BaseModelSource,
+    ClientVersions,
     FileEntry,
     FileSource,
     ModelRecord,
     Provenance,
     Role,
-    derive_artifact_provenance,
+    Transport,
 )
 
 __all__ = [
@@ -43,11 +45,13 @@ __all__ = [
     "ArtifactEntry",
     "ArtifactFormat",
     "BaseModelSource",
+    "ClientVersions",
     "FileEntry",
     "FileSource",
     "ModelRecord",
     "Provenance",
     "Role",
+    "Transport",
     "derive_artifact_provenance",
     "load_record",
     "peek_record_schema_version",

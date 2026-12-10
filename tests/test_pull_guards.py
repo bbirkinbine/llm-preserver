@@ -80,8 +80,11 @@ def test_local_filesystem_failure_maps_to_env_error(archive, fake_hub_factory):
 def test_corrupt_download_is_discarded_from_staging(archive, fake_hub_factory):
     # A hash-mismatched staged file (and its client bookkeeping) must
     # be dropped, or the client would reuse the corrupt bytes on every
-    # retry and "retry the pull" could never succeed.
-    client = make_client(fake_hub_factory)
+    # retry and "retry the pull" could never succeed. forced_http: a
+    # plain-HTTP first attempt is not retried (spec 0030 criterion 13),
+    # so this stays the stop it always pinned; the retry paths' discards
+    # live in test_pull_xet_fallback.py.
+    client = make_client(fake_hub_factory, forced_http=True)
     original_download = client.download
 
     def corrupting_download(repo_id, filename, revision, dest_dir):
@@ -94,7 +97,12 @@ def test_corrupt_download_is_discarded_from_staging(archive, fake_hub_factory):
     with pytest.raises(hub.PullIntegrityError):
         do_pull(archive, client)
 
-    staging = archive / ".staging" / "acme" / "tiny-chat"
+    # ADR 0003: the leaf is named for the pulled repo. (It said
+    # acme/tiny-chat, the pre-0017 grouped leaf, which never existed, so
+    # both asserts held vacuously; the positive control below keeps the
+    # path honest.)
+    staging = archive / ".staging" / "bartowski" / "tiny-chat-GGUF"
+    assert staging.is_dir()
     assert not (staging / Q4_NAME).exists()
     assert not (staging / ".cache" / "huggingface" / "download" / f"{Q4_NAME}.metadata").exists()
     assert list((archive / "models").iterdir()) == []

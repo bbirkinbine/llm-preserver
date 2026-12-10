@@ -8,18 +8,21 @@ public API so every existing ``llm_preserver.hub`` import keeps
 working.
 """
 
+from . import client_versions
 from .client import HubClient
 from .errors import (
     PullDocRefreshError,
     PullEnvError,
     PullError,
+    PullHttpLimitError,
     PullHubError,
     PullIntegrityError,
     PullInvalidIdError,
+    PullReplaceableError,
     PullUserError,
     map_hub_exception,
 )
-from .types import HubClientProtocol, RepoFile, RepoInfo, TransferSink
+from .types import HubClientProtocol, RepoFile, RepoInfo, RequestedTransport, TransferSink
 
 __all__ = [
     "HubClient",
@@ -27,12 +30,16 @@ __all__ = [
     "PullDocRefreshError",
     "PullEnvError",
     "PullError",
+    "PullHttpLimitError",
     "PullHubError",
     "PullIntegrityError",
     "PullInvalidIdError",
+    "PullReplaceableError",
     "PullUserError",
     "RepoFile",
     "RepoInfo",
+    "RequestedTransport",
     "TransferSink",
+    "client_versions",
     "map_hub_exception",
 ]

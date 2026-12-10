@@ -33,6 +33,36 @@ class PullInvalidIdError(PullUserError):
     """
 
 
+class PullHttpLimitError(PullUserError):
+    """A capped pull meets the client's plain-HTTP size limit (spec 0028).
+
+    Same fault domain and exit code as ``PullUserError``. Raised at
+    planning for every file whose declared size is over the limit, and
+    at transfer time for the one file whose undeclared size the client
+    refused. Like spec 0027's carrier it names the files: the CLI
+    composes one command per file that pulls it uncapped, and only the
+    raiser knows which files they were.
+
+    Spec 0029: a capped pull now defers declared over-limit files, and
+    raises this only when deferral would leave no weight to fetch. That
+    refusal sets ``rerun_uncapped``: its recovery is the same pull
+    without the cap, not one command per file.
+
+    Attributes:
+        paths: The refused files' paths in the hub repo, in plan order.
+        rerun_uncapped: Recover by re-running the whole pull uncapped
+            (the spec 0029 docs-only refusal); False for the
+            undeclared-size transfer-time stop.
+    """
+
+    def __init__(
+        self, message: str, paths: tuple[str, ...], *, rerun_uncapped: bool = False
+    ) -> None:
+        super().__init__(message)
+        self.paths = paths
+        self.rerun_uncapped = rerun_uncapped
+
+
 class PullEnvError(PullError):
     """Local-environment fault: network unreachable, disk full, offline mode."""
 
@@ -56,6 +86,24 @@ class PullDocRefreshError(PullIntegrityError):
     stays a plain ``PullIntegrityError`` with no way out, and dispatch
     keys on this type rather than on the message text.
     """
+
+
+class PullReplaceableError(PullIntegrityError):
+    """A non-weight, non-doc file changed upstream (spec 0027).
+
+    Same fault domain and exit code as ``PullIntegrityError``. Unlike
+    spec 0020's type-only carrier it carries ``hub_path``: the CLI
+    composes ``pull ... --replace '<path>'``, and only planning knows
+    which file conflicted.
+
+    Attributes:
+        hub_path: The conflicting file's path in the hub repo, which is
+            what ``--replace`` patterns match.
+    """
+
+    def __init__(self, message: str, hub_path: str) -> None:
+        super().__init__(message)
+        self.hub_path = hub_path
 
 
 def _server_message(exc: hf_errors.HfHubHTTPError) -> str:

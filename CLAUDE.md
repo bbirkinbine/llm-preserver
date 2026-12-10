@@ -1157,7 +1157,159 @@ parallelize only with partitioned file ownership.
   `gh issue develop` links a branch to its issue, so merging the
   partial PR #73 closed #70 despite saying "Part of #70"; it was
   reopened. 2,035 tests.
-- **Next spec (0027): pick from TODO.md** — smoke test, spec 0002's
+- **Session 33 (2026-11-20, PR #79): spec 0027 `pull --replace`, keep
+  the superseded copy.** Live trigger: a re-pull of `tencent/Hy4-flash`
+  stopped on a changed `chat_template.jinja` with "requires an explicit
+  choice" and no way to make that choice. `--refresh-docs` did not
+  apply, because `is_doc_file` covers only README/LICENSE-class
+  files, and the only recovery was `remove` plus a re-pull, which
+  deletes the template that shipped with the weights. `is_doc_file` was
+  deliberately **not** widened: it also drives auto-include, doc
+  relocation and status labels. Brian's calls:
+  - keep the old copy (dated name, locked, recorded);
+  - no collecting every conflict before the stop;
+  - widen the weight list;
+  - the doc stop keeps `--refresh-docs`;
+  - accept a `Revision` column changing every `MODEL-RECORD.md`;
+  - one PR, not two. A PR 1 alone would have shipped a stop naming a
+    flag that did not exist yet.
+
+  The planner's durable finding: **a superseded copy stays in
+  `artifact.files`**, so the six readers that walk that list (verify,
+  manifest, unrecorded scan, remove, migrate, planning) cover it with
+  no code change, and a v4 tool still loads the record (`extra="allow"`).
+  It also caught a draft criterion that could not hold: a crash between
+  the rename-aside and the move leaves a record naming a missing path.
+  The fix is recovery at planning: on-disk content is classified as
+  absent / matches record / matches hub / neither. **Pass 6's code was
+  written before its tests** (out of order), so red was proven by 20
+  scratch-copy mutations instead; every test is killed by at least one.
+  Run that way, the CLI layer had no defect.
+
+  The review round (reviewer plus adversarial) earned its keep:
+  - **Crash recovery could claim a hub file named like a dated copy as
+    the old copy**, writing a duplicate record path and blocking every
+    later re-pull. Fix: recovery excludes this pull's targets.
+  - **Six guards survived deletion.** All are now mutation-proved.
+  - **`--plan` called a recovery "already archived"** while the real
+    run would write the record.
+  - **The `--revision` claim was wrong.** "Cannot reach a replacement"
+    was the session-28 lesson again: the guard compares only the
+    artifact's latest commit.
+
+  Brian's three calls from that round:
+  - widen the weight list again, including split shapes;
+  - keep an intermediate version when upstream moved after a crash,
+    but only with the leftover dated copy as evidence, since without it
+    the bytes may be damage;
+  - an overlong name gets a plain stop naming `remove`.
+
+  `pull_replace.py` split at the cap (`replace_resolve.py` holds the
+  on-disk classification). Queued: the pre-0027 hash-less
+  adopt-after-crash gap. 2,286 tests.
+- **Session 35 (2026-11-30, PR #81): spec 0029 capped pulls defer over-limit
+  files.** Live trigger: Hy4-flash GGUF repos hold shards over the
+  client's 50 GB plain-HTTP limit, and spec 0028 refused the whole
+  capped pull, leaving nothing to run while the link was busy. Now the
+  capped pull defers those files and ends with the command that fetches
+  them uncapped later. **The review round rewrote the follow-up**: the
+  first version named only the deferred files, and both reviewers
+  reproduced a successful capped pull deleting a deferred shard an
+  earlier uncapped pull had fully staged (a regression against `main`,
+  which refused); the adversarial reviewer added a follow-up landing in
+  another artifact (`hf-snapshot/` beside `gguf/`), a pasted `--plan`
+  command clearing staged capped bytes, and a duplicate README after a
+  `--whole-repo` refusal. One change fixed most of it: the follow-up is
+  the capped pull's own shape without the cap, so its selection
+  contains the capped one's and staged bytes are reused, not cleared;
+  and a capped pull that deferred files keeps its staging leaf. Durable
+  lesson: **a recovery command should replay the pull's shape, not
+  enumerate its remainder** — a remainder has a different shape, and
+  shape decides the artifact, the doc layout and what staging holds.
+  The plan round corrected two spec claims before any code: an
+  always-pinned `--revision` in the follow-up would hit the 0024 guard
+  after a no-op re-pull, which writes no record (pin only when given),
+  and an `--include` follow-up to a `--whole-repo` pull would archive a
+  second README at the relocated path. Brian's calls: exit 0 when files
+  were deferred; a docs-only remainder still refuses. Deferral happens
+  in `prepare_pull` right after `plan_downloads`, so archived and
+  adoptable files are never deferred, and the totals, disk check and
+  size question see only the fetched set (the every-weight question
+  still counts the whole selection, by Brian's call). Pass 0 moved the size question to `pull_preflight` and
+  `run_pull`'s closures to `pull_exec/callbacks.py`, both files back
+  under the cap. Test-first's own helper found the contract's lead-in
+  contains `env -u`, so it located the wrong command: split at the last
+  `env -u` before `llm-preserver pull`. **Round 2 found the redesign's
+  own gaps**: the same-shape follow-up re-plans every archived file, so
+  an upstream re-upload dead-ended it at exit 5 (now pinned to the
+  archived artifact's commit, which the `--revision` guard accepts by
+  construction), and keeping staging on *every* deferral made `verify`
+  call a healthy pull an abandoned download while its docs pointed at
+  `remove` (now kept only for a complete staged deferred file, via the
+  existing `already_staged_bytes` rule). 42 guard mutations, all killed.
+  2,648 tests.
+- **Session 34 (2026-11-29, PR #80): spec 0028 `pull --max-rate`.**
+  Brian's ask: a bandwidth limiter so pulls do not use up the link.
+  Research before the spec decided the design: hf_xet has no
+  bandwidth setting (a string listing of the compiled module, then
+  xet-core's source at v1.6.0 and main), but `http_get` calls
+  `update_transfer` synchronously inside its read loop, so a pause
+  there slows the read itself. Capped downloads therefore override
+  `constants.HF_HUB_DISABLE_XET` and `DOWNLOAD_CHUNK_SIZE` around each
+  call (`hub/http_path.py`, restored in `finally`; setting the env var
+  was impossible because the CLI imports huggingface_hub before Typer
+  parses the flag) and pace with a GCRA bucket. Three review rounds,
+  each finding reproduced before fixing:
+  - **The read size is the burst size.** One-second reads let the
+    sender run at 11.7x the cap for 200 ms and then idle, because
+    each pause reopens the TCP window by one whole chunk. Reads are
+    now 100 ms of the cap; a server-side send-timing test pins it,
+    with a one-second control that must burst.
+  - **A recovery command can trigger an existing bug.** The first
+    over-50 GB recovery told the human to paste an uncapped
+    `--include` pull, which clears the whole staging leaf (the queued
+    staging bug) and threw away the capped pull's staged files. Brian
+    chose refusing before any transfer instead.
+  - **"Uncapped" must mean uncapped in the pasting shell.** A flag cap
+    over an exported variable printed a command that ran capped again;
+    the prefix is now unconditional.
+  Brian's calls: bytes with binary K/M/G, bare numbers refused, no off
+  switch, 64K floor, refuse-before-transfer. Hard-won: tqdm checks
+  keywords only when a bar renders, so a keyword-filter test built
+  with `disable=True` passes with the filter deleted; and a mutation
+  that sets a 1 B/s cap with real sleeps hangs the run, so mutation
+  scripts need per-run timeouts. `hub/client.py` is at exactly 300
+  lines (queued in TODO). 2,560 tests.
+- **Session 36 (2026-12-10, PR #86): spec 0030 Xet integrity
+  fallback, issue #85.** Trigger: a CIFS-backed pull got a *different*
+  wrong SHA-256 from Xet on each attempt at one 12.5 GB shard. Xet
+  logged nothing, and the hash gate kept both out. The lock said hf-xet
+  1.6.0 while the tool ran 1.8.0: `uv tool install` ignores `uv.lock`.
+  Shipped: a direct `hf-xet>=1.8.2,<1.9` pin with a lock-honoring README
+  install; versions logged per pull and recorded per file (schema v6);
+  one plain-HTTP retry per mismatched file. Brian's calls: range plus
+  lock-honoring install, not `==` pins (keeps spec 0022's floor/latest
+  matrix); record plus log; automatic retry with no new flag; and from
+  the review round, re-fetch *reused* bytes even on a plain-HTTP pull.
+  Hard-won facts:
+  - **The tool cannot know the client used Xet.** The choice happens
+    inside `hf_hub_download` from a HEAD the tool never sees, so the
+    label is `client-default`, never `xet`. What it *can* know is when
+    Xet is off: a cap, `HF_HUB_DISABLE_XET`, or no `hf-xet`
+    distribution.
+  - **A retry needs `force_download=True`.** Without it local-dir mode
+    copies the file back from the global cache, so the "retry" hands
+    back the same corrupt bytes and never touches the network.
+  - **`force_download` wraps a failed HEAD in a bare `ValueError`**
+    ("Force download failed…"), with the real error as `__cause__`.
+    Map by cause, or a dropped link during recovery is a traceback.
+  - **A workflow pin test must parse the shell command**, not search
+    the file: the new contract files sat on lines the `\` continuation
+    never reached, and the substring test passed. Both reviewers found
+    it.
+  - `client.py` is at 297 lines again (queued in TODO).
+  Owed: a live pull to the CIFS archive. Next spec (0031): pick from
+  TODO.md — smoke test, spec 0002's
   later adapter phases (LM Studio / llama.cpp / vLLM), or the remaining
   TUI nice-to-haves (arrow-key highlight, type-to-filter, match
   preview). Also queued from live use:
@@ -1168,7 +1320,9 @@ parallelize only with partitioned file ownership.
   0005–0014 shipped; `0016` draft; `0017` shipped; `0018` shipped;
   `0019` shipped; `0020` shipped (PR #36); `0021` shipped (PR #39);
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
-  `0025` shipped (PR #60); `0026` shipped (PRs #73, #74).
+  `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
+  shipping (PR #79); `0028` shipping (PR #80); `0029` shipping (PR #81); `0030`
+  shipping (PR #86).
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to

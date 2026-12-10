@@ -71,7 +71,9 @@ def test_a_tick_mid_transfer_prints_the_spec_shaped_progress_line(tmp_path, monk
     lines = lines_of(result)
     assert lines.count(Q4_TICK_LINE) == 1
     # Beside the existing per-file line, after the file it describes started.
-    start = lines.index(f"INFO llm_preserver.pull_transfer: downloading 1 of 2: {Q4_NAME}")
+    start = lines.index(
+        f"INFO llm_preserver.pull_transfer: downloading 1 of 2: {Q4_NAME} (client default)"
+    )
     assert start < lines.index(Q4_TICK_LINE)
 
 

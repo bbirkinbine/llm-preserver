@@ -34,6 +34,17 @@ apart from an explicit ``progress=None`` (spec 0026 criterion 4 pins
 that a pull without a meter passes no ``progress`` key at all)."""
 
 
+def _write_staged(dest_dir, filename: str, data: bytes) -> Path:
+    """Write ``data`` plus the client's local-dir bookkeeping sidecar."""
+    target = Path(dest_dir) / filename
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(data)
+    bookkeeping = Path(dest_dir) / ".cache" / "huggingface" / "download" / f"{filename}.metadata"
+    bookkeeping.parent.mkdir(parents=True, exist_ok=True)
+    bookkeeping.write_text("etag bookkeeping\n", encoding="utf-8")
+    return target
+
+
 class FakeHubClient:
     """In-memory double for the spec-0003 hub seam; zero network.
 
@@ -58,6 +69,14 @@ class FakeHubClient:
     a reuse or cache copy that moved no network bytes);
     ``served_bytes`` maps a path to bytes written instead of the
     declared content (a corrupted transfer).
+
+    Spec 0030 knobs: ``forced_http`` makes ``requested_transport()``
+    answer ``http`` (a cap or ``HF_HUB_DISABLE_XET``), else
+    ``client-default``; ``download_plain_http`` (the retry after a
+    mismatch) serves ``plain_http_served_bytes`` (default: the true
+    bytes), records each call in ``plain_http_calls`` /
+    ``plain_http_kwargs``, and raises ``PullHttpLimitError`` for a path
+    in ``plain_http_too_large``.
     """
 
     def __init__(
@@ -83,6 +102,9 @@ class FakeHubClient:
         cached_paths: Iterable[str] = (),
         progress_chunks: Mapping[str, Sequence[int]] | None = None,
         served_bytes: Mapping[str, bytes] | None = None,
+        forced_http: bool = False,
+        plain_http_served_bytes: Mapping[str, bytes] | None = None,
+        plain_http_too_large: Iterable[str] = (),
     ):
         self.files = list(files)
         self.repo_id = repo_id
@@ -111,6 +133,12 @@ class FakeHubClient:
         self.cached_paths = set(cached_paths)
         self.progress_chunks = dict(progress_chunks) if progress_chunks is not None else {}
         self.served_bytes = dict(served_bytes) if served_bytes is not None else {}
+        # Spec 0030: requested transport and the plain-HTTP retry.
+        self.forced_http = forced_http
+        self.plain_http_served_bytes = dict(plain_http_served_bytes or {})
+        self.plain_http_too_large = set(plain_http_too_large)
+        self.plain_http_calls: list[str] = []
+        self.plain_http_kwargs: list[dict[str, Any]] = []  # Any: see download()
         self.download_calls: list[str] = []
         self.download_kwargs: list[dict[str, Any]] = []  # Any: see download()
         self.cached_locally_calls: list[tuple[str, str, str]] = []
@@ -173,19 +201,37 @@ class FakeHubClient:
             self.download_calls.append(filename)
             raise self.download_error
         self.download_calls.append(filename)
-        content = next(data for path, data, _is_lfs in self.files if path == filename)
+        content = self._content(filename)
         if progress is not _NOT_PASSED and progress is not None:
             for chunk in self.progress_chunks.get(filename, [len(content)]):
                 progress.add_transfer_bytes(chunk)
-        target = Path(dest_dir) / filename
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(self.served_bytes.get(filename, content))
-        bookkeeping = (
-            Path(dest_dir) / ".cache" / "huggingface" / "download" / f"{filename}.metadata"
+        return _write_staged(dest_dir, filename, self.served_bytes.get(filename, content))
+
+    def requested_transport(self) -> str:
+        """``http`` when the double plays a forced-HTTP client, else ``client-default``."""
+        return "http" if self.forced_http else "client-default"
+
+    def download_plain_http(self, repo_id, filename, revision, dest_dir, progress=None) -> Path:
+        """The spec 0030 retry: one file over plain HTTP, past any local copy."""
+        from llm_preserver.hub import PullHttpLimitError
+
+        call = {"filename": filename, "revision": revision, "dest_dir": dest_dir}
+        self.plain_http_kwargs.append({**call, "repo_id": repo_id, "progress": progress})
+        self.plain_http_calls.append(filename)
+        if filename in self.plain_http_too_large:
+            raise PullHttpLimitError(
+                f"{filename} is larger than the plain HTTP download path can fetch",
+                paths=(filename,),
+            )
+        content = self._content(filename)
+        if progress is not None:
+            progress.add_transfer_bytes(len(content))
+        return _write_staged(
+            dest_dir, filename, self.plain_http_served_bytes.get(filename, content)
         )
-        bookkeeping.parent.mkdir(parents=True, exist_ok=True)
-        bookkeeping.write_text("etag bookkeeping\n", encoding="utf-8")
-        return target
+
+    def _content(self, filename: str) -> bytes:
+        return next(data for path, data, _is_lfs in self.files if path == filename)
 
     def cached_locally(self, repo_id: str, filename: str, revision: str) -> bool:
         """Whether the fake local Hugging Face cache "holds" ``filename``."""

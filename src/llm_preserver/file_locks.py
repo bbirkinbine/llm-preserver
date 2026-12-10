@@ -80,6 +80,38 @@ def restore_immutable(path: Path, locked: int) -> None:
         _chflags(path, _current_flags(path) | locked)
 
 
+def rename_locked(src: Path, dst: Path) -> None:
+    """Move a locked payload file aside, never over anything.
+
+    Spec 0027 keeps the archived copy of a replaced file by renaming it
+    to a dated name. ``os.rename`` silently replaces an existing
+    destination, and the stdlib has no rename-without-replace, so the
+    destination is checked first; planning already chose a free name,
+    and the same-repo claim (spec 0025) keeps a second pull out, so the
+    check only has to catch something outside the tool.
+
+    The lock is borrowed, never spent: immutable bits cleared on
+    ``src`` come back on ``dst``, and ``dst`` always ends without write
+    bits, whatever ``src`` had.
+
+    Raises:
+        FileExistsError: If anything (a dangling symlink included)
+            already exists at ``dst``; nothing is touched.
+        OSError: If the flag cannot be cleared or the rename fails;
+            ``src`` keeps the flags it had.
+    """
+    if os.path.lexists(dst):
+        raise FileExistsError(f"refusing to move {src} over an existing {dst}")
+    locked = clear_immutable(src)
+    try:
+        src.rename(dst)
+    except OSError:
+        restore_immutable(src, locked)
+        raise
+    dst.chmod(dst.stat().st_mode & ~0o222)
+    restore_immutable(dst, locked)
+
+
 def unlink_locked(path: Path) -> None:
     """Delete a file even when the archive's payload lock is on it.
 

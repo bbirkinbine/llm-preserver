@@ -188,7 +188,9 @@ def _summarize_record(model_id: str, record: ModelRecord) -> ModelSummary:
         roles=list(record.roles),
         newer_record_schema=record.record_schema_version > RECORD_SCHEMA_VERSION,
         missing_license=record.license is None,
-        missing_checksums=any(entry.sha256 is None for entry in files),
+        # A superseded copy is kept history, not part of the live artifact
+        # (spec 0027); its bytes still count toward total_size.
+        missing_checksums=any(entry.sha256 is None for entry in files if not entry.is_superseded),
         total_size=sum(entry.size or 0 for entry in files),
         base_model=record.base_model,
     )

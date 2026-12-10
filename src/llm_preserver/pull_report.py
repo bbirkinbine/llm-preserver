@@ -14,7 +14,7 @@ from llm_preserver.pull_preflight import human_size
 from llm_preserver.pull_prepare import PullPreparation
 from llm_preserver.render import clean_text
 from llm_preserver.revision import revision_line
-from llm_preserver.selection import is_doc_file
+from llm_preserver.selection import checked_target_path, is_doc_file
 
 
 def render_plan(
@@ -36,12 +36,34 @@ def render_plan(
         closing line.
     """
     to_download = {planned.repo_file.path for planned in prep.plan.to_download}
+    # Spec 0027: a replacement names where the archived copy will be kept,
+    # the same name the real pull uses (planning fixes it).
+    kept_as = {
+        planned.repo_file.path: planned.superseded.path
+        for planned in prep.plan.to_download
+        if planned.superseded is not None
+    }
+    # Spec 0027 recovery: what a real run records without downloading.
+    recovered_targets = {e.path for e in prep.plan.recovered if not e.is_superseded}
+    # Spec 0029: left out of a capped pull, so neither downloaded nor
+    # already archived; the row must not claim either.
+    deferred = {planned.repo_file.path for planned in prep.deferred}
     lines = [f"plan: pull from {prep.repo_id} into {prep.model_dir}"]
     if requested_revision is not None:
         lines.append(revision_line(requested_revision, prep.info.commit))
     for repo_file in prep.selected:
         size = "?" if repo_file.size is None else human_size(repo_file.size)
-        if repo_file.path not in to_download:
+        target = checked_target_path(
+            prep.subdir, prep.repo_id, repo_file.path, relocate_docs=not prep.select_all
+        )
+        if repo_file.path in deferred:
+            marker = "  — deferred: over the plain-HTTP limit"
+        elif target in recovered_targets:
+            marker = "  — already in place from an interrupted pull; will be recorded"
+        elif repo_file.path in kept_as:
+            kept = clean_text(kept_as[repo_file.path], single_line=True)
+            marker = f"  — replaces the archived copy, kept as {kept}"
+        elif repo_file.path not in to_download:
             marker = "  — already archived"
         elif is_doc_file(repo_file.path):
             marker = "  — doc, rides along"
@@ -50,9 +72,15 @@ def render_plan(
         # Hub-supplied paths are untrusted; strip control characters
         # before they reach a terminal.
         lines.append(f"  {size:>10}  {clean_text(repo_file.path, single_line=True)}{marker}")
+    lines.extend(
+        f"will record kept copy {clean_text(entry.path, single_line=True)} "
+        "(left by an interrupted replacement)"
+        for entry in prep.plan.recovered
+        if entry.is_superseded
+    )
     lines.append(
         f"total to download: {human_size(prep.needed_bytes)} "
-        f"({len(prep.plan.to_download)} of {len(prep.selected)} files)"
+        f"({len(prep.plan.to_download)} of {prep.covered_count} files)"
     )
     if prep.needed_bytes > prep.disk_free:
         lines.append(

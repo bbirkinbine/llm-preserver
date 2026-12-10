@@ -4,6 +4,13 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.23,<1",
+    # Direct, bounded pin on the Xet client (spec 0030, issue #85): two
+    # installs of one revision must not run different Xet implementations.
+    # Marker copied from huggingface-hub 1.33.0's own hf-xet requirement
+    # (PyPI requires_dist, retrieved 2026-12-10), so platforms without an
+    # hf-xet wheel still install. 1.8.2 is the newest patch, not a confirmed
+    # fix for the CIFS mismatch in #85.
+    "hf-xet>=1.8.2,<1.9; platform_machine == 'x86_64' or platform_machine == 'amd64' or platform_machine == 'AMD64' or platform_machine == 'arm64' or platform_machine == 'aarch64'",
     "huggingface-hub>=1.26.0,<2",
     "pydantic>=2.14.2",
     "tqdm>=4.42.1",

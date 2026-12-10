@@ -1,7 +1,10 @@
 """The real Hugging Face client — the only module calling the library.
 
 Isolating every client call behind this module localizes upstream API
-churn to one seam (spec 0003, client-churn posture).
+churn to one seam (spec 0003, client-churn posture). The metadata and
+discovery call bodies live in ``hub.metadata_calls`` (spec 0030
+pass 0), which receives the ``HfApi`` instance constructed here; the
+download call sites stay in this module.
 
 Auth is ambient: ``huggingface_hub`` discovers ``HF_TOKEN`` or the
 ``hf auth login`` token file on its own. This module passes no token
@@ -15,77 +18,33 @@ floor and then-locked 1.32.0 client, and on
 https://huggingface.co/docs/huggingface_hub/package_reference/hf_api
 and https://huggingface.co/docs/huggingface_hub/guides/download.
 Discovery listing facts were requalified in the same matrix; full
-provenance is pinned in spec 0022. ``model_info(..., revision=...)``
-(the request path quotes the revision with ``safe=''``, so branch names
-containing ``/`` pass verbatim) was verified on 2026-10-20 against the
-same v1.33.0 reference and installed source; provenance in spec 0024.
+provenance is pinned in spec 0022. The ``model_info(..., revision=...)``
+facts (spec 0024) are carried with the call in ``hub.metadata_calls``.
 """
 
 import logging
-import re
-from collections.abc import Iterator
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from huggingface_hub import HfApi, hf_hub_download, try_to_load_from_cache
-from huggingface_hub.hf_api import ExpandModelProperty_T
 
-from llm_preserver.hub.errors import MAPPED_EXCEPTIONS, PullHubError, map_hub_exception
+from llm_preserver.hub import client_versions, metadata_calls
+from llm_preserver.hub.errors import MAPPED_EXCEPTIONS, PullUserError, map_hub_exception
+from llm_preserver.hub.http_path import (
+    chunk_size_for,
+    is_http_size_refusal,
+    plain_http_refusal_message,
+    run_capped,
+    run_plain_http_retry,
+)
 from llm_preserver.hub.progress_bridge import transfer_tqdm_class
-from llm_preserver.hub.types import RepoFile, RepoInfo, TransferSink
-from llm_preserver.hub_discovery import HubPager, ModelSummary, RelationType, summarize
-from llm_preserver.render import clean_text
-from llm_preserver.revision import is_full_sha
+from llm_preserver.hub.throttled_bar import download_bar_class, make_throttle
+from llm_preserver.hub.types import RepoInfo, RequestedTransport, TransferSink
+from llm_preserver.hub_discovery import HubPager, ModelSummary, RelationType
+from llm_preserver.rate import MaxRate
 
 logger = logging.getLogger(__name__)
-
-# Discovery listing fields (spec 0006, live-verified 2026-07-13).
-_DISCOVERY_EXPAND: list[ExpandModelProperty_T] = [
-    "downloads",
-    "lastModified",
-    "gated",
-    "baseModels",
-]
-
-
-def _first_str(value: object) -> str | None:
-    """Normalize a card-data field that may be a string or list of strings."""
-    if isinstance(value, str):
-        return value
-    if isinstance(value, list) and value and isinstance(value[0], str):
-        return value[0]
-    return None
-
-
-# The hub answers with lowercase hex (``ModelInfo.sha``: "Repo SHA at
-# this particular revision" — huggingface_hub v1.33.0 reference,
-# https://huggingface.co/docs/huggingface_hub/v1.33.0/en/package_reference/hf_api,
-# retrieved 2026-10-20, Apache-2.0); anything else is refused before it
-# can be printed, composed into a command, or pinned (spec 0024).
-_RESOLVED_SHA_RE = re.compile(r"[0-9a-f]{40}")
-
-
-def require_resolved_commit(repo_id: str, requested: str, sha: str) -> None:
-    """Refuse a revision answer that is not a usable immutable pin.
-
-    Args:
-        repo_id: The repo the request named (for the message).
-        requested: The revision as requested.
-        sha: The commit the hub returned for it.
-
-    Raises:
-        PullHubError: ``sha`` is not 40 lowercase hex, or the request
-            was itself a full SHA and the hub answered with another.
-    """
-    if _RESOLVED_SHA_RE.fullmatch(sha) is None:
-        raise PullHubError(
-            f"hub resolved revision {clean_text(requested, single_line=True)!r} of {repo_id} "
-            f"to {clean_text(sha, single_line=True)!r}, not a full commit hash: retry later"
-        )
-    if is_full_sha(requested) and requested.lower() != sha:
-        raise PullHubError(
-            f"hub answered commit {requested} of {repo_id} with a different commit {sha}: "
-            "retry later"
-        )
 
 
 class HubClient:
@@ -96,17 +55,29 @@ class HubClient:
     token arguments anywhere.
     """
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        max_rate: MaxRate | None = None,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        """Create the client.
+
+        Args:
+            max_rate: The ``--max-rate`` cap (spec 0028), spanning every
+                download this client makes; None changes nothing.
+            clock: Monotonic clock for the cap (test seam).
+            sleep: Pause for the cap (test seam).
+        """
         self._api = HfApi()
+        self._throttle = make_throttle(max_rate, clock=clock, sleep=sleep)
+        self._chunk_size = chunk_size_for(max_rate.bytes_per_second) if max_rate is not None else 0
 
     def repo_info(self, repo_id: str, revision: str | None = None) -> RepoInfo:
         """Fetch repo metadata in one ``model_info`` call.
 
-        ``files_metadata=True`` supplies file sizes for selection and
-        hub-declared LFS SHA256s for ``verified`` provenance. With a
-        ``revision`` (spec 0024) the inventory is read at that branch,
-        tag, or commit, and the returned ``commit`` is the full SHA it
-        resolved to — the only form that reaches downloads and records.
+        See ``metadata_calls.fetch_repo_info``, which holds the body.
 
         Args:
             repo_id: Exact hub repo id (``namespace/repo``).
@@ -121,32 +92,7 @@ class HubClient:
                 ``PullHubError`` when a revision request comes back
                 without a usable full commit.
         """
-        try:
-            if revision is None:
-                info = self._api.model_info(repo_id, files_metadata=True)
-            else:
-                info = self._api.model_info(repo_id, revision=revision, files_metadata=True)
-        except MAPPED_EXCEPTIONS as exc:
-            raise map_hub_exception(exc) from exc
-        if info.sha is None:
-            raise PullHubError(f"hub returned no commit hash for {repo_id}: retry later")
-        if revision is not None:
-            require_resolved_commit(repo_id, revision, info.sha)
-        card = info.card_data
-        return RepoInfo(
-            commit=info.sha,
-            files=[
-                RepoFile(
-                    path=sibling.rfilename,
-                    size=sibling.size,
-                    sha256=sibling.lfs.sha256 if sibling.lfs is not None else None,
-                )
-                for sibling in info.siblings or []
-            ],
-            base_model=_first_str(card.base_model) if card is not None else None,
-            pipeline_tag=info.pipeline_tag,
-            license=_first_str(card.license) if card is not None else None,
-        )
+        return metadata_calls.fetch_repo_info(self._api, repo_id, revision)
 
     def download(
         self,
@@ -176,8 +122,13 @@ class HubClient:
             The path of the downloaded file inside ``dest_dir``.
 
         Raises:
-            PullError: The fault-domain mapping of any client failure.
+            PullError: The fault-domain mapping of any client failure;
+                ``PullUserError`` for a file over the HTTP limit when the
+                client is on plain HTTP (a cap, ``HF_HUB_DISABLE_XET``,
+                or no ``hf-xet``).
         """
+        if self._throttle is not None:
+            return self._download_capped(repo_id, filename, revision, dest_dir, progress)
         try:
             if progress is None:
                 local = hf_hub_download(
@@ -194,6 +145,94 @@ class HubClient:
                     local_dir=dest_dir,
                     tqdm_class=transfer_tqdm_class(progress),
                 )
+        except MAPPED_EXCEPTIONS as exc:
+            raise map_hub_exception(exc) from exc
+        except ValueError as exc:
+            # Spec 0030 checkpoint 4: on an all-plain-HTTP pull the client's
+            # size refusal is a bare ValueError; without this it escaped as
+            # a traceback.
+            if not is_http_size_refusal(exc):
+                raise
+            raise PullUserError(plain_http_refusal_message(filename)) from exc
+        return Path(local)
+
+    def requested_transport(self) -> RequestedTransport:
+        """The transport an ordinary ``download`` asks for (spec 0030).
+
+        See ``client_versions.requested_transport``, which holds the rule.
+        """
+        return client_versions.requested_transport(capped=self._throttle is not None)
+
+    def download_plain_http(
+        self,
+        repo_id: str,
+        filename: str,
+        revision: str,
+        dest_dir: Path,
+        progress: TransferSink | None = None,
+    ) -> Path:
+        """Re-fetch one file over plain HTTP, past any local copy (spec 0030).
+
+        The retry after a SHA-256 mismatch on the client's default path.
+        Xet is off for the call and ``force_download=True`` makes the
+        client fetch from the network rather than reuse a staged or
+        cached copy, which may be the corrupt one. Uncapped, the client's
+        own read size is kept; capped, the cap paces the transfer at its
+        own read size, as for any capped download.
+
+        Args:
+            repo_id: Exact hub repo id (``namespace/repo``).
+            filename: Repo-relative file to fetch.
+            revision: The pinned commit hash.
+            dest_dir: Staging directory to download into.
+            progress: Receives network bytes as they arrive, or None.
+
+        Returns:
+            The path of the downloaded file inside ``dest_dir``.
+
+        Raises:
+            PullHttpLimitError: The file is over the plain-HTTP limit.
+            PullError: The fault-domain mapping of any client failure.
+        """
+        bar = download_bar_class(progress, self._throttle)
+        try:
+            local = run_plain_http_retry(
+                lambda: hf_hub_download(
+                    repo_id=repo_id,
+                    filename=filename,
+                    revision=revision,
+                    local_dir=dest_dir,
+                    force_download=True,
+                    tqdm_class=bar,
+                ),
+                filename,
+                self._chunk_size or None,
+            )
+        except MAPPED_EXCEPTIONS as exc:
+            raise map_hub_exception(exc) from exc
+        return Path(local)
+
+    def _download_capped(
+        self,
+        repo_id: str,
+        filename: str,
+        revision: str,
+        dest_dir: Path,
+        progress: TransferSink | None,
+    ) -> Path:
+        bar = download_bar_class(progress, self._throttle)
+        try:
+            local = run_capped(
+                lambda: hf_hub_download(
+                    repo_id=repo_id,
+                    filename=filename,
+                    revision=revision,
+                    local_dir=dest_dir,
+                    tqdm_class=bar,
+                ),
+                filename,
+                self._chunk_size,
+            )
         except MAPPED_EXCEPTIONS as exc:
             raise map_hub_exception(exc) from exc
         return Path(local)
@@ -232,55 +271,27 @@ class HubClient:
             return False
         return isinstance(found, str)
 
-    def _summaries(
-        self, source: Iterator[object], relation: RelationType | None = None
-    ) -> Iterator[ModelSummary]:
-        """Yield normalized summaries, mapping lazy-iteration failures.
-
-        ``list_models`` is a cursor iterator — HTTP fires during
-        iteration, so the fault-domain mapping must wrap the loop,
-        not just the call.
-        """
-        try:
-            for model in source:
-                yield summarize(model, relation)
-        except MAPPED_EXCEPTIONS as exc:
-            raise map_hub_exception(exc) from exc
-
     def search_models(self, query: str) -> HubPager:
         """Free-text hub search — the hub's relevance order, verbatim.
 
-        No ``sort`` is requested: re-ordering is the hub's judgment or
-        nobody's (spec 0006 no-ranking invariant).
+        See ``metadata_calls.search_models``.
         """
-        source = self._api.list_models(search=query, expand=_DISCOVERY_EXPAND)
-        return HubPager(self._summaries(source))
+        return metadata_calls.search_models(self._api, query)
 
     def list_children(self, repo_id: str, relation: RelationType) -> HubPager:
         """One relation's model-tree children, hub-sorted by downloads.
 
-        Ordering by a stated hub fact keeps the listing useful for
-        popular bases (hundreds of children) without the tool ranking.
+        See ``metadata_calls.list_children``.
         """
-        source = self._api.list_models(
-            filter=f"base_model:{relation}:{repo_id}",
-            sort="downloads",
-            expand=_DISCOVERY_EXPAND,
-        )
-        return HubPager(self._summaries(source, relation))
+        return metadata_calls.list_children(self._api, repo_id, relation)
 
     def model_summary(self, repo_id: str) -> ModelSummary:
         """Light single-repo facts for parent-chain hops.
 
-        A renamed repo comes back under its post-rename id (the hub
-        redirects); the caller compares against what it asked for.
+        See ``metadata_calls.model_summary``.
 
         Raises:
             PullError: The fault-domain mapping of any client failure
                 (a 404 is the user-input domain).
         """
-        try:
-            info = self._api.model_info(repo_id, expand=_DISCOVERY_EXPAND)
-        except MAPPED_EXCEPTIONS as exc:
-            raise map_hub_exception(exc) from exc
-        return summarize(info)
+        return metadata_calls.model_summary(self._api, repo_id)

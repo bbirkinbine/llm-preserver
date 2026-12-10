@@ -17,6 +17,7 @@ from llm_preserver.cli.discover_cmd.prompts import prompt_archive_mode
 from llm_preserver.cli.discover_cmd.stages import search_stage, tree_stage
 from llm_preserver.cli.pull_exec import run_pull
 from llm_preserver.hub import HubClientProtocol
+from llm_preserver.rate import MaxRate, RateSource
 
 
 def run_discovery(
@@ -26,6 +27,7 @@ def run_discovery(
     plan: bool,
     hf_logging: bool = False,
     progress: bool = False,
+    rate_cap: tuple[MaxRate, RateSource] | None = None,
 ) -> None:
     """Drive search → tree hops → the shared pull core.
 
@@ -40,6 +42,8 @@ def run_discovery(
         plan: True to make the final pull a dry run (spec 0005).
         hf_logging: Passthrough of the vendor-telemetry flag (0008).
         progress: Passthrough of ``--progress`` (spec 0026).
+        rate_cap: Passthrough of the ``--max-rate`` cap and its source
+            (spec 0028); ``client`` was already built with it.
     """
     current = search_stage(client, query)
     trail: list[str] = [] if current is None else [current.repo_id]
@@ -77,5 +81,6 @@ def run_discovery(
             resume_hint=True,
             hf_logging=hf_logging,
             progress=progress,
+            rate_cap=rate_cap,
         )
         return

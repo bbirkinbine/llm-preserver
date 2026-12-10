@@ -22,6 +22,45 @@ Check items off as they ship; update when priorities shift.
 
 ## Hardening (independent of any spec)
 
+- [ ] **`compose_replace_hint`'s `glob.escape` is unpinned** (found
+  2026-11-29 by a spec 0028 mutation run; predates 0028). Replacing
+  `glob.escape(hub_path)` with `hub_path` in
+  `cli/resume_hint/recovery.py`'s spec 0027 replace hint left every test
+  green. A changed file named with `[` or `*` would get a `--replace`
+  pattern that matches nothing, or more than intended. Add a test with a
+  glob-metacharacter filename to the 0027 hint tests.
+- [ ] **`hub/client.py` is at 297 lines** (2026-12-10, spec 0030).
+  Spec 0030's pass 0 moved the discovery bodies to `hub/metadata_calls.py`,
+  and its new `download_plain_http` / `requested_transport` filled the room
+  back up. Split before the next change lands there, e.g. the download
+  methods into `hub/downloads.py`. Keep every `hf_hub_download` /
+  `try_to_load_from_cache` call site where the contract tests patch it.
+- [ ] **Plain HTTP by default for network-mounted archives** (queued
+  2026-12-10 from spec 0030 / issue #85; a declared non-goal there).
+  Xet produced a different wrong hash on each attempt at the same shard
+  writing to a CIFS share, and plain HTTP was correct. Spec 0030 retries
+  a mismatched file once over plain HTTP; this would avoid Xet up front
+  when staging sits on a network filesystem. Needs platform-specific
+  detection (`statfs` `f_fstypename` on macOS, `/proc/mounts` on Linux)
+  and a policy decision on the throughput cost. `HF_HUB_DISABLE_XET=1`
+  covers it by hand today.
+- [ ] **Controlled Xet-to-CIFS test** (human, hardware; issue #85). Pull
+  the same large Xet-backed shard to local disk and to the CIFS share
+  with hf-xet 1.8.2, several times each, to separate an Xet regression
+  from SMB backpressure. The record's per-file `client_versions` (spec
+  0030) say which archived files came through which client.
+- [ ] **A hash-less file moved in just before a crash blocks the
+  re-run** (found 2026-11-20 by the spec 0027 review tests; predates
+  0027). The move phase moves files one at a time and writes the
+  record last. If a pull crashes after moving a new file whose hub
+  entry has no SHA256 (a plain git file), the re-run finds it on disk
+  and unrecorded. Spec 0003's adopt-by-hash rule refuses it at exit 5
+  ("exists on disk but is not in the record"), because there is no hub
+  hash to adopt it by. The only way out is to delete it by hand. A
+  name-and-size match against the hub, the same best effort hash-less
+  re-pulls already use, would let the re-run adopt it. That is a
+  decision about how far to trust a size match on a file with no hash.
+
 - [ ] **Stale record example in `docs/data-structures.md`.** The
   example record still claims `record_schema_version: 2` and has the
   pre-ADR-0003 shape (`hub_id` differs from `source_repo`, no
@@ -119,7 +158,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0027) — pick one
+## Next spec (0031) — pick one
 
 - [ ] **Runtime views, later phases** (spec 0002; phase 1 shipped,
   PR #20 — see Shipped): LM Studio / llama.cpp / vLLM adapters over
@@ -169,6 +208,88 @@ queue entry did **not** make the spec and stay open here:
   practice, drop the heuristic entirely.
 
 ## Shipped
+
+- 0030 Xet integrity fallback (issue #85, PR #86): a large pull
+  to a CIFS archive got a different wrong SHA-256 from Xet on each
+  attempt at one 12.5 GB shard, and the hash gate kept both out. Now
+  `hf-xet` is a direct dependency (`>=1.8.2,<1.9`, locked 1.8.2) and the
+  README install exports `uv.lock` as constraints, so a tool install
+  runs the locked clients (a control install drifted 17 packages).
+  Every transferring pull logs the client versions; each newly fetched
+  file records `transport` and `client_versions` (record schema v6).
+  The transport is `client-default`, never `xet`, because the client
+  picks Xet inside the call and nothing public reveals it; `http` when
+  the tool forced plain HTTP; `http-fallback` for a retried file;
+  `unknown` for bytes from an earlier process. A mismatch on the
+  default path, or in bytes reused from staging or the local cache on
+  any pull, is discarded and re-fetched once over plain HTTP with
+  `force_download=True` (without it the client copies the same corrupt
+  cache file back). Over 50 GB there is no plain-HTTP path, so the stop
+  says the fallback is unavailable. Review round found the compatibility
+  workflow running neither new contract file (missing `\`, pinned by a
+  substring check), a dropped link on the retry escaping as a traceback,
+  and an exit-2 message claiming `hf-xet` was missing when it was not.
+  24 guard mutations, all killed. 2,786 tests. Owed: a live pull to the
+  CIFS archive.
+
+- 0029 capped pulls defer over-limit files (PR #81): a capped pull
+  no longer refuses when its selection holds files over the client's
+  50 GB plain-HTTP limit. It leaves them out, warns before any transfer
+  (one `WARNING` line per file), archives the rest at the cap, exits 0,
+  and ends with a capped re-run plus the same pull without the cap
+  (`env -u LLM_PRESERVER_MAX_RATE`, pinned to the archived commit) to
+  run later. Same shape, so the deferred files land in the same
+  artifact and staged capped bytes are reused, not cleared; pinned, so
+  an upstream re-upload cannot dead-end it. Staging is kept only while
+  it holds a complete staged deferred file (a regression against
+  `main` otherwise). A selection left with only docs still refuses
+  (exit 2) and prints that one uncapped command. Live trigger:
+  `alesha-pro/Hy4-flash-Uncensored-GGUF`, 4 shards (245.9 GiB) over the
+  limit beside 31 small files. Two review rounds reshaped it. 42 guard
+  mutations, all killed. 2,648 tests. Owed: live `--plan` and a capped
+  pull on that repo.
+
+- 0028 pull --max-rate (PR #80): `pull --max-rate 20M` (or
+  `LLM_PRESERVER_MAX_RATE`) caps a pull's download rate so it does not
+  take a shared link for hours; `discover` passes it through and every
+  composed command carries it. The Xet client has no bandwidth setting
+  (checked against xet-core at v1.6.0 and main), so a capped download
+  takes the plain HTTP path and paces the client's per-chunk
+  `update_transfer` with a token bucket that earns no idle credit.
+  Reads are about 100 ms of the cap: the review round measured
+  11.7x-the-cap bursts at one-second reads. Caps under `64K` are
+  refused. A capped pull that would download a file over the client's
+  50 GB plain-HTTP limit is refused before any transfer, printing an
+  uncapped command for that file (always `env -u
+  LLM_PRESERVER_MAX_RATE`) and the capped command for the rest.
+  Uncapped pulls are byte-identical. Live: 84 MiB Xet file at
+  `--max-rate 5M` averaged 4.1 MiB/s over HTTP; uncapped 18.0 MiB/s over
+  Xet. 2,560 tests. Owed: a capped pull of a real model on a shared link.
+
+- 0027 replace changed files (PR #79): `pull --replace PATTERN` replaces a
+  changed upstream file that is not a weight (a chat template, a
+  generation or tokenizer config). Before this, the payload-immutability
+  stop could only be cleared by deleting the archived file by hand.
+  Live trigger: `tencent/Hy4-flash`'s `chat_template.jinja` (17250 →
+  17235 bytes, no hub hash). The archived copy is **kept**, renamed to
+  `<name>.superseded-YYYY-MM-DD`, locked, and recorded as a superseded
+  `FileEntry` (record schema v5). `--refresh-docs` now keeps the old copy
+  the same way. Weights are never replaced: the weight list was widened
+  to ONNX, Keras, Flax, `.ckpt` and `.ot`, and weights are checked
+  before docs (`README.bin` can no longer be refreshed). The stop prints
+  the exact `--replace` command, glob-escaped, which also replays any
+  `--replace` / `--refresh-docs` the run already had. A crash at any
+  step is finished by re-running the same command. `show` gains
+  a per-file Revision column. The review round added three things:
+  - a second weight-list widening, including split GGUF/safetensors
+    shapes;
+  - an interrupted pull whose file upstream moved again keeps both
+    versions;
+  - a name too long for a dated copy gets a plain stop that names
+    `remove`.
+
+  Every test was proven red first, on a clean copy or by mutation.
+  2,286 tests. Live check on a real archive still owed.
 
 - 0026 pull progress: opt-in `pull --progress` (and `discover
   --progress`) prints one plain-text line every 30 s while bytes move
@@ -594,13 +715,6 @@ queue entry did **not** make the spec and stay open here:
   actively wrong — the whole point is that the selection needs
   narrowing first. Worth revisiting only if the line can say "narrow
   this" without becoming a footgun.
-- [ ] `--refresh-docs` discards the model card you archived. Replacing
-  a changed doc unlocks, overwrites, re-locks, and updates the record —
-  correct for the flag's purpose, but the superseded card is the one
-  that shipped with the weights you hold, which is provenance a
-  preservation tool arguably should not drop on the floor. Options: keep
-  the old copy beside the new one under a dated name, or refuse without
-  a second flag. Raised 2026-08-16 while shipping 0020; not scoped.
 
 - [ ] `--json` on the read-only reporting commands (queued
   2026-07-13, from the 0009 wrap-up: exit codes serve cron, but an
@@ -618,6 +732,33 @@ queue entry did **not** make the spec and stay open here:
   on-disk record) but low value — the record file is already JSON;
   include it only for surface consistency. `discover` stays
   human-interactive by design — no JSON there.
+  *Re-weighted 2026-12-06:* most real pulls are now run by an agent
+  ("grab this model to the NAS and set it up"), so the agent is the
+  primary consumer of this output, not cron. That adds the **`pull`
+  result itself** to the list, ahead of `--plan`: what was archived,
+  the model directory and record path, files reused vs fetched, and
+  any follow-up command (spec 0029's deferred-file command, the 0020
+  recovery line) as fields rather than prose an agent must scrape. A
+  stop should also be readable as data (fault domain, exit code,
+  message, recovery command). Reference point: the `hf` CLI (1.33.0)
+  offers `--format human|agent|json|quiet` on every command; decide
+  whether one `--json` flag is enough before copying that surface.
+- [ ] **Ship an agent skill** (2026-12-06, same trigger as `--json`
+  above). `hf` ships one (`hf skills add` / `hf --skills` prints a
+  `SKILL.md` generated from its own CLI); llm-preserver ships none, so
+  every agent learns the tool from `--help` and `docs/cli.md` prose.
+  The skill should teach the agent-safe forms: `--plan` before any
+  pull, `--include` + `--yes` + `--progress` for unattended runs,
+  `--revision` for repos that keep quants on branches (spec 0024),
+  `views` for Ollama instead of copying into its store, what each exit
+  code means and which ones need the human, and that deletion inside
+  an archive goes through `remove`, never `rm`. Open questions: a
+  checked-in file vs a `llm-preserver skills` command that generates
+  it from the Typer app (hf's approach, which cannot drift from the
+  CLI); if checked in, a test that every command and flag the skill
+  names still exists. Keep it free of personal paths and hosts
+  (public repo). Pairs with `--json`: the skill can tell the agent
+  to read results as data instead of parsing text.
 - [ ] Goal-definitive archiving (live-use 2026-07-13: "my goal was
   fine-tuning and I couldn't tell if I'd archived enough"). Two
   halves, both deterministic from existing data: (a) post-pull

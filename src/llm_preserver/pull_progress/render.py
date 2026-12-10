@@ -103,7 +103,9 @@ def render_summary(snap: ProgressSnapshot) -> str:
 
     Returns:
         Bytes received and archived, elapsed time, average rate, and
-        the reused, copied and adopted clauses when they apply.
+        the reused, copied, adopted and discarded clauses when they
+        apply. Discarded bytes (spec 0030) stay in the transferred count
+        and the average: the link carried them.
     """
     elapsed = snap.now - snap.started_at
     line = (
@@ -124,4 +126,6 @@ def render_summary(snap: ProgressSnapshot) -> str:
         )
     if snap.adopted_bytes > 0:
         line += f"; adopted {human_size(snap.adopted_bytes)} already on disk"
+    if snap.discarded_bytes > 0:
+        line += f"; discarded {human_size(snap.discarded_bytes)} after a sha256 mismatch"
     return line

@@ -159,8 +159,8 @@ def test_only_a_changed_doc_gets_the_command_never_a_changed_weight(
 
     assert LEAD_IN in doc_stop, doc_stop
     # The weight branch's own wording — proof the second run reached the
-    # weight stop and not the doc one.
-    assert "requires an explicit choice" in weight_stop
+    # weight stop and not the doc one (spec 0027 wording: no way out).
+    assert "no flag replaces it" in weight_stop
     assert LEAD_IN not in weight_stop
     # Not merely "no command": the flag is never suggested for payload.
     assert "--refresh-docs" not in weight_stop

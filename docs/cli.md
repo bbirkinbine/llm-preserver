@@ -26,7 +26,7 @@ and appear here when they ship.
 ## Environment variables
 
 Everything is optional — every path can be given explicitly — but a
-configured shell makes most commands zero-argument. The first two are
+configured shell makes most commands zero-argument. The first three are
 read by `llm-preserver`; the `OLLAMA_*` pair is read by Ollama and
 only ever *printed* by this tool:
 
@@ -34,6 +34,8 @@ only ever *printed* by this tool:
 | --- | --- | --- |
 | `LLM_PRESERVER_ARCHIVE` | llm-preserver | Default archive root; the trailing path argument on every command falls back to it. Explicit path wins. |
 | `LLM_PRESERVER_VIEWS` | llm-preserver | Views root for `views --dest` fallback: the dest becomes `$LLM_PRESERVER_VIEWS/<tool>` (one subdirectory per runtime). Created automatically on first `--seed-store`; keep it *outside* the archive — a dest inside the archive is refused (Ollama needs read-write on its store, and the archive is never handed out writable). Local disk is ideal: the view is kilobytes. Explicit `--dest` wins. |
+| `LLM_PRESERVER_MAX_RATE` | llm-preserver | Download cap for `pull` and `discover`, in the same form as `--max-rate` (e.g. `20M`). An explicit `--max-rate` wins; an empty value counts as unset; an invalid value is refused at exit 2. See "Capping download speed" below. |
+| `HF_HUB_DISABLE_XET=1` | huggingface_hub | Forces the Hugging Face client onto plain HTTP for the whole pull, Xet off. Files over the client's 50 GB plain-HTTP limit then cannot be fetched (exit 2, naming the variable). Pulls record such files as transport `http`, and a hash mismatch is not retried. See "Hash mismatches and the plain-HTTP retry" below. |
 | `OLLAMA_MODELS` | ollama | Points Ollama's model store at the *generated view* (never at the archive). Read at `ollama serve` startup. |
 | `OLLAMA_NOPRUNE=1` | ollama | Disables Ollama's startup prune, which would delete seeded blob links it considers unreferenced. Set it whenever serving a seeded view. |
 
@@ -214,16 +216,36 @@ Options:
   Without it the model is archived role-less and shows under
   "(no role)" in `status` until you assign one.
 - `--refresh-docs` — replace documentation files whose upstream
-  content changed: the superseded doc is unlocked, replaced with the
-  newly downloaded and hashed version, re-locked, and the record and
-  manifest are updated. Applies to doc paths only — a changed
-  *weight* is always a hard stop, flag or no flag. You are not expected
-  to reach for this pre-emptively: the stop that needs it prints the
-  full command with the flag already in it (see "A changed
-  documentation file hands you the command that resolves it" below).
-  Note that replacing a model card discards the copy you archived —
-  if the card as of your pull date has provenance value, copy it out
-  first.
+  content changed. The archived copy is **kept**, not discarded
+  (spec 0027): it is renamed in place to
+  `<name>.superseded-YYYY-MM-DD` (UTC date), stays locked, and stays
+  in the record and manifest as a superseded copy, and the new version
+  is downloaded, hashed, locked and recorded beside it. Applies to doc
+  paths only. A changed *weight* is always a hard stop, flag or no
+  flag. You are not expected to reach for this pre-emptively: the stop
+  that needs it prints the full command with the flag already in it
+  (see "A changed documentation file hands you the command that
+  resolves it" below).
+- `--replace PATTERN` — replace a changed file that is neither a
+  weight nor a doc (a chat template, `generation_config.json`, a
+  tokenizer config). Repeatable, and uses the `--include` pattern
+  language, matched against **hub** paths (`chat_template.jinja`, not
+  `hf-snapshot/chat_template.jinja`). Only matching files are
+  replaced, and the old copy is kept under a dated name exactly as with
+  `--refresh-docs`. Weights are never replaced: `--replace '*'` means
+  "every changed file that is not a weight". The weight list covers
+  `.gguf`, `.safetensors`, `.bin`, `.pt`, `.pth`, `.onnx`,
+  `.onnx_data`, `.h5`, `.msgpack`, `.ckpt`, `.ot`, `.llamafile`,
+  `.ggml`, `.keras`, `.pdparams`, `.tflite`, `.mlmodel`, `.nemo`,
+  `.npz` and `.engine`. It also covers split shapes of GGUF and
+  safetensors files (`model.gguf-split-a`, `model.gguf.part1of2`,
+  `model.safetensors.part1`). `.pkl` is deliberately not on it,
+  because tokenizers ship pickles too. The same list decides when a
+  selection "covers every weight file" and needs confirming. A pattern that
+  matches nothing in the selection exits 2, because that is a typo. A
+  pattern that matches only unchanged files replaces nothing. As with
+  `--refresh-docs`, the stop that needs it prints the command (see "A
+  changed file hands you the command that resolves it" below).
 - `--plan` — dry run: print what the pull would do, then exit without
   downloading or writing (see the dedicated section below).
 - `--yes` — auto-accept the size confirmation (the "pull N of M files
@@ -259,6 +281,10 @@ Options:
   without it, `pull` prints exactly what it printed before the flag
   existed. See "Agent-driven pulls (`--progress`)" below for the line
   format.
+- `--max-rate <rate>` — cap the pull's download speed, e.g. `20M` for
+  20 MiB/s; also read from `LLM_PRESERVER_MAX_RATE`. Off by default.
+  A capped pull downloads over plain HTTP instead of Xet. See "Capping
+  download speed (`--max-rate`)" below.
 
 Behavior worth knowing:
 
@@ -478,7 +504,7 @@ Behavior worth knowing:
   5651 but the hub reports size 5826 and publishes no hash to compare;
   the archive is payload-immutable — re-run with --refresh-docs, which
   replaces every documentation file whose upstream content changed, not
-  only this one
+  only this one; archived copies are kept under a dated name
   to replace every changed documentation file and finish this pull:
   llm-preserver pull unsloth/Qwen3.6-27B-MTP-GGUF /archive --include '*Q8_0*' --refresh-docs
   ```
@@ -498,9 +524,81 @@ Behavior worth knowing:
   `--refresh-docs` replaces *every* changed doc in the pull, which can
   include the LICENSE as well as the model card. The wording says so
   rather than implying a single file. Before pasting, read the
-  `replacing changed doc <path>` lines the re-run logs above its size
-  prompt: that is the full list, and the prompt is your last stop
-  (the composed command deliberately omits `--yes`).
+  `will replace changed file <path> (--refresh-docs); archived copy
+  kept as <dated name>` lines the re-run logs above its size prompt:
+  that is the full list, and the prompt is your last stop (the composed
+  command deliberately omits `--yes`).
+- **A changed file hands you the command that resolves it** (spec
+  0027). The same stop on any other file that is not a weight, such as
+  a chat template upstream fixed after release, names `--replace` and
+  prints the command with the file's hub path as the pattern
+  (glob-escaped, so it matches only that file):
+
+  ```text
+  error [integrity]: hf-snapshot/chat_template.jinja (in
+  /archive/models/tencent/Hy4-flash) is recorded with size 17250 but the
+  hub reports size 17235 and publishes no hash to compare; the archive is
+  payload-immutable — re-run with --replace naming this file to replace
+  it; the archived copy is kept under a dated name
+  to replace this file, keep the archived copy, and finish this pull:
+  llm-preserver pull tencent/Hy4-flash /archive --whole-repo --replace chat_template.jinja
+  ```
+
+  Unlike `--refresh-docs`, `--replace` affects only the files you name.
+  The stop names one file at a time: if three files changed, the
+  pasted command stops on the second, and its own recovery line adds
+  that file to the first one's `--replace`. Planning never lists every
+  conflict up front (spec 0027 non-goal). The composed command replays
+  every `--replace` and `--refresh-docs` the run already had, and so
+  does the Ctrl-C resume hint, so a resumed run never stops again on a
+  file it was told to replace.
+
+  After the replacement, the artifact holds files from two commits:
+  the new file is recorded at the pull's commit, the rest keep their
+  own. `show` prints a `Revision` column for that reason, and marks
+  each kept copy `(superseded <date>, was <path>)`. Kept copies count
+  toward `status`'s size but never toward its missing-checksum flag.
+  `verify` audits them like any other recorded file, and
+  `remove --include '<dir>/<name>.superseded-*'` deletes one when you
+  no longer want it. `--plan` marks each replacement "replaces the
+  archived copy, kept as <dated name>", with the same name the real
+  pull will use.
+
+  A replacement never deletes anything. If a pull is interrupted
+  partway through one, `verify` reports the model incomplete or invalid
+  with the dated copy as unrecorded, and re-running the same command
+  finishes the job. If the new file had already moved in, it is
+  recorded without a download. If not, the bytes still in staging are
+  reused, so nothing is fetched from the hub again while staging is
+  intact. Kept and recovered copies are re-locked before the record is
+  written.
+  If upstream changed the file *again* before the re-run, the file in
+  place is an intermediate version that nothing recorded. The re-run
+  keeps it too, under its own dated name, recorded with commit
+  `unknown`, and logs a warning saying so. Then it downloads the newest
+  version, so nothing is ever deleted. This only happens when the
+  recorded copy is found unrecorded at a dated name, which is the sign
+  of an interrupted replacement. A file that matches neither its record
+  nor the hub, with no such sign, may be damage, so the pull refuses
+  (exit 5) and points to `verify`.
+
+  A file whose name is too long to fit the dated suffix (the limit is
+  255 bytes per filename) cannot be replaced by any flag. The stop says
+  so and prints no command; the route is `remove --include` and then
+  `pull`.
+
+  When the hub publishes no hash for the file, recovery can only match
+  it by size. If upstream changes it again to a same-size version
+  before the re-run, the recovered bytes are recorded at the newer
+  commit: the same best-effort rule as every hash-less re-pull.
+
+  `--revision` and `--replace` rarely meet. The spec 0024 guard
+  refuses a `--revision` pull into an artifact recorded at a different
+  commit, and that check compares the artifact's latest commit only.
+  So the two combine after an intermediate default-branch pull that
+  advanced the artifact without touching the changed file. The stop and
+  its composed command then work as usual, and the command replays
+  `--revision <sha>`.
 <!-- Stall math source: https://github.com/huggingface/xet-core
   (Apache-2.0), xet_runtime/src/config/groups/client.rs —
   read_timeout 300s, retry_max_attempts 5, retry_base_delay 3000ms;
@@ -610,12 +708,12 @@ reading source:
 
 | Code | Domain | Typical cause / next step |
 | --- | --- | --- |
-| 0 | success | files pulled; also nothing left to pull (an already-complete re-pull), and a **declined prompt** — `q` at the file listing, `n` at either confirmation, or Ctrl-C / Ctrl-D at any of them on a terminal (before any transfer starts; an interrupt mid-transfer is still 130). Nothing was pulled, but nothing failed; read the final line, not the exit code, to tell the two apart |
+| 0 | success | files pulled, including a capped pull that **deferred** files over 50 GB (its end lines name them and print the uncapped command; the record does not list them until that command runs); also nothing left to pull (an already-complete re-pull), and a **declined prompt** — `q` at the file listing, `n` at either confirmation, or Ctrl-C / Ctrl-D at any of them on a terminal (before any transfer starts; an interrupt mid-transfer is still 130). Nothing was pulled, but nothing failed; read the final line, not the exit code, to tell the two apart |
 | 1 | archive/usage | path is not an archive; bad arguments |
-| 2 | user input | malformed or unknown repo id; gated repo not accepted; no matching files; a prompt that **could not be answered** because stdin is not interactive (the message names the bypass) |
+| 2 | user input | malformed or unknown repo id; gated repo not accepted; no matching files; an invalid `--max-rate` or `LLM_PRESERVER_MAX_RATE` value; an uncapped file over the 50 GB plain-HTTP limit that the client fetched over plain HTTP (`HF_HUB_DISABLE_XET` set, `hf-xet` not installed, or a file the hub serves without Xet metadata — the message says which); a capped pull that would be left with only docs once its over-50 GB files are deferred, or that reaches a file of undeclared size over the plain-HTTP limit (see [Capping download speed](#capping-download-speed---max-rate)); a prompt that **could not be answered** because stdin is not interactive (the message names the bypass) |
 | 3 | local environment | network unreachable, disk full — check your machine; also **another pull of the same repo is running**, from this machine or another (see [Running pulls in parallel](#running-pulls-in-parallel)) |
 | 4 | hub-side | 5xx or rate limiting — retry later; not your fault |
-| 5 | integrity | hash mismatch after download — the file never entered the archive |
+| 5 | integrity | hash mismatch after download that the plain-HTTP retry could not fix: the retry failed too, the pull was already on plain HTTP, or the file is over the 50 GB plain-HTTP limit (see [Hash mismatches and the plain-HTTP retry](#hash-mismatches-and-the-plain-http-retry)). The file never entered the archive |
 | 130 | interrupted | Ctrl-C during the transfer — paste the resume hint (printed as the last line) to continue |
 | 129 / 143 | terminated | the terminal or SSH session closed (SIGHUP, 129) or a plain `kill` (SIGTERM, 143) during the pull, a confirmation prompt included — the same unwind as Ctrl-C: the repo's claim is released, staged bytes stay, and the resume hint is the last line when the terminal can still show it. Under `nohup`, SIGHUP stays ignored and the pull runs on |
 
@@ -912,6 +1010,222 @@ as a stable machine-parseable contract: wording and clauses may change
 between releases. Match on the meaning (a moving byte count, a nonzero
 rate), not on exact text.
 
+## Capping download speed (`--max-rate`)
+
+A large pull takes as much of the link as it can get, for as long as
+it runs. On a shared connection that slows everything else on the
+network for hours. `--max-rate` caps the pull's average download speed:
+
+```sh
+llm-preserver pull unsloth/Qwen3.6-27B-GGUF --include '*Q8_0*' --max-rate 20M
+
+# or for every pull from this shell, including agent-driven and cron pulls:
+export LLM_PRESERVER_MAX_RATE=20M
+```
+
+**Units.** A positive number with one `K`, `M`, or `G` suffix (either
+case), meaning KiB/s, MiB/s, or GiB/s: bytes, in the same binary units
+the tool prints sizes in. `20M` is 20 MiB/s. ISPs quote link speed in
+bits, so divide a megabit figure by about 8.4 to get `M`: a 100 Mbit/s
+link is about `11.9M`, so `5M` leaves a bit over half of it free. The
+minimum is `64K` (about 0.5 Mbit/s): below it the pauses between reads
+grow long enough for a server to drop the connection mid-file. A bare
+number, zero, a negative value, a rate under the minimum, or any other
+suffix (`20MB/s`, `20Mbit`) is refused at exit 2, so a cron job with a
+typo fails instead of running uncapped.
+
+**Where the value comes from.** `--max-rate` wins over
+`LLM_PRESERVER_MAX_RATE`; an empty variable counts as unset. There is
+no off switch: `0` is refused, so to pull uncapped from a shell that
+sets the variable, unset it for that command
+(`env -u LLM_PRESERVER_MAX_RATE llm-preserver pull ...`). When a pull
+has something to download, one INFO line says the cap is on, at what
+rate, which source set it, and that Xet is bypassed. A no-op re-pull
+and `--plan` print none.
+
+Behavior worth knowing:
+
+- **Capped pulls do not use Xet.** The Xet client has no bandwidth
+  setting, and its transfers cannot be slowed from outside it. The
+  plain HTTP path can: the tool paces each chunk the client reads, so
+  the server slows to match. A capped pull therefore downloads every
+  file, Xet-backed ones included, over plain HTTP. Uncapped pulls are
+  unchanged and still use Xet.
+- **What skipping Xet costs.** Plain HTTP fetches each file over one
+  stream, so a cap above what one stream reaches on your link will not
+  be reached (Xet fetches in parallel). It also loses Xet's chunk
+  dedup: Xet skips chunks it already holds, HTTP fetches every byte.
+  On one first-time pull measured while building this (an 84 MiB GGUF),
+  Xet moved 83.2 MiB and HTTP 84.1 MiB, about 1% more; on a re-pull of
+  a quant that shares chunks with one already fetched, Xet may save
+  more, and that has not been measured.
+- **Smooth reads, not bursts.** While capped, the client reads about
+  100 ms of the cap at a time (between 8 KiB and 1 MiB), so the network
+  sees a steady rate rather than full-speed bursts with pauses between
+  them. Idle time (hashing, prompts) earns no burst credit.
+- **One cap per process.** Two capped pulls running at once can use up
+  to twice the rate together. Give each a share, or run them one after
+  another.
+- **Files over 50 GB are deferred to a later, uncapped pull.** The
+  Hugging Face client will not fetch a file larger than 50 GB
+  (50 x 10^9 bytes, about 46.6 GiB in the units this tool prints) over
+  plain HTTP, so a shard listed as 47.6 GiB is over it. A capped pull
+  leaves such files out and archives everything else at the cap. Before
+  anything downloads, it prints a `WARNING` block on stderr naming each
+  deferred file and its size; the download total, the disk check, and
+  the size question count only the files it will fetch. When the pull
+  finishes (exit 0), it ends with a short reminder and two commands:
+
+  ```text
+  pulled <repo> into <model dir>
+  WARNING: deferred 4 files (245.9 GiB) over the plain-HTTP limit; they are not archived yet
+  to re-run this pull capped: llm-preserver pull <repo> <archive> --include <patterns> --max-rate 20M
+  after this pull has finished, pull the deferred files without the cap (env -u clears LLM_PRESERVER_MAX_RATE for this one command): env -u LLM_PRESERVER_MAX_RATE llm-preserver pull <repo> <archive> --include <patterns>
+  ```
+
+  Run the last one when the link is free. It is the same pull without
+  the cap: everything else is archived by then, so only the deferred
+  files transfer, and they land in the same model directory and
+  artifact as the rest. It always starts with
+  `env -u LLM_PRESERVER_MAX_RATE`, so it runs uncapped even in a shell
+  that exports the variable (or `unset LLM_PRESERVER_MAX_RATE` first and
+  drop the prefix). It carries `--revision <commit>`, the commit the
+  archived files are recorded at, so the deferred files come from the
+  same upload as the rest even if the repo is re-uploaded before you
+  run it (unpinned, a re-uploaded weight would stop it as a changed
+  file). Re-running the capped pull later is safe: with everything else
+  archived it downloads nothing, and prints the uncapped command again.
+
+  If a deferred file is already complete in the staging folder
+  (`.staging/<owner>/<repo>/`), because an earlier uncapped pull of the
+  repo staged it before being interrupted, the capped pull **keeps that
+  folder** instead of clearing it; the uncapped pull reuses the file and
+  clears the folder when it succeeds. Until then `verify --staging`
+  lists that folder. Do not `remove` it: that deletes the model. The uncapped command
+  prints only after a capped pull finishes; an interrupted one prints
+  its capped resume, as any pull does. Pasting the uncapped command
+  early costs bandwidth, not bytes: its selection includes the capped
+  files, so anything the capped pull had staged is reused.
+
+  A capped pull still **refuses** (exit 2, before any transfer) when
+  deferring would leave it with no weight file to fetch, only docs and
+  configs, e.g. `--include '*Q3_K*'` on a repo whose Q3_K shards are all
+  over the limit. It prints one command, the same pull without the cap,
+  which finishes it in one run (pinned only if you passed `--revision`). `--plan` with a cap reports the same
+  deferral or refusal, marks deferred rows, and prints the same commands.
+
+  A file the hub lists with no size can only be caught when the client
+  refuses it mid-pull. The pull then stops at that file (exit 2) with
+  an uncapped command for it and the capped resume, and running the
+  uncapped one clears the files the capped pull had staged before it,
+  so the capped command downloads them again.
+- **Ctrl-C works as usual**, including during a pause: exit 130 and a
+  resume command that carries `--max-rate` (written out as a flag even
+  when the cap came from the environment, so the pasted command is
+  capped in any shell). `--plan` follow-up commands and the
+  `--refresh-docs` / `--replace` recovery commands carry it too.
+- **Progress still shows.** On a terminal without `--progress`, the
+  client's own progress bar still draws. With `--progress`, the
+  progress lines report the capped rate.
+- **Only the payload is capped.** Hub metadata calls are small and run
+  uncapped.
+
+**Capping every process instead.** `--max-rate` caps only this tool.
+To cap the whole machine, Xet transfers at full speed included, use the
+operating system or the router:
+
+- macOS: the dummynet traffic shaper, configured with `dnctl` pipes and
+  `pf` rules. See
+  [dnctl(8)](https://keith.github.io/xcode-man-pages/dnctl.8.html).
+- Linux: `tc`. Shaping applies to *outgoing* traffic, so capping
+  downloads means policing ingress or redirecting it through an `ifb`
+  device. See [tc(8)](https://man7.org/linux/man-pages/man8/tc.8.html),
+  [tc-tbf(8)](https://man7.org/linux/man-pages/man8/tc-tbf.8.html), and
+  [tc-mirred(8)](https://man7.org/linux/man-pages/man8/tc-mirred.8.html).
+- Most home routers offer per-device bandwidth limits or QoS, which
+  cap the machine without any software on it.
+
+## Hash mismatches and the plain-HTTP retry
+
+Every downloaded file is hashed in staging and compared with the
+SHA-256 the hub publishes before it moves into the archive. A file that
+fails that check never enters the archive. Its staged bytes and the
+client's bookkeeping for it are deleted, so nothing can reuse them.
+
+Issue #85 is why the retry exists. A large pull to an archive on a
+CIFS/SMB share failed the check twice on the same 12.5 GB shard. Each
+attempt produced a *different* wrong hash, and the Xet client reported
+success and logged nothing both times. The same shard fetched over
+plain HTTP was correct. So when a file fetched the client's default way
+fails the check, the pull deletes it and fetches that one file again
+over plain HTTP:
+
+```
+WARNING sha256 mismatch for <path> from the client's default path: hub declared <hash>,
+        local hash is <hash>; discarded — retrying once over plain HTTP
+INFO    downloading 3 of 8: <path> (plain HTTP, retry)
+```
+
+- **Retry succeeds:** the pull goes on and the exit code is unchanged.
+  The record marks the file `http-fallback`.
+- **Retry fails too:** exit 5. The message names the hub's hash and
+  both wrong hashes. Nothing from either attempt is kept.
+- **The warning names the source of the bad bytes:** the client's
+  default path, the copy staging already held, or the copy in the local
+  Hugging Face cache. A file archived by the retry is recorded as
+  `http-fallback` either way.
+- **A dropped link during the retry** maps like a dropped link on any
+  download: exit 3, not a traceback.
+- **No retry when the pull itself downloaded the file over plain
+  HTTP:** a capped pull (`--max-rate`), `HF_HUB_DISABLE_XET` set, or
+  `hf-xet` not installed. A second try over the same transport would not
+  be a different test. The mismatch is exit 5, as before.
+- **Reused bytes are always re-fetched once.** When staging already
+  held the file or the local Hugging Face cache had a copy, those bytes
+  never crossed this pull's network. The pull fetches the file once from
+  the network over plain HTTP, on any pull. Under a cap the retry keeps
+  the cap. Without this, a corrupt cache copy would be copied again on
+  every re-run.
+- **No retry for files over 50 GB:** the client's plain-HTTP path
+  cannot fetch them. Exit 5, and the message says the fallback is
+  unavailable.
+- **One retry per file, once.** The retry never loops. Later files
+  still go through the client's default path. A file the hub publishes
+  no hash for has nothing to mismatch, so it is never retried.
+- With `--progress`, the meter starts the file over. The bytes of the
+  failed attempt stay in the `transferred` total and the average rate,
+  because the link carried them, and the summary ends with
+  `; discarded <size> after a sha256 mismatch`.
+
+Avoiding Xet for a whole pull, for example onto a network share you do
+not trust under load: `HF_HUB_DISABLE_XET=1 llm-preserver pull …`.
+Files over 50 GB cannot be fetched that way.
+
+**What the pull records about the client.** Every pull that transfers
+files logs the client stack once, before the first file:
+
+```
+INFO hugging face client: huggingface_hub 1.33.0, hf_xet 1.8.2
+```
+
+Each per-file line names the transport the pull asked for:
+`(client default)` or `(plain HTTP)`. The record keeps both facts for
+every newly fetched file, and `show` and `MODEL-RECORD.md` print them
+in a `Transport` column:
+
+| Transport | Meaning |
+| --- | --- |
+| `client-default` | The client chose Xet or plain HTTP per file inside the download, and nothing public reveals which. The record never says `xet`, because the tool cannot know it. |
+| `http` | The tool knew the client was on plain HTTP: a cap, `HF_HUB_DISABLE_XET`, or no `hf-xet` installed. |
+| `http-fallback` | The first fetch failed the hash check, and the plain-HTTP retry produced the archived bytes. |
+| `unknown` | The bytes came from an earlier process: reused from staging, copied from the local Hugging Face cache, or archived before record schema v6. Never filled in later. |
+
+The versions answer later questions such as "which files came through
+hf_xet 1.8.0?" without re-downloading anything. hf-xet 1.8.2, the
+locked version, is the newest patch release. It is not a confirmed fix
+for the CIFS failure in #85. See the README install section for
+installing the exact locked versions.
+
 ## pull --plan — dry run (verify, then run)
 
 `--plan` runs the whole decision half of a pull — resolve the tree,
@@ -1140,7 +1454,10 @@ never wrap-adjusted, so runs stay byte-identical.
 real); `--verbose` and `--hf-logging` as in `pull`. `--progress` passes
 through to the pull (see "Agent-driven pulls" above), and the resume
 hint replays it; with `--match-ollama`, which never pulls, it is
-refused at exit 2 rather than silently ignored. Failures map to the same exit codes
+refused at exit 2 rather than silently ignored. `--max-rate` (and
+`LLM_PRESERVER_MAX_RATE`) works the same way: it caps the pull that
+discover hands off to, rides along in the resume hint, and is refused
+with `--match-ollama`, which ignores the variable. Failures map to the same exit codes
 as `pull` (network 3, hub-side 4). Discovery is deliberately
 interactive-only: scripts already have exact repo ids, `--include`,
 `--yes`, and `--plan`. The tool shows facts and takes your picks — it
@@ -1203,8 +1520,8 @@ never pulls — paste the command yourself (append the archive path if
 want to direct the home).
 
 Boundaries worth knowing: match mode takes no positional arguments,
-never touches the archive, and refuses `--plan` and `--progress` at
-exit 2 (each promises something about a pull, and match mode never
+never touches the archive, and refuses `--plan`, `--progress`, and
+`--max-rate` at exit 2 (each promises something about a pull, and match mode never
 pulls); a candidate whose metadata fails
 to load is noted and the scan continues; "no exact match was verified" is a
 successful scan (exit 0) — the facts just came back negative. A
@@ -1433,7 +1750,14 @@ a successful pull whose final staging cleanup was refused leaves a few
 KiB of pure client bookkeeping behind, and it is counted here like any
 other (see `pull` → "When the cleanup itself cannot finish"). A tiny
 byte total with a file count near the repo's is the tell, and clearing
-it is a manual `rm` — nothing in the tool removes it. `--quick` is a
+it is a manual `rm` — nothing in the tool removes it. A second is not
+one either: a capped pull that deferred files over 50 GB keeps its
+staging folder when one of those files is already complete there (an
+earlier uncapped pull of that repo staged it), so the uncapped
+follow-up can reuse it (see `pull` → "Capping download speed"). It
+lists a size near that file's. Resolve it by running the uncapped
+command the capped pull printed, **never with `remove`**, which would
+delete the archived model too. `--quick` is a
 no-op alongside `--staging` (the scan never hashes anyway). Under `--staging` the `--repo` id namespace is
 the staging tree, not `models/` — a first-ever interrupted pull has no
 model directory at all — so an unknown `--repo` lists the ids present
@@ -1451,7 +1775,9 @@ Resolving a leftover uses commands that already exist, and the scan
 prints the id both need: resume the original
 `pull <owner>/<repo> …` (staging is reused, so completed shards are
 not re-fetched), or discard it with `remove <owner>/<repo>` (which
-clears a staging-only leftover even when no `models/` directory exists).
+clears a staging-only leftover even when no `models/` directory exists,
+and **also deletes the archived model when one exists**, so check
+`status` first).
 One caveat: a pull running *right now* also has content in `.staging/`,
 and the scan lists it like any other leftover. A leaf holding
 `.llm-preserver-pull.json` belongs to a pull that is running, or one

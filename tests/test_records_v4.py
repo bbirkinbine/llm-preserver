@@ -29,22 +29,20 @@ from llm_preserver.records import (
 MEDIA_ROLES = ["diffusion", "video", "image"]
 
 
-def test_record_schema_version_is_four() -> None:
-    assert RECORD_SCHEMA_VERSION == 4
-
-
-def test_a_new_record_declares_schema_version_four(sample_record_dict) -> None:
-    assert ModelRecord(**sample_record_dict()).record_schema_version == 4
+def test_the_schema_version_is_at_least_four() -> None:
+    # The exact current version is pinned in test_records_v5.py; v4 only
+    # needs the media roles to sit at or past the version that added them.
+    assert RECORD_SCHEMA_VERSION >= 4
 
 
 @pytest.mark.parametrize("role", MEDIA_ROLES)
-def test_a_saved_media_role_record_claims_v4_on_disk(
+def test_a_saved_media_role_record_claims_at_least_v4_on_disk(
     tmp_path: Path, sample_record_dict, role: str
 ) -> None:
     save_record(ModelRecord(**sample_record_dict(roles=[role])), tmp_path)
 
     on_disk = json.loads((tmp_path / RECORD_FILENAME).read_text(encoding="utf-8"))
-    assert on_disk["record_schema_version"] == 4
+    assert on_disk["record_schema_version"] >= 4
 
 
 def test_v3_record_still_loads_unchanged(tmp_path: Path, sample_record_dict) -> None:
