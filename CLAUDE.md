@@ -1308,14 +1308,26 @@ parallelize only with partitioned file ownership.
     never reached, and the substring test passed. Both reviewers found
     it.
   - `client.py` is at 297 lines again (queued in TODO).
-  Owed: a live pull to the CIFS archive. Next spec (0031): pick from
-  TODO.md — smoke test, spec 0002's
-  later adapter phases (LM Studio / llama.cpp / vLLM), or the remaining
-  TUI nice-to-haves (arrow-key highlight, type-to-filter, match
-  preview). Also queued from live use:
+  Owed: a live pull to the CIFS archive.
+- **Session 37 (2026-12-10): ADRs 0004, 0005, 0006 accepted.** Goal:
+  an upstream model or engine repo vanishing must never leave an
+  unusable model. 0004 archives engine source repos (`sources/`, bare,
+  never pruned, pinned refs) and records **pairings** (engine commit +
+  every model file the route loads + verbatim launch line + templates),
+  `proven` only after a tool-run offline load test; prerequisites are
+  the rebuilding agent's job, not the archive's. 0005 makes new
+  commands agent-first (`--json` envelope with `next` argv, no
+  prompts, `--plan`). 0006 admits the user's own quants, merges, and
+  fine-tunes as versioned `@<namespace>/<name>` artifacts with a
+  recipe pinned to archived inputs, reversing the 2026-11-05 import
+  non-goal for recipe-backed artifacts only. Every new structure
+  carries `schema_version`; every cross-link is a typed, pinned
+  reference; reverse links are derived. Next spec (0031): engine
+  sources, per TODO.md's ordered list (spec 0002's later adapter
+  phases and the TUI nice-to-haves remain queued there). Also queued from live use:
   goal-definitive archiving (capability report in `status`) and the
   file-kind dictionary.
-- Specs: `0000` evergreen (revised 2026-11-05); `0002` runtime views
+- Specs: `0000` evergreen (revised 2026-12-10); `0002` runtime views
   paused — phase 1 shipped (PR #20), later adapters open;
   0005–0014 shipped; `0016` draft; `0017` shipped; `0018` shipped;
   `0019` shipped; `0020` shipped (PR #36); `0021` shipped (PR #39);
