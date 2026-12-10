@@ -160,6 +160,29 @@ Check items off as they ship; update when priorities shift.
 
 ## Next spec (0031) — pick one
 
+Engine-source preservation is the recommended next track (ADRs 0004,
+0005, 0006 accepted 2026-12-10). Its specs run in this order; each
+follows the ADR 0005 agent-first contract (`--json`, no prompts,
+`--plan`) from its first version, and ADR 0004 rule 12 (every
+structure versioned, every cross-link pinned).
+
+- [ ] **Engine sources** (ADR 0004 follow-on 1): `sources add` /
+  `sources sync` into bare repos under `sources/`, no pruning, pinned
+  refs, submodule repos, opt-in LFS / wiki / release assets, `verify`
+  coverage (`git fsck`, pinned commits resolve, asset hashes), the
+  archive marker bump to 3, and the typed reference model.
+- [ ] **Pairings** (ADR 0004 follow-on 2): `pair add` with every model
+  file and its role, patch, verbatim launch line, copied template
+  files, the secret scan, and the pre-store check; `status` / `show`
+  marks for unpaired models and unproven pairings.
+- [ ] **Offline load test** (ADR 0004 follow-on 3): `pair test`, run
+  once with the network denied, result recorded, `proven` derived.
+  Supersedes the smoke-test item below.
+- [ ] **Produced artifacts** (ADR 0006): the `@<namespace>/<name>` id
+  class, versions under `v<N>/`, the recipe schema, the admit command,
+  `pull` refusal for `@` ids, lineage in `show`, `remove` protection
+  for pinned inputs.
+
 - [ ] **Runtime views, later phases** (spec 0002; phase 1 shipped,
   PR #20 — see Shipped): LM Studio / llama.cpp / vLLM adapters over
   the same core, plus the phase-1 deferrals (sharded-GGUF linking,
@@ -172,12 +195,13 @@ Check items off as they ship; update when priorities shift.
   is likely just a directory of symlinks to archived GGUFs (same
   shape as the planned LM Studio / llama.cpp adapters). Hold until
   it leaves beta before pinning tests to its layout.
-- [ ] **Smoke test**: load an archived model offline in a local
-  runtime (llama.cpp / ollama), check a trivial deterministic
-  prompt, record the result in the record's `runtime_tested` field
-  (a 0000 success metric: the archive is *tested*, not just
-  downloaded). Pairs with runtime views — views make models
-  loadable in place, smoke test proves they load.
+- [ ] **Smoke test** — *superseded 2026-12-10 by the offline load test
+  above (ADR 0004 rule 9)*, which tests a pairing (engine commit +
+  model files + launch line) rather than a model alone and records
+  the result beside the pairing instead of in the model record's
+  `runtime_tested` field. Original item: load an archived model
+  offline in a local runtime (llama.cpp / ollama), check a trivial
+  deterministic prompt, record the result.
 - [ ] **Interactive listing TUI** (promoted from smaller items —
   consolidated here from its duplicate smaller-item entry): after
   0006's live testing, the numbered-pick UX is workable but the scroll
@@ -743,6 +767,9 @@ queue entry did **not** make the spec and stay open here:
   message, recovery command). Reference point: the `hf` CLI (1.33.0)
   offers `--format human|agent|json|quiet` on every command; decide
   whether one `--json` flag is enough before copying that surface.
+  *Decided 2026-12-10 (ADR 0005):* one `--json` flag, one envelope
+  (`schema`, `ok`, `exit_code`, `fault_domain`, `message`, `data`,
+  `next` with argv arrays). This retrofit adopts that shape.
 - [ ] **Ship an agent skill** (2026-12-06, same trigger as `--json`
   above). `hf` ships one (`hf skills add` / `hf --skills` prints a
   `SKILL.md` generated from its own CLI); llm-preserver ships none, so

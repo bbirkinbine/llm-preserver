@@ -1,7 +1,7 @@
 # 0000 — llm-preserver (product spec)
 
 **Status:** evergreen
-**Last updated:** 2026-11-05
+**Last updated:** 2026-12-10
 
 > Distilled from the vault note "Local AI Model Preservation Plan"
 > (Obsidian, `Research/AI/`, 2026-07-09). That note is the design
@@ -18,18 +18,33 @@ records, ad-hoc checksums) is error-prone and doesn't stay current.
 
 A usable preserved model is more than weights: it needs the tokenizer,
 config, chat template, license/model card, source URL, checksums, and
-a runtime that can load it. `ollama pull` / LM Studio caches are
+a runtime that can load it. Engine repos disappear and force-push past
+working commits just as model repos do, and some formats (EXL3, newer
+GGUF tensor types) run on exactly one engine, so an archived model
+without its engine source can be unusable. The models the user depends
+on most may be their own derivatives (quants, merges, fine-tunes),
+which no hub holds. `ollama pull` / LM Studio caches are
 runtime-locked working copies, not archives.
 
 ## Success metrics
 
-- Every archived model can be smoke-tested offline ("Return exactly:
-  READY") and the result is recorded — the archive is *tested*, not
-  just downloaded.
+- Every archived model a user runs has a **proven pairing**
+  (ADR 0004): an engine source commit, the model files it loads, and
+  the launch settings, with an offline load test that the tool ran and
+  recorded — the archive is *tested*, not just downloaded.
 - Each model in the archive carries a complete record: source URL,
   license, format, quantization, SHA256, download date, runtime tested.
 - Restoring use of an archived model on a fresh machine requires only
-  the archive (weights + metadata + a preserved runtime), no hub access.
+  the archive (weights + metadata + engine source at the pinned commit
+  + launch settings), no hub or forge access. Prerequisites (drivers,
+  CUDA, system and Python packages) are reinstalled by whoever
+  rebuilds — in practice an AI agent — and are not archived (ADR 0004).
+- Models the user produces from archived models (quants, merges,
+  fine-tunes) enter the archive with a recipe that traces them to
+  hub-verified roots (ADR 0006), so the archive stays useful for new
+  work if the hubs go away.
+- An agent can drive every new command end to end from structured
+  output, without parsing prose (ADR 0005).
 - A quarterly refresh (add keepers, prune experiments, re-verify
   checksums) takes under an hour of human time.
 
@@ -44,7 +59,13 @@ runtime-locked working copies, not archives.
 ## Product non-goals
 
 - Not a model *server* or inference frontend — it archives and
-  verifies; Ollama/LM Studio/llama.cpp do the running.
+  verifies; Ollama/LM Studio/llama.cpp do the running. The one process
+  it executes is the bounded offline load test of a pairing
+  (ADR 0004). It also never produces models: training, merging, and
+  quantizing run outside it (ADR 0006).
+- Not a host backup — engine prerequisites, service configuration
+  beyond a pairing's launch line, container images, and toolchains are
+  out of scope (ADR 0004).
 - Not a mirror-everything crawler — models enter the archive by
   explicit user selection, one artifact at a time; no bulk-mirroring
   mode. Backup tiering is a user-assigned label the tool reports on
@@ -77,7 +98,11 @@ runtime-locked working copies, not archives.
   to pull (`discover --match-ollama`), or seeding a runtime from the
   archive (`views`). Tradeoff: a model no longer on the hub cannot be
   archived, so archive what you want to keep while it is still
-  published.
+  published. *Revised 2026-12-10:* one exception — a **produced**
+  artifact (the user's own quant, merge, or fine-tune) whose recipe
+  names archived inputs by hash and a tool commit preserved in
+  `sources/` is admitted under a reserved `@<namespace>/<name>` id
+  (ADR 0006). Files with no such recipe stay out.
 
 ## Constraints and assumptions
 
@@ -88,9 +113,11 @@ runtime-locked working copies, not archives.
 - Model sources: Hugging Face Hub first (covers GGUF repos and full
   snapshots). Ollama/LM Studio caches are not sources (see the
   import non-goal above).
-- Single upstream dependency: the hub is reached only through
+- Upstream dependencies: the hub is reached only through
   `huggingface_hub` (HF's official client) and only via the `hub.py`
-  seam, so API churn has a one-module blast radius. The API is
+  seam, so API churn has a one-module blast radius. Engine sources
+  (ADR 0004) add `git` (and optionally `git lfs` and the forge's
+  release API) as documented external prerequisites. The API is
   stable in practice but carries no compatibility contract:
   client-library drift is caught by Dependabot PRs + CI; server-side
   and metadata drift surface only at runtime (fault domain 4 /
@@ -102,7 +129,11 @@ runtime-locked working copies, not archives.
   (`docs/adr/0001-model-storage.md`): a model-first filesystem tree
   (`models/<creator>/<model>/` holding all formats of a model together)
   with a per-model record — a deliberate revision of the vault plan's
-  format-first sketch.
+  format-first sketch. ADR 0003 made it one directory per source repo;
+  ADR 0004 adds `sources/` and `pairings/`; ADR 0006 adds produced
+  artifacts under `models/@<namespace>/`. Every structure carries a
+  `schema_version` and every cross-link is a pinned reference
+  (ADR 0004 rule 12).
 
 ## Roadmap pointers
 
@@ -163,8 +194,17 @@ CI unchanged.
 
 Planned features, spec pending (in rough priority order):
 
-- **Smoke test** — offline smoke test integration (ollama /
-  llama-cli), recorded per model.
+- **Engine sources** (ADR 0004) — `sources/` bare repos kept current,
+  with pinned commits that survive upstream force-pushes.
+- **Pairings and the offline load test** (ADR 0004) — which engine
+  commit ran which model files with which launch settings, proven by a
+  network-denied test. This generalizes the earlier per-model smoke
+  test.
+- **Produced artifacts** (ADR 0006) — the user's own quants, merges,
+  and fine-tunes, admitted with a recipe and versioned.
+- **Agent-first output** (ADR 0005) — `--json` on new commands from
+  their first version; existing commands adopt it as queued in
+  TODO.md.
 - Later: quant-selection UX sugar — the interactive listing should
   annotate recognized quant labels (deterministic lookup table:
   bits/weight, quality tier, "common default" marker) and/or a
@@ -173,8 +213,7 @@ Planned features, spec pending (in rough priority order):
   labels alone are indistinguishable to a non-expert. *Update
   2026-07-13:* the label table is absorbed into guided discovery
   (above); the companion-file warning half shipped in 0005 as the
-  generalized advisory rules. Runtime shelf
-  helpers (archiving installers/builds), backup tiering report,
+  generalized advisory rules. Backup tiering report,
   managed remove/retire (the only sanctioned way to
   delete from the archive — updates record and directory together,
   with confirmation; hand-deletion is what verify exists to catch).
