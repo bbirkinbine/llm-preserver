@@ -29,6 +29,21 @@ and the same paths at v1.26.0; the facts below hold at both tags:
 
 ``tests/test_hf_client_rate_xet_contract.py`` drives the real client at
 the floor and the lock, so a release that moves any of these fails CI.
+
+Spec 0030 adds the plain-HTTP retry after a SHA-256 mismatch. Further
+facts, from the same two tags of ``file_download.py`` (retrieved
+2026-12-10, Apache-2.0), hold at both:
+
+- ``_download_to_tmp_and_move`` takes Xet only when
+  ``xet_file_data is not None and is_xet_available()``, so turning
+  ``HF_HUB_DISABLE_XET`` on for the call is enough to force plain HTTP.
+- In local-dir mode, without ``force_download`` the client returns a
+  local file whose etag matches, or copies the file from the global
+  cache (``try_to_load_from_cache`` then ``shutil.copyfile``). A retry
+  without ``force_download=True`` could hand back the same corrupt
+  bytes and never touch the network.
+
+``tests/test_hf_client_http_retry_contract.py`` pins these in CI.
 """
 
 from collections.abc import Callable, Iterator
@@ -36,7 +51,8 @@ from contextlib import contextmanager
 
 from huggingface_hub import constants
 
-from llm_preserver.hub.errors import PullHttpLimitError
+from llm_preserver.hub import client_versions
+from llm_preserver.hub.errors import MAPPED_EXCEPTIONS, PullHttpLimitError, map_hub_exception
 from llm_preserver.render import clean_text
 
 MIN_CHUNK_SIZE = 8 * 1024
@@ -86,11 +102,29 @@ def chunk_size_for(bytes_per_second: int) -> int:
 
 
 @contextmanager
+def xet_disabled() -> Iterator[None]:
+    """Disable Xet for the duration of the block; nothing else changes.
+
+    The value found on entry is restored on exit, also on an exception
+    or Ctrl-C, so a user's own ``HF_HUB_DISABLE_XET=1`` survives.
+
+    Yields:
+        None.
+    """
+    saved_disable_xet = constants.HF_HUB_DISABLE_XET
+    constants.HF_HUB_DISABLE_XET = True
+    try:
+        yield
+    finally:
+        constants.HF_HUB_DISABLE_XET = saved_disable_xet
+
+
+@contextmanager
 def plain_http_only(chunk_size: int) -> Iterator[None]:
     """Disable Xet and set the read size for the duration of the block.
 
-    The values found on entry are restored on exit, also on an exception
-    or Ctrl-C, so a user's own ``HF_HUB_DISABLE_XET=1`` survives.
+    Both values found on entry are restored on exit, as in
+    :func:`xet_disabled`.
 
     Args:
         chunk_size: The read size the client uses inside the block.
@@ -98,15 +132,102 @@ def plain_http_only(chunk_size: int) -> Iterator[None]:
     Yields:
         None.
     """
-    saved_disable_xet = constants.HF_HUB_DISABLE_XET
     saved_chunk_size = constants.DOWNLOAD_CHUNK_SIZE
-    constants.HF_HUB_DISABLE_XET = True
     constants.DOWNLOAD_CHUNK_SIZE = chunk_size
     try:
-        yield
+        with xet_disabled():
+            yield
     finally:
-        constants.HF_HUB_DISABLE_XET = saved_disable_xet
         constants.DOWNLOAD_CHUNK_SIZE = saved_chunk_size
+
+
+def is_http_size_refusal(exc: ValueError) -> bool:
+    """Whether ``exc`` is the client's plain-HTTP size-limit refusal."""
+    return _TOO_LARGE_MARKER in str(exc)
+
+
+def _limit_text() -> str:
+    limit = http_download_limit()
+    return f"{limit / 10**9:g} GB ({limit / 2**30:.1f} GiB)"
+
+
+def run_plain_http_retry(call: Callable[[], str], filename: str, chunk_size: int | None) -> str:
+    """Run the spec 0030 plain-HTTP retry with Xet off.
+
+    Uncapped, the client's own read size is kept. Capped, the read size
+    is the cap's (``chunk_size``), as for any capped download: a capped
+    pull retries bytes it reused from the cache or staging, and the read
+    size is the burst size the network sees (spec 0028).
+
+    Args:
+        call: The ``hf_hub_download`` call, with ``force_download=True``.
+        filename: The repo-relative file, for the refusal message.
+        chunk_size: The cap's read size, or None when uncapped.
+
+    Returns:
+        What ``call`` returns: the downloaded file's local path.
+
+    Raises:
+        PullHttpLimitError: The file is over the client's plain-HTTP
+            size limit, so no plain-HTTP retry is possible. The pull
+            layer turns this into an integrity stop; the CLI never sees
+            it.
+        PullError: A transport failure the client wrapped in a bare
+            ``ValueError``: with ``force_download=True`` a failed HEAD
+            request becomes "Force download failed due to the above
+            error." (at the floor and the lock alike), its cause the
+            original exception. It maps as it would on a first attempt.
+            Every other exception propagates unchanged.
+    """
+    try:
+        if chunk_size is None:
+            with xet_disabled():
+                return call()
+        with plain_http_only(chunk_size):
+            return call()
+    except ValueError as exc:
+        if not is_http_size_refusal(exc):
+            if isinstance(exc.__cause__, MAPPED_EXCEPTIONS):
+                raise map_hub_exception(exc.__cause__) from exc
+            raise
+        raise PullHttpLimitError(
+            f"{clean_text(filename)} is larger than the {_limit_text()} the plain HTTP "
+            "download path can fetch, so the plain-HTTP fallback cannot retry it",
+            paths=(filename,),
+        ) from exc
+
+
+def plain_http_refusal_message(filename: str) -> str:
+    """The exit-2 message for an uncapped pull the client could not fetch.
+
+    The client fetched a file over plain HTTP and it is over the size
+    limit. The message names the cause the tool can establish, and claims
+    nothing more: ``HF_HUB_DISABLE_XET`` set, ``hf-xet`` not installed,
+    or neither — the hub served the file without Xet metadata, which the
+    client does not tell the tool.
+
+    Args:
+        filename: The repo-relative file.
+
+    Returns:
+        The message, naming the cause and, where there is one, the way out.
+    """
+    if constants.HF_HUB_DISABLE_XET:
+        reason = (
+            "HF_HUB_DISABLE_XET is set, so the client downloads over plain HTTP; "
+            "unset HF_HUB_DISABLE_XET to fetch it over Xet"
+        )
+    elif client_versions.hf_xet_version() is None:
+        reason = (
+            "hf-xet is not installed, so the client downloads over plain HTTP; "
+            "install hf-xet to fetch it"
+        )
+    else:
+        reason = "the hub served it without Xet metadata, so the client used plain HTTP"
+    return (
+        f"{clean_text(filename)} is larger than the {_limit_text()} the plain HTTP "
+        f"download path can fetch: {reason}"
+    )
 
 
 def run_capped(call: Callable[[], str], filename: str, chunk_size: int) -> str:
@@ -131,12 +252,10 @@ def run_capped(call: Callable[[], str], filename: str, chunk_size: int) -> str:
         with plain_http_only(chunk_size):
             return call()
     except ValueError as exc:
-        if _TOO_LARGE_MARKER not in str(exc):
+        if not is_http_size_refusal(exc):
             raise
-        limit = http_download_limit()
         raise PullHttpLimitError(
-            f"{clean_text(filename)} is larger than the {limit / 10**9:g} GB "
-            f"({limit / 2**30:.1f} GiB) the plain HTTP "
+            f"{clean_text(filename)} is larger than the {_limit_text()} the plain HTTP "
             "download path can fetch, and --max-rate needs that path: pull this file "
             "without --max-rate (and with LLM_PRESERVER_MAX_RATE unset)",
             paths=(filename,),

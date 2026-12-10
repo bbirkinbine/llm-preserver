@@ -6,9 +6,17 @@ fault-domain errors — never ``huggingface_hub`` objects.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 from llm_preserver.hub_discovery import HubPager, ModelSummary, RelationType
+
+RequestedTransport = Literal["client-default", "http"]
+"""The transport a pull asks the client for (spec 0030).
+
+``http`` when the tool knows Xet is off for the call; ``client-default``
+when the client chooses per file, invisibly. The record adds
+``http-fallback`` for a file archived by the plain-HTTP retry.
+"""
 
 
 @dataclass(frozen=True)
@@ -92,6 +100,24 @@ class HubClientProtocol(Protocol):
         """Whether the local Hugging Face cache holds this file at this commit.
 
         A local lookup, no network; never raises (spec 0026 criterion 3).
+        """
+        ...
+
+    def requested_transport(self) -> RequestedTransport:
+        """The transport an ordinary ``download`` asks for (spec 0030)."""
+        ...
+
+    def download_plain_http(
+        self,
+        repo_id: str,
+        filename: str,
+        revision: str,
+        dest_dir: Path,
+        progress: TransferSink | None = None,
+    ) -> Path:
+        """Re-fetch one file over plain HTTP past any local copy (spec 0030).
+
+        Raises ``PullHttpLimitError`` for a file over the plain-HTTP limit.
         """
         ...
 

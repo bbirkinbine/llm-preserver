@@ -41,12 +41,12 @@ jobs:
       - name: Install locked project and ${{ matrix.name }} client
         run: |
           uv sync --locked
-          uv pip install --upgrade "${{ matrix.package }}"
+          uv pip install --upgrade "${{ matrix.package }}" "hf-xet>=1.8.2,<1.9"
 
-      - name: Report resolved Hugging Face version
+      - name: Report resolved Hugging Face and hf_xet versions
         run: |
           uv run --no-sync python -c \
-            "import huggingface_hub; print(huggingface_hub.__version__)"
+            "import huggingface_hub, importlib.metadata as m; print('huggingface_hub', huggingface_hub.__version__); print('hf_xet', m.version('hf-xet'))"
 
       - name: Audit resolved compatibility environment
         run: uv run --no-sync --with pip-audit pip-audit
@@ -66,7 +66,9 @@ jobs:
             tests/test_hub_http_path.py \
             tests/test_hub_throttled_bar.py \
             tests/test_hf_rate_timing.py \
-            tests/test_hf_rate_burst.py
+            tests/test_hf_rate_burst.py \
+            tests/test_hf_client_http_retry_contract.py \
+            tests/test_hub_client_versions.py
 
       - name: Run live metadata and discovery canary
         run: |

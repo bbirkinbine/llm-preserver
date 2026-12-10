@@ -10,7 +10,8 @@ are Mermaid — GitHub and VS Code's markdown preview render them
 natively.
 
 Source of truth for the schemas is the code
-(`src/llm_preserver/records/schema.py`, `src/llm_preserver/archive.py`)
+(`src/llm_preserver/records/schema.py`, with `FileEntry` in
+`src/llm_preserver/records/file_entry.py`; `src/llm_preserver/archive.py`)
 and ADR 0001; this document is a rendering of them. If they disagree,
 the code and ADR win — update this file.
 
@@ -89,7 +90,7 @@ a quantization), `FileEntry` one file of that artifact.
 ```mermaid
 classDiagram
     class ModelRecord {
-        record_schema_version : int, defaults to 5
+        record_schema_version : int, defaults to 6
         name : str
         hub_id : str
         roles : list~Role~ may be empty, first is primary
@@ -122,6 +123,8 @@ classDiagram
         revision : str or None, 40-hex per-file pin since v2
         superseded_from : str or None, since v5
         superseded_on : date or None, since v5
+        transport : Transport or None, since v6
+        client_versions : ClientVersions or None, since v6
     }
 
     class Role {
@@ -174,6 +177,7 @@ Semantics that don't fit in a box:
 | `FileEntry.source` | Internet Archive's original-vs-generated split: `original` files (weights, tokenizer, license) are sacred and never regenerable; `generated` files (`MODEL-RECORD.md`, future manifests) can be rebuilt from originals + record. Backup and recovery logic treat the classes differently. |
 | `FileEntry.path` | Upstream filename preserved verbatim (GGUF names encode quant type and shard position). Validated: relative, POSIX, no `..`, no backslashes or control characters — filenames are upstream-supplied and therefore untrusted. The three tool-owned root filenames (`model-record.json`, `MODEL-RECORD.md`, `manifest-sha256.txt`) are also reserved (spec 0010): a record may not name one as a payload path. |
 | `FileEntry.superseded_from` / `superseded_on` | Schema v5 (spec 0027). Set together on a copy that `--replace` or `--refresh-docs` moved aside to `<name>.superseded-YYYY-MM-DD` instead of discarding it: the path it used to occupy, and the UTC date of the replacement. `superseded_from` is checked by the same validator as `path` and may not equal it. A superseded entry keeps its original `sha256`, `size`, `provenance` and per-file `revision`, and stays in the artifact's `files`, so `verify`, the manifest and `remove` cover it unchanged. `status` leaves it out of the missing-checksum flag, and `views` never links it. |
+| `FileEntry.transport` / `client_versions` | Schema v6 (spec 0030, issue #85). How a newly fetched file's bytes were requested, and the client stack that fetched them (`{"huggingface_hub": "1.33.0", "hf_xet": "1.8.2"}`, `hf_xet` null when not installed). `transport` is `client-default` (the client chose Xet or plain HTTP inside the call, invisibly), `http` (the tool forced plain HTTP: a cap, `HF_HUB_DISABLE_XET`, or no `hf-xet`), or `http-fallback` (archived by the plain-HTTP retry after a SHA-256 mismatch). There is no `xet` value: the tool cannot observe it. Both are null for bytes from an earlier process (adopted, reused from staging, copied from the local client cache) and for every file archived before v6, and are never back-filled. Rendered as the `Transport` column of `MODEL-RECORD.md` and `show`. |
 | Nullable fields | "Unknown at this point in time", serialized as explicit `null` — never omitted — so a reader can tell "unknown" from "not part of this schema version". Schema evolution is add-a-field, never rename. |
 
 ### Example record
@@ -227,7 +231,7 @@ differently to each:
 | Version | Lives in | Constant | On a *newer* value |
 | --- | --- | --- | --- |
 | Archive schema | `archive.json` → `schema_version` | `archive.SCHEMA_VERSION = 2` | **Refuse.** Every command — including read-only `status`/`show` — errors and tells the user to upgrade. |
-| Record schema | `model-record.json` → `record_schema_version` | `records.RECORD_SCHEMA_VERSION = 5` | **Flag, don't refuse.** `status` shows it in the completeness column; `show` warns on stderr but still renders. Read-only inspection stays useful. |
+| Record schema | `model-record.json` → `record_schema_version` | `records.RECORD_SCHEMA_VERSION = 6` | **Flag, don't refuse.** `status` shows it in the completeness column; `show` warns on stderr but still renders. Read-only inspection stays useful. |
 
 Schema v2 (spec 0003) widened v1: per-file `provenance` and
 `revision`, the `hashed-locally` provenance state, and optional-empty
@@ -235,9 +239,10 @@ Schema v2 (spec 0003) widened v1: per-file `provenance` and
 optional field, a new enum value, a relaxed constraint), never a
 rename. v3 (spec 0017) added `base_model` and `base_model_source`; v4
 (issue #69) added the `diffusion`, `video` and `image` roles; v5
-(spec 0027) added `FileEntry.superseded_from` and `superseded_on`. A v4
-tool still loads a v5 record, because unknown fields are preserved, and
-flags it as written by a newer tool.
+(spec 0027) added `FileEntry.superseded_from` and `superseded_on`; v6
+(spec 0030) added `FileEntry.transport` and `client_versions`. An older
+tool still loads a newer record, because unknown fields are preserved,
+and flags it as written by a newer tool.
 
 A new enum value bumps the version even though nothing else changes. An
 older tool rejects the value it does not know, and only a record that

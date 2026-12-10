@@ -35,6 +35,7 @@ only ever *printed* by this tool:
 | `LLM_PRESERVER_ARCHIVE` | llm-preserver | Default archive root; the trailing path argument on every command falls back to it. Explicit path wins. |
 | `LLM_PRESERVER_VIEWS` | llm-preserver | Views root for `views --dest` fallback: the dest becomes `$LLM_PRESERVER_VIEWS/<tool>` (one subdirectory per runtime). Created automatically on first `--seed-store`; keep it *outside* the archive — a dest inside the archive is refused (Ollama needs read-write on its store, and the archive is never handed out writable). Local disk is ideal: the view is kilobytes. Explicit `--dest` wins. |
 | `LLM_PRESERVER_MAX_RATE` | llm-preserver | Download cap for `pull` and `discover`, in the same form as `--max-rate` (e.g. `20M`). An explicit `--max-rate` wins; an empty value counts as unset; an invalid value is refused at exit 2. See "Capping download speed" below. |
+| `HF_HUB_DISABLE_XET=1` | huggingface_hub | Forces the Hugging Face client onto plain HTTP for the whole pull, Xet off. Files over the client's 50 GB plain-HTTP limit then cannot be fetched (exit 2, naming the variable). Pulls record such files as transport `http`, and a hash mismatch is not retried. See "Hash mismatches and the plain-HTTP retry" below. |
 | `OLLAMA_MODELS` | ollama | Points Ollama's model store at the *generated view* (never at the archive). Read at `ollama serve` startup. |
 | `OLLAMA_NOPRUNE=1` | ollama | Disables Ollama's startup prune, which would delete seeded blob links it considers unreferenced. Set it whenever serving a seeded view. |
 
@@ -709,10 +710,10 @@ reading source:
 | --- | --- | --- |
 | 0 | success | files pulled, including a capped pull that **deferred** files over 50 GB (its end lines name them and print the uncapped command; the record does not list them until that command runs); also nothing left to pull (an already-complete re-pull), and a **declined prompt** — `q` at the file listing, `n` at either confirmation, or Ctrl-C / Ctrl-D at any of them on a terminal (before any transfer starts; an interrupt mid-transfer is still 130). Nothing was pulled, but nothing failed; read the final line, not the exit code, to tell the two apart |
 | 1 | archive/usage | path is not an archive; bad arguments |
-| 2 | user input | malformed or unknown repo id; gated repo not accepted; no matching files; an invalid `--max-rate` or `LLM_PRESERVER_MAX_RATE` value; a capped pull that would be left with only docs once its over-50 GB files are deferred, or that reaches a file of undeclared size over the plain-HTTP limit (see [Capping download speed](#capping-download-speed---max-rate)); a prompt that **could not be answered** because stdin is not interactive (the message names the bypass) |
+| 2 | user input | malformed or unknown repo id; gated repo not accepted; no matching files; an invalid `--max-rate` or `LLM_PRESERVER_MAX_RATE` value; an uncapped file over the 50 GB plain-HTTP limit that the client fetched over plain HTTP (`HF_HUB_DISABLE_XET` set, `hf-xet` not installed, or a file the hub serves without Xet metadata — the message says which); a capped pull that would be left with only docs once its over-50 GB files are deferred, or that reaches a file of undeclared size over the plain-HTTP limit (see [Capping download speed](#capping-download-speed---max-rate)); a prompt that **could not be answered** because stdin is not interactive (the message names the bypass) |
 | 3 | local environment | network unreachable, disk full — check your machine; also **another pull of the same repo is running**, from this machine or another (see [Running pulls in parallel](#running-pulls-in-parallel)) |
 | 4 | hub-side | 5xx or rate limiting — retry later; not your fault |
-| 5 | integrity | hash mismatch after download — the file never entered the archive |
+| 5 | integrity | hash mismatch after download that the plain-HTTP retry could not fix: the retry failed too, the pull was already on plain HTTP, or the file is over the 50 GB plain-HTTP limit (see [Hash mismatches and the plain-HTTP retry](#hash-mismatches-and-the-plain-http-retry)). The file never entered the archive |
 | 130 | interrupted | Ctrl-C during the transfer — paste the resume hint (printed as the last line) to continue |
 | 129 / 143 | terminated | the terminal or SSH session closed (SIGHUP, 129) or a plain `kill` (SIGTERM, 143) during the pull, a confirmation prompt included — the same unwind as Ctrl-C: the repo's claim is released, staged bytes stay, and the resume hint is the last line when the terminal can still show it. Under `nohup`, SIGHUP stays ignored and the pull runs on |
 
@@ -1143,6 +1144,87 @@ operating system or the router:
   [tc-mirred(8)](https://man7.org/linux/man-pages/man8/tc-mirred.8.html).
 - Most home routers offer per-device bandwidth limits or QoS, which
   cap the machine without any software on it.
+
+## Hash mismatches and the plain-HTTP retry
+
+Every downloaded file is hashed in staging and compared with the
+SHA-256 the hub publishes before it moves into the archive. A file that
+fails that check never enters the archive. Its staged bytes and the
+client's bookkeeping for it are deleted, so nothing can reuse them.
+
+Issue #85 is why the retry exists. A large pull to an archive on a
+CIFS/SMB share failed the check twice on the same 12.5 GB shard. Each
+attempt produced a *different* wrong hash, and the Xet client reported
+success and logged nothing both times. The same shard fetched over
+plain HTTP was correct. So when a file fetched the client's default way
+fails the check, the pull deletes it and fetches that one file again
+over plain HTTP:
+
+```
+WARNING sha256 mismatch for <path> from the client's default path: hub declared <hash>,
+        local hash is <hash>; discarded — retrying once over plain HTTP
+INFO    downloading 3 of 8: <path> (plain HTTP, retry)
+```
+
+- **Retry succeeds:** the pull goes on and the exit code is unchanged.
+  The record marks the file `http-fallback`.
+- **Retry fails too:** exit 5. The message names the hub's hash and
+  both wrong hashes. Nothing from either attempt is kept.
+- **The warning names the source of the bad bytes:** the client's
+  default path, the copy staging already held, or the copy in the local
+  Hugging Face cache. A file archived by the retry is recorded as
+  `http-fallback` either way.
+- **A dropped link during the retry** maps like a dropped link on any
+  download: exit 3, not a traceback.
+- **No retry when the pull itself downloaded the file over plain
+  HTTP:** a capped pull (`--max-rate`), `HF_HUB_DISABLE_XET` set, or
+  `hf-xet` not installed. A second try over the same transport would not
+  be a different test. The mismatch is exit 5, as before.
+- **Reused bytes are always re-fetched once.** When staging already
+  held the file or the local Hugging Face cache had a copy, those bytes
+  never crossed this pull's network. The pull fetches the file once from
+  the network over plain HTTP, on any pull. Under a cap the retry keeps
+  the cap. Without this, a corrupt cache copy would be copied again on
+  every re-run.
+- **No retry for files over 50 GB:** the client's plain-HTTP path
+  cannot fetch them. Exit 5, and the message says the fallback is
+  unavailable.
+- **One retry per file, once.** The retry never loops. Later files
+  still go through the client's default path. A file the hub publishes
+  no hash for has nothing to mismatch, so it is never retried.
+- With `--progress`, the meter starts the file over. The bytes of the
+  failed attempt stay in the `transferred` total and the average rate,
+  because the link carried them, and the summary ends with
+  `; discarded <size> after a sha256 mismatch`.
+
+Avoiding Xet for a whole pull, for example onto a network share you do
+not trust under load: `HF_HUB_DISABLE_XET=1 llm-preserver pull …`.
+Files over 50 GB cannot be fetched that way.
+
+**What the pull records about the client.** Every pull that transfers
+files logs the client stack once, before the first file:
+
+```
+INFO hugging face client: huggingface_hub 1.33.0, hf_xet 1.8.2
+```
+
+Each per-file line names the transport the pull asked for:
+`(client default)` or `(plain HTTP)`. The record keeps both facts for
+every newly fetched file, and `show` and `MODEL-RECORD.md` print them
+in a `Transport` column:
+
+| Transport | Meaning |
+| --- | --- |
+| `client-default` | The client chose Xet or plain HTTP per file inside the download, and nothing public reveals which. The record never says `xet`, because the tool cannot know it. |
+| `http` | The tool knew the client was on plain HTTP: a cap, `HF_HUB_DISABLE_XET`, or no `hf-xet` installed. |
+| `http-fallback` | The first fetch failed the hash check, and the plain-HTTP retry produced the archived bytes. |
+| `unknown` | The bytes came from an earlier process: reused from staging, copied from the local Hugging Face cache, or archived before record schema v6. Never filled in later. |
+
+The versions answer later questions such as "which files came through
+hf_xet 1.8.0?" without re-downloading anything. hf-xet 1.8.2, the
+locked version, is the newest patch release. It is not a confirmed fix
+for the CIFS failure in #85. See the README install section for
+installing the exact locked versions.
 
 ## pull --plan — dry run (verify, then run)
 

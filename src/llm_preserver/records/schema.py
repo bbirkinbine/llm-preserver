@@ -5,18 +5,54 @@ everything archived about one logical model (ADR 0001). The schema is
 deliberately conservative: unknown-at-download-time fields are
 explicitly nullable and serialize as ``null`` rather than being
 omitted, so schema evolution is add-a-field, never rename. Reading
-and writing the file lives in ``records.io``.
+and writing the file lives in ``records.io``. ``FileEntry`` lives in
+``records.file_entry`` and the building blocks both modules share in
+``records.common``; this module re-exports them.
 """
 
 import datetime
 import re
-from pathlib import PurePosixPath
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import Field, model_validator
 
-RECORD_SCHEMA_VERSION = 5
-"""Schema v5 (spec 0027): ``FileEntry.superseded_from`` and
+from llm_preserver.records.common import (
+    _COMMIT_HASH_PATTERN,
+    MANIFEST_FILENAME,
+    RECORD_FILENAME,
+    RENDERED_FILENAME,
+    TOOL_OWNED_ROOT_FILENAMES,
+    FileSource,
+    Provenance,
+    _PreservingModel,
+)
+from llm_preserver.records.file_entry import ClientVersions, FileEntry, Transport
+
+__all__ = [
+    "ID_COMPONENT_RE",
+    "MANIFEST_FILENAME",
+    "RECORD_FILENAME",
+    "RECORD_SCHEMA_VERSION",
+    "RENDERED_FILENAME",
+    "TOOL_OWNED_ROOT_FILENAMES",
+    "ArtifactEntry",
+    "ArtifactFormat",
+    "BaseModelSource",
+    "ClientVersions",
+    "FileEntry",
+    "FileSource",
+    "ModelRecord",
+    "Provenance",
+    "Role",
+    "Transport",
+]
+
+RECORD_SCHEMA_VERSION = 6
+"""Schema v6 (spec 0030): ``FileEntry.transport`` and ``client_versions``
+record how each newly fetched file's bytes were requested and with which
+client stack. A v5 tool still loads such a record (extras are preserved)
+and flags it as newer.
+v5 (spec 0027): ``FileEntry.superseded_from`` and
 ``superseded_on`` mark a copy a replacement moved aside. A v4 tool
 still loads such a record (extras are preserved) and flags it as newer.
 v4 (issue #69): ``diffusion``, ``video`` and ``image`` roles.
@@ -26,21 +62,10 @@ newer rather than as corrupt. v3 (spec 0017) added ``base_model`` and
 is a widening (new optional field, new enum value, relaxed
 constraint)."""
 
-RECORD_FILENAME = "model-record.json"
-RENDERED_FILENAME = "MODEL-RECORD.md"
-MANIFEST_FILENAME = "manifest-sha256.txt"
-TOOL_OWNED_ROOT_FILENAMES = frozenset({RECORD_FILENAME, RENDERED_FILENAME, MANIFEST_FILENAME})
-"""Root files the tool writes; reserved in ``FileEntry.path`` (spec
-0010): a record claiming one as payload would make verify write a
-manifest carrying a bogus digest line for itself, which
-``sha256sum -c`` then fails forever. Only the exact root paths are
-reserved — a nested file sharing the name is a different file."""
-
 Role = Literal[
     "chat", "coding", "embedding", "reranker", "multimodal", "diffusion", "video", "image"
 ]
 ArtifactFormat = Literal["gguf", "hf-snapshot", "mlx"]
-Provenance = Literal["verified", "hashed-locally", "unverified"]
 BaseModelSource = Literal["card", "asserted", "migrated"]
 """Where a recorded ``base_model`` claim came from (spec 0017).
 
@@ -51,10 +76,6 @@ only place that judgment survived. Three origins with different
 trustworthiness; a record that flattened them into one field could not
 be audited later, so the origin is stored beside the claim.
 """
-FileSource = Literal["original", "generated"]
-
-_COMMIT_HASH_PATTERN = r"^[0-9a-fA-F]{40}$"
-_SHA256_PATTERN = r"^[0-9a-fA-F]{64}$"
 
 ID_COMPONENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 """One segment of an ``<owner>/<repo>`` id.
@@ -64,100 +85,6 @@ absolute paths, extra slashes) could address files outside an
 archive's ``models/`` tree and is rejected before path construction.
 The single definition shared by the CLI (``show``) and ``layout``.
 """
-
-
-class _PreservingModel(BaseModel):
-    """Base for record models: unknown fields survive load and re-save.
-
-    A record written by a newer tool may carry fields this version
-    does not know; dropping them on a read-modify-write cycle would be
-    silent data destruction, so extras are kept and serialized back
-    out (``extra="allow"``).
-    """
-
-    model_config = ConfigDict(extra="allow")
-
-
-class FileEntry(_PreservingModel):
-    """One file belonging to an archived artifact.
-
-    Attributes:
-        path: Path relative to the model directory, upstream filename
-            preserved verbatim (ADR 0001).
-        sha256: Hex digest of the file, or None when not yet hashed.
-        size: Size in bytes, or None when unknown.
-        source: Whether the file is *original* (sacred, never
-            regenerable: weights, tokenizer, license) or *generated*
-            (regenerable from originals plus the record).
-        provenance: How this file's hash was established (schema v2):
-            ``verified`` when the local SHA256 matched a hub-declared
-            hash, ``hashed-locally`` when the hub published no hash to
-            check against, ``unverified`` for imports with no source
-            check. None means unknown (e.g. a v1 record).
-        revision: Full commit hash *this file* was downloaded (or
-            adopted) at. Distinct from the artifact-level ``revision``,
-            which tracks the most recent pull: per-file pins mean a
-            merged artifact never implies older files were resolved at
-            a newer commit. None when unknown (e.g. a v1 record).
-        superseded_from: For a copy a replacement moved aside (spec
-            0027), the path it occupied before the move; None for a
-            live file. Checked by the same validator as ``path``.
-        superseded_on: UTC date of that replacement; set exactly when
-            ``superseded_from`` is.
-    """
-
-    path: str
-    sha256: str | None = Field(default=None, pattern=_SHA256_PATTERN)
-    size: int | None = Field(default=None, ge=0)
-    source: FileSource
-    provenance: Provenance | None = None
-    revision: str | None = Field(default=None, pattern=_COMMIT_HASH_PATTERN)
-    superseded_from: str | None = None
-    superseded_on: datetime.date | None = None
-
-    @property
-    def is_superseded(self) -> bool:
-        """Whether this entry is a copy a replacement moved aside."""
-        return self.superseded_from is not None
-
-    @model_validator(mode="after")
-    def _superseded_fields_agree(self) -> "FileEntry":
-        """Require both superseded fields or neither, never a self-reference."""
-        if (self.superseded_from is None) != (self.superseded_on is None):
-            raise ValueError("superseded_from and superseded_on must be set together")
-        if self.superseded_from is not None and self.superseded_from == self.path:
-            raise ValueError("a superseded copy cannot have been superseded from its own path")
-        return self
-
-    @field_validator("superseded_from")
-    @classmethod
-    def _superseded_from_stays_in_model_dir(cls, value: str | None) -> str | None:
-        """Apply the ``path`` rules to the path a superseded copy left."""
-        return None if value is None else cls._path_stays_in_model_dir(value)
-
-    @field_validator("path")
-    @classmethod
-    def _path_stays_in_model_dir(cls, value: str) -> str:
-        """Reject paths that could escape the model directory.
-
-        Filenames are upstream-supplied (hub repos name their own
-        files), so a record must never carry an absolute path, a
-        ``..`` segment, backslashes, or control characters — C0, DEL,
-        and the C1 range alike (a newline could forge rows in the
-        rendered provenance table; C1 covers OSC/DCS introducers).
-        """
-        if (
-            not value
-            or "\\" in value
-            or any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in value)
-        ):
-            raise ValueError("file path must be a non-empty POSIX relative path")
-        as_posix = PurePosixPath(value)
-        if as_posix.is_absolute() or ".." in as_posix.parts:
-            raise ValueError("file path must stay relative to the model directory (no '..')")
-        if value in TOOL_OWNED_ROOT_FILENAMES:
-            raise ValueError(f"{value!r} is a tool-owned file, not an archivable payload path")
-        return value
 
 
 class ArtifactEntry(_PreservingModel):

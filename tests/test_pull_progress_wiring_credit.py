@@ -211,14 +211,19 @@ def test_hash_mismatch_with_a_meter_fails_and_discards_exactly_as_without(
     tmp_path: Path, fake_hub_factory: Any
 ) -> None:
     plain, metered = _two_archives(tmp_path)
-    corrupt = {Q4_NAME: b"corrupted bytes"}
+    # Both attempts mismatch: the first fetch, then spec 0030's one
+    # plain-HTTP retry, so the pull still stops.
+    corrupt = {
+        "served_bytes": {Q4_NAME: b"corrupted bytes"},
+        "plain_http_served_bytes": {Q4_NAME: b"still corrupted"},
+    }
 
     with pytest.raises(hub.PullIntegrityError) as without_meter:
-        do_pull(plain, _client(fake_hub_factory, served_bytes=corrupt))
+        do_pull(plain, _client(fake_hub_factory, **corrupt))
     with pytest.raises(hub.PullIntegrityError) as with_meter:
         do_pull(
             metered,
-            _client(fake_hub_factory, served_bytes=corrupt),
+            _client(fake_hub_factory, **corrupt),
             progress=RecordingProgress(),
         )
 
@@ -237,12 +242,12 @@ def test_a_staged_file_with_no_declared_size_never_counts_as_staged(tmp_path: Pa
     # size nothing says the staged bytes are complete, so a partial file
     # must not be credited as reused.
     from llm_preserver.hub import RepoFile
+    from llm_preserver.pull_fetch import staged_at_declared_size
     from llm_preserver.pull_plan import PlannedDownload
-    from llm_preserver.pull_transfer import _staged_at_declared_size
 
     (tmp_path / "w.gguf").write_bytes(b"partial")
     sizeless = PlannedDownload(RepoFile("w.gguf", None, None), "gguf/w.gguf")
     sized = PlannedDownload(RepoFile("w.gguf", 7, None), "gguf/w.gguf")
 
-    assert _staged_at_declared_size(tmp_path, sizeless) is False
-    assert _staged_at_declared_size(tmp_path, sized) is True
+    assert staged_at_declared_size(tmp_path, sizeless) is False
+    assert staged_at_declared_size(tmp_path, sized) is True

@@ -25,11 +25,13 @@ from .schema import (
     ArtifactEntry,
     ArtifactFormat,
     BaseModelSource,
+    ClientVersions,
     FileEntry,
     FileSource,
     ModelRecord,
     Provenance,
     Role,
+    Transport,
 )
 
 __all__ = [
@@ -43,11 +45,13 @@ __all__ = [
     "ArtifactEntry",
     "ArtifactFormat",
     "BaseModelSource",
+    "ClientVersions",
     "FileEntry",
     "FileSource",
     "ModelRecord",
     "Provenance",
     "Role",
+    "Transport",
     "derive_artifact_provenance",
     "load_record",
     "peek_record_schema_version",
