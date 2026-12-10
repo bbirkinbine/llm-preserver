@@ -38,7 +38,7 @@ Grouping, the two headers, and the flat per-file lines are pinned here.
 The roll-up's own line shape, the fit predicate, and hostile paths live
 in ``test_pull_listing_rollup.py``, which imports the helpers below —
 two modules because one would be over the 300-line cap in
-``.claude/rules/python-code.md``.
+``AGENTS.md`` → Python code conventions.
 """
 
 from llm_preserver.cli.pull_exec.listing import (

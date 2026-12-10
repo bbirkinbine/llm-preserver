@@ -153,7 +153,7 @@ uv run mypy src/              # type-check
 uv run pre-commit install     # wire the local gate (+ secret scan) to every commit
 ```
 
-See [`CLAUDE.md`](CLAUDE.md) for the per-project agent contract (what
+See [`AGENTS.md`](AGENTS.md) for the per-project agent contract (what
 Claude Code should and shouldn't do in this repo) and
 [`WORKFLOW.md`](WORKFLOW.md) for the spec-driven loop.
 Hugging Face dependency updates use the qualification checklist in

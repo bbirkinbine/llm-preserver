@@ -209,7 +209,7 @@ def combined_output(result: object) -> str:
 
     Substring asserts only — never count lines through this helper: this
     click version already folds stderr into ``result.output``, so every
-    stderr line appears twice (``.claude/rules/python-code.md``).
+    stderr line appears twice (``AGENTS.md`` → Python code conventions).
     """
     out = result.output  # type: ignore[attr-defined]
     with contextlib.suppress(ValueError, AttributeError):

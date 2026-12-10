@@ -8,7 +8,7 @@ posture specs 0009 and 0010 established (this walk follows recorded
 paths, and archives get copied from elsewhere).
 
 Two more guards are about deletion, the one thing this command does
-that ``CLAUDE.md`` reserves to ``remove``: emptied directories go via
+that ``AGENTS.md`` reserves to ``remove``: emptied directories go via
 ``os.rmdir``, which fails rather than recursing, and ``rmtree`` is
 never called at all.
 
@@ -165,7 +165,7 @@ def test_a_stray_file_keeps_its_directory_and_is_never_swept(archive_root: Path)
 def test_migration_never_calls_rmtree(archive_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The narrow, spec-sanctioned deletion is ``os.rmdir`` and nothing
     else: a recursive delete inside an archive is ``remove``'s job alone
-    (``CLAUDE.md`` don't-touch list)."""
+    (``AGENTS.md`` don't-touch list)."""
     pure_rename_archive(archive_root)
     split_archive(archive_root)
 

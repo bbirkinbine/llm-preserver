@@ -718,7 +718,7 @@ queue entry did **not** make the spec and stay open here:
   code: `verify` is read-only by design (specs 0009/0012), so this
   would be its first write; and the refusal test must not repeat the
   cut guard's mistakes — it needs pinned provenance for hf's layout
-  constants (`.claude/rules/python-code.md` → External-reference
+  constants (`AGENTS.md` → Python code conventions → External-reference
   provenance), a hermetic tripwire asserting against hf's own
   `get_local_download_paths` rather than a hand-built fixture, refusal
   on any unreadable subtree (`Path.rglob` swallows per-directory
@@ -744,7 +744,7 @@ queue entry did **not** make the spec and stay open here:
   survived only because the transfer client retried. A `caffeinate`
   -style assertion held for the transfer would remove a whole class of
   interrupted overnight pulls. It changes `pull`'s behavior and takes
-  a platform-conditional API (`.claude/rules/python-code.md` →
+  a platform-conditional API (`AGENTS.md` → Python code conventions →
   "Platform-conditional APIs" — reach it via `getattr`, and note Linux
   CI will not exercise it), so it wants its own spec.
 - [ ] The every-weight decline (`pull_prepare.py:160` — now "nothing

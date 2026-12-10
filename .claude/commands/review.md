@@ -1,19 +1,49 @@
 ---
-description: Invoke the reviewer subagent on the current branch's diff. Independent review — does not see implementation reasoning.
-argument-hint: [<base>..<head> or blank for HEAD vs merge-base with main]
+description: Invoke the reviewer subagent on the complete current semantic change set. Independent review — does not see implementation reasoning.
+argument-hint: "[spec-path] [<base>..<head> for an explicit historical range]"
 ---
 
 Invoke the `reviewer` subagent.
 
-Diff selection:
-
-- If `$ARGUMENTS` matches `<ref>..<ref>`, use that range.
-- Otherwise, use `$(git merge-base HEAD main)..HEAD`.
-
 Spec selection:
 
-- The most recent spec under `docs/specs/` (highest `NNNN-` prefix, excluding `README.md`), unless a different one is referenced in recent commit messages.
+- Resolve the active spec using `AGENTS.md` → **Shared workflow protocols** →
+  **Active-spec resolution**: explicit spec path, then branch-number match,
+  then the unique `shipping` spec. Ambiguity stops; never guess from the
+  highest spec number.
 
-The reviewer is independent — it has not seen the implementation reasoning. It checks: spec match, test quality (runs them, flags tautologies), edge cases, side effects, don't-touch zones, naming + docstrings, file size, public-repo hygiene.
+Change-set selection:
 
-Surface its findings verbatim. Do NOT argue with or rationalize away its calls — if it says "needs to be redone," that's a real signal. The human adjudicates.
+- By default, build the complete pre-commit semantic change set from
+  `AGENTS.md` → **Shared workflow protocols** → **Semantic change set**. Pass
+  the reviewer the resolved spec path, base ref, merge-base, `git status`
+  output, tracked working-tree diff, and untracked-path manifest. The reviewer
+  must inspect every untracked path as well as the patch.
+- If `$ARGUMENTS` explicitly contains `<base>..<head>`, use that committed
+  historical range instead and state that current working-tree changes were
+  not reviewed.
+
+The reviewer is fresh and read-only — it has not seen the implementation
+reasoning. It checks: spec match, test quality (including tautologies), edge
+cases, side effects, don't-touch zones, naming + docstrings, file size,
+public-repo hygiene, and docs sync. Pass the recorded `/review-check` evidence
+and the surface-check notes (what was run for each user-visible success
+criterion and what it showed, or why its surface was unreachable); the
+read-only reviewer inspects tests and results but does not execute project
+code.
+
+Surface its findings verbatim. Do NOT argue with or rationalize away its calls
+— if it says "needs to be redone," that's a real signal. The orchestrator may
+apply `[auto-fix]` findings; `[ask-user]` stops for human adjudication, with a checkpoint report
+(`AGENTS.md` → **Shared workflow protocols** → **Checkpoint report**).
+
+After any fixes, docs affected by the fix are synchronized and the complete
+gate runs again. Then invoke a fresh reviewer with the prior findings and the
+new complete semantic change set, plus the surface-check notes, redone for
+any criterion whose behavior the fix changed. A focused re-review must verify
+each claimed resolution and inspect the fix delta for regressions; if the fix
+materially changed design, behavior, or scope, run a full review instead. Do
+not treat a green mechanical gate as resolution of a semantic finding.
+
+If `.agentic/delegate/ledger.jsonl` exists, also follow `/delegate` →
+"Review of delegated work".

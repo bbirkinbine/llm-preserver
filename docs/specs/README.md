@@ -4,12 +4,12 @@ Short design docs for non-trivial features. Read these before implementing
 or reviewing.
 
 > **Specs vs ADRs.** A spec captures *what* a unit of work delivers, and
-> is numbered by its issue. An **architecture decision record** captures
+> carries the work item's number. An **architecture decision record** captures
 > a cross-cutting *technical* decision that several features inherit and
 > that is costly to reverse — numbered independently under `docs/adr/`
 > (see `docs/adr/README.md`). When a feature spec's approach hinges on
 > such a decision, link to the ADR instead of re-arguing it. (`docs/adr/`
-> and `/adr` install with `--python-core` and `--full`, not `--minimal`.)
+> and `/adr` install with `--core` and `--full`, not `--minimal`.)
 
 ## Status
 
@@ -31,7 +31,6 @@ line; the source of truth is the spec file, this is a rendered cache. Run
 <!-- Generated block — do not edit by hand; the specs-status hook overwrites it. Source of truth is each spec's **Status:** field. -->
 - [0000 — llm-preserver (product spec)](0000-product.md)  (evergreen)
 - [0016 — Artifact Classification And Lineage](0016-artifact-classification-and-lineage.md)  (draft)
-- [0030 — Pin the Xet client, record transports, retry over HTTP after a mismatch](0030-xet-integrity-fallback.md)  (draft)
 - ~~[0001 — Archive init and model-record manifest](0001-archive-init-and-manifest.md)~~  (shipped)
 - ~~[0003 — Selective Pull](0003-selective-pull.md)~~  (shipped)
 - ~~[0004 — Full Snapshot](0004-full-snapshot.md)~~  (shipped)
@@ -60,38 +59,42 @@ line; the source of truth is the spec file, this is a rendered cache. Run
 - [0027 — Replace Changed Files](0027-replace-changed-files.md)  (shipping (PR #79; live check owed))
 - [0028 — Pull Max Rate](0028-pull-max-rate.md)  (shipping (PR #80; live check on a real model owed))
 - [0029 — Capped pulls defer over-limit files](0029-max-rate-defer-oversize.md)  (shipping (PR #81; live `--plan` on the Hy4 repo owed))
+- [0030 — Pin the Xet client, record transports, retry over HTTP after a mismatch](0030-xet-integrity-fallback.md)  (shipping (PR #86; live pull to a CIFS archive owed))
 <!-- specs-status:end -->
 
 ## Numbering
 
 `NNNN-<kebab-name>.md`, zero-padded to four digits. In the default
-GitHub-backed workflow, `NNNN` is the GitHub issue number for the work —
-the same number names the branch (see `.claude/rules/git-workflow.md`),
-so issue ↔ spec ↔ branch ↔ PR all share one identifier. Create the issue
-first, then the spec. Once a number is assigned it never changes, even if
-the spec is later superseded.
+**local mode**, `NNNN` is the next local sequence number — the highest
+existing 4-digit prefix in `docs/specs/` + 1. The same number names the
+branch, `spec-NNNN-<slug>` (see `AGENTS.md` → Git workflow), so
+spec ↔ branch ↔ PR share one identifier; PR closing keywords are
+omitted. Once a number is assigned it never changes, even if the spec is
+later superseded, and a number is never reused.
 
-### Local-only mode
+### Issue mode
 
-For repos that do not use GitHub issues, skip the issue lookup and number
-specs from the highest existing 4-digit prefix in `docs/specs/` + 1. Use
-`spec-NNNN-<slug>` or `<type>/<slug>` for branches, and omit PR closing
-keywords. Document the choice in `CLAUDE.md` so `/spec` does not stop to
-ask for an issue. Never reuse a number in either mode.
+Opt-in, for team repos or when the backlog should live as GitHub
+issues: `NNNN` is the GitHub issue number for the work, the branch is
+`<issue#>-<slug>`, and the PR body carries `Closes #<issue#>`, so
+issue ↔ spec ↔ branch ↔ PR all share one identifier. Create the issue
+first, then the spec. Document the choice in `AGENTS.md` so the spec workflow
+knows to look up the issue instead of taking the next local number.
+Never reuse a number in either mode.
 
 Two consequences, both intentional:
 
-- **Gaps are normal.** Issue numbers are also consumed by bug reports
-  and questions, so `docs/specs/` will skip numbers. A gap is not a
-  missing spec.
+- **Gaps are normal.** In issue mode, numbers are also consumed by bug
+  reports and questions, so `docs/specs/` will skip numbers; in local
+  mode, abandoned work leaves gaps too. A gap is not a missing spec.
 - **The number is an identifier, not an execution order.** Specs ship
   in whatever order priorities and dependencies dictate — 0003, then
-  0004, then 0002 is fine. Ordering lives in issue triage (labels,
-  milestones) and in the `**Depends on:**` field below, never in the
-  filename.
+  0004, then 0002 is fine. Ordering lives in the `**Depends on:**`
+  field below (and, in issue mode, in issue triage — labels,
+  milestones), never in the filename.
 
-`0000` is reserved for the product spec (see below) and is never an
-issue number.
+`0000` is reserved for the product spec (see below) and is never a
+work-item number.
 
 ## Status header convention
 
@@ -100,7 +103,7 @@ Top of every spec:
 ```markdown
 # NNNN — <Title>
 
-**Status:** draft | shipping | shipped [(PR #N)] | paused | abandoned | superseded-by-NNNN | evergreen
+**Status:** draft | shipping | shipped | paused | abandoned | superseded-by-NNNN | evergreen
 **Last updated:** YYYY-MM-DD
 **Depends on:** NNNN, NNNN
 ```
@@ -113,11 +116,6 @@ noise this convention exists to prevent. Editing this one line is what
 flips the spec to struck-through in the dashboard, so it stays honest
 about what has actually shipped.
 
-`shipped` may optionally record the landing pull request as
-`shipped (PR #N)`. The dashboard treats both forms as the same status
-for ordering, strike-through rendering, dependency checks, and summary
-counts.
-
 `**Depends on:**` is optional — list the spec numbers that must ship
 before this one can start. The dashboard and `/specs-status` both surface
 it with a `(blocked)` tag while any listed dependency hasn't shipped, so
@@ -126,10 +124,22 @@ filename, is where ordering lives.
 
 Status vocabulary:
 
-- `draft` — written but not yet acted on. Planner / test-first haven't run.
-- `shipping` — currently being implemented. The spec is in flight.
-- `shipped` or `shipped (PR #N)` — merged. The feature is in the
-  codebase; use the suffix when preserving the landing PR is useful.
+- `draft` — written but not yet approved for execution. A planner may have
+  proposed a plan, but `/test-first` has not run and no implementation phase
+  has started.
+- `shipping` — approved for execution and in flight. For work that uses
+  `/plan`, set this only after the human-approved file-by-file plan has been
+  persisted under `## Approved implementation plan`. For Small work that
+  explicitly skips `/plan`, set it after the human approves the spec and
+  immediately before `/test-first`.
+- `shipped` or `shipped (PR #N)` — merged and in the codebase. The
+  optional `(PR #N)` records the landing pull request; the dashboard and
+  the close-out gate treat both forms as `shipped` (local gap fix until
+  agentic-scaffold#76 lands upstream). Flip the spec to `shipped`
+  *within the feature PR* (same branch, before merge) so the status lands
+  with the change; never in a separate post-merge cleanup PR
+  (`AGENTS.md` → Git workflow → "Close-tasks ride in the PR they
+  belong to"). In an open PR it reads "ships when this merges."
 - `paused` — deliberately set down. Will resume; not abandoned. Note in the spec why.
 - `abandoned` — decided not to build. Spec stays as a design log of "we considered this and skipped." Note why in the spec.
 - `superseded-by-NNNN` — replaced by a newer spec. Link to the successor.
@@ -154,12 +164,6 @@ A spec doesn't need to be long. The minimum is:
 
 - <Verifiable, behavior-level. Not "code is clean", but "GET /foo returns 200 with {bar} when X.">
 
-<For a feature whose product contains an LLM/AI surface — and only then —
-phrase the quality bar as an **eval threshold** so `/eval`'s pass/fail is
-mechanical ("≥90% of cases score ≥4/5 on faithfulness"), not a one-off
-demo. Deterministic features need no eval line; see
-[`../evals.md`](../evals.md).>
-
 ## Non-goals
 
 - <Things we're explicitly NOT doing in this spec. Prevents scope creep at plan time.>
@@ -178,8 +182,13 @@ test vectors / known-answer tests, and cited section numbers
 data shape — if the spec or implementation will *cite* an outside
 source for correctness, it gets declared here.
 
-Required — "None" is a valid answer, but the question must be
-answered. Pick the case that applies:
+Scales with the spec. Required whenever the spec or implementation
+will cite an outside authority for correctness — a reviewer treats an
+undeclared authority as a finding. When there is no outside authority
+but a reviewer might reasonably expect one (the design looks like it
+implements a standard), answer "None — original" so they know not to
+look. On a small spec that touches no external authority at all, omit
+the section entirely. Pick the case that applies:
 
 - **Authoritative source.** Name the source and pin a URL + retrieval
   date + the source's license (e.g., "GS1 Manufacturer ID registry,
@@ -236,10 +245,45 @@ implementation details here.>
 For larger features, add: dependencies, schema changes, migration plan,
 test strategy, open questions. Keep it reviewable in < 10 minutes.
 
+The template scales down as well as up: on a small spec (one function,
+one file), `## Sketch` and `## External references` are both omittable
+— Sketch when the approach is obvious, External references when nothing
+in the work cites an outside authority (see the scaling rule inside
+that section above). `## Goal`, `## Success criteria`, and
+`## Non-goals` are the floor and never come off.
+
 ## Optional sections
 
 These sit alongside the minimum shape above. Skip them on single-session
 features.
+
+### `## Approved implementation plan`
+
+Required for work that uses `/plan`. The orchestrator writes it only after the
+human approves the planner's file-by-file plan, and before `/test-first`,
+compaction, a client switch, or a phase handoff:
+
+```markdown
+## Approved implementation plan
+
+**Approved:** YYYY-MM-DD
+
+<the approved planner output, copied verbatim>
+```
+
+Before recording approval, fold the human's read-back and gap confirmations
+or corrections into the spec. If a correction invalidates the plan's
+read-back, assumptions, or planned behavior, rerun `/plan` from fresh context
+against the updated spec and obtain approval for the replacement, even if
+the files to touch stay the same. Do not mark the spec `shipping` on the
+invalidated plan's approval.
+
+This is durable execution authority, not a fresh proposal: do not summarize,
+silently revise, or reconstruct it from chat. Update `**Last updated:**` and
+change the spec from `draft` to `shipping` in the same edit. If the human
+later approves a replacement, preserve the prior plan below a clearly marked
+`### Superseded plan` heading (or state why it was removed), then put the
+newly approved plan first so a fresh session cannot mistake which one governs.
 
 ### `## Phase handoff`
 
@@ -259,7 +303,10 @@ the test-first subagent.">
 
 Each handoff block stacks below the previous one — keep them in order,
 don't overwrite. The fresh session reads the most recent block to know
-where to pick up. See `WORKFLOW.md` "Phase handoff" for the why.
+where to pick up. A handoff records current state; it never substitutes for
+the approved plan. At an after-`/plan` boundary, persist the approved plan and
+mark the spec `shipping` before appending this block. See `WORKFLOW.md`
+"Phase handoff" for the why.
 
 ### `## Implementation Notes`
 
@@ -268,7 +315,9 @@ implementation but weren't in the original spec — a library swap, an
 edge case the planner didn't anticipate, a refactor that broke a
 pattern. Lightweight; one bullet per decision. The spec stays a design
 log, not a living document, but this section keeps the design log
-honest about what shipped.
+honest about what shipped. This is the *one* thing legitimately added
+post-merge — unlike the `**Status:**` flip to `shipped`, which rides
+inside the feature PR (see the status vocabulary above), not a follow-up.
 
 ```markdown
 ## Implementation Notes
@@ -283,6 +332,40 @@ honest about what shipped.
 If a decision was load-bearing enough to redo the original spec, do
 that instead — `Status: superseded-by-NNNN` and a new spec. This
 section is for the small stuff.
+
+### `## Standing decisions`, `## Unattended decisions`, and `## Goal check`
+
+Only for unattended runs (`/unattended`). `/unattended start` writes the
+human's up-front answers and the standing consent to `## Standing
+decisions`; the run treats them as the human's answers. Each decision the
+run makes on the human's behalf is appended to `## Unattended decisions`
+with its alternatives, reason, files, and how to reverse it, and
+`/unattended reconcile` marks each `kept` or `overridden` when the human is back.
+Until it does, every session start names the spec and the `closeout` CI check
+fails its PR. During the run, `## Goal check` records the fresh `/analyze` and
+review verdicts for the current tree, which `.agentic/goal.sh` reads to decide
+whether the run may stop.
+
+```markdown
+## Standing decisions
+
+- Baseline: commits up to abc1234 are accepted; do not redo or review them
+  as new (asked 2026-10-14).
+- Manual browser check: defer to the morning (asked 2026-10-14).
+- Unattended shipping authorized through "ready to merge"; no commits.
+
+## Unattended decisions
+
+- **Q:** Should pause also freeze the HUD timer? **Chose:** yes.
+  **Alternatives:** keep the timer running. **Why:** the spec pauses "the
+  game". **Files:** src/game-state.ts. **Reverse:** drop the timer guard in
+  `tick()`. — kept
+
+## Goal check
+
+- Analyzer: consistent (tree 3f9a1c2b7d40)
+- Review: no must-fix findings, reviewer and reviewer-adversarial (tree 3f9a1c2b7d40)
+```
 
 ## The product spec — `0000-product.md`
 
@@ -301,16 +384,23 @@ file, reserved number `0000`, covering:
   feature specs don't relitigate them one at a time.
 - **Constraints and assumptions** — platform, licensing, budget,
   "solo-maintained"; the facts a planner must not design against.
-- **Roadmap pointers** — links to the feature specs and open issues
+- **Reference behavior** (only when the product should resemble
+  something) — the reference's recognizable rules, each tied to a declared
+  authoritative, secondary, empirical, or explicitly original source and
+  marked `must`, `later`, or `won't` by the human, plus what must not be
+  copied. Model memory is not a source. Feature specs name the items they
+  cover and repeat the applicable provenance in their own `## External
+  references`, so "like the arcade game" is traced rather than remembered.
+- **Roadmap pointers** — links to the feature specs and open work items
   that currently serve the direction. A list of links, not a plan;
-  the issues stay the backlog.
+  the backlog stays the backlog.
 
 Don't write it from a blank template — run `/product-spec`, which
 interviews you (seven questions, one at a time) and writes the file
 from your answers. Re-run it later to refresh a stale product spec;
 it asks only about the gaps.
 
-Differences from a feature spec: no issue, no branch, no
+Differences from a feature spec: no work item, no branch, no
 implementation, status `evergreen`. It is the one spec that is a
 living document — revise it in place when direction changes (the
 design-log record of *why* lives in the feature specs and their
@@ -325,14 +415,14 @@ their head, or before handing an agent a multi-spec autonomous run.
 
 ## Specs sit under the constitution
 
-`CLAUDE.md` and `.claude/rules/` are this project's constitution — the
-enduring principles every spec inherits: conventions, don't-touch
-zones, hygiene rules, the loop itself. A spec never needs to restate
-them, and the planner and reviewers treat them as non-negotiable. If a
-feature requires violating one (touching a don't-touch path, breaking a
-convention), the spec must say so explicitly in `## Goal` or a dedicated
-note — an undeclared violation is a finding at review time, not a
-judgment call.
+`AGENTS.md` is this project's constitution; Claude Code loads it through the
+`@AGENTS.md` import in `CLAUDE.md`. It contains the enduring principles every
+spec inherits: conventions, don't-touch zones, hygiene rules, and the loop
+itself. A spec never needs to restate them, and the planner and reviewers
+treat them as non-negotiable. If a feature requires violating one (touching a
+don't-touch path, breaking a convention), the spec must say so explicitly in
+`## Goal` or a dedicated note — an undeclared violation is a finding at
+review time, not a judgment call.
 
 ## How specs interact with the agentic loop
 
@@ -341,8 +431,8 @@ The loop, phase by phase:
 1. **You write the spec.** ~5 minutes. One paragraph minimum.
    `/scope-check` before (ambiguous goals) and `/clarify` after the
    draft (real unknowns) are the optional sharpening passes.
-2. **`planner` subagent reads the spec** + relevant code, produces a markdown plan with files-to-touch and ordering.
-3. **`test-first` subagent reads the spec** + the plan, writes failing pytest tests. `/analyze` here cross-checks that every success criterion has a covering test — the cheap moment to find a hole.
+2. **`planner` subagent reads the spec** + relevant code, produces a markdown plan with files-to-touch and ordering. The plan opens with a read-back of the spec from someone who was not in the conversation that wrote it, plus the gaps the planner had to fill. A wrong read-back means the spec does not yet say what you meant.
+3. **`test-first` subagent reads the spec** + the plan, writes failing tests in the stack's test runner. `/analyze` here cross-checks that every success criterion has a covering test — the cheap moment to find a hole.
 4. Main session implements the minimum code to pass the tests.
 5. **`reviewer` subagent reads the spec + the diff**, produces review notes before commit.
 

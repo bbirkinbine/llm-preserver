@@ -14,7 +14,7 @@ The CLI half of ``test_pull_replace_review.py`` (300-line rule):
 
 Every one mutation-proved in a scratch copy. Stderr is read on its own
 stream; no line is counted on the combined output
-(``.claude/rules/python-code.md``).
+(``AGENTS.md`` → Python code conventions).
 """
 
 import shlex

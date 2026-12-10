@@ -33,7 +33,7 @@ Output is ``click.unstyle``d. ``full_output`` here concatenates
 ``result.output`` and ``result.stderr``, which double-counts every
 stderr line under this click version — safe because every assert in
 this module is a substring test, never a line count
-(``.claude/rules/python-code.md`` → "Asserting on CLI output"). Any
+(``AGENTS.md`` → Python code conventions → "Asserting on CLI output"). Any
 future count in this file must read ``click.unstyle(result.output)``
 alone; ``test_pull_doc_recovery.py`` does exactly that.
 """

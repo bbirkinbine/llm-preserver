@@ -51,3 +51,6 @@ CLAUDE.local.md
 *~
 .idea/
 .vscode/
+
+# Pi project packages, installed by Pi on first start.
+.pi/npm/

@@ -9,7 +9,7 @@ pin (Q3) live in ``test_cli_pull_claim_collisions.py`` (300-line rule).
 
 Lines are counted on ``click.unstyle(result.output)`` alone — this
 click folds stderr into ``output``, so the combined helper would double
-them (``.claude/rules/python-code.md``). Everything runs in
+them (``AGENTS.md`` → Python code conventions). Everything runs in
 ``tmp_path`` with the hub seam faked. The chmod-000 test is skipped as
 root.
 
