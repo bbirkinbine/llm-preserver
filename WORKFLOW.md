@@ -1,45 +1,108 @@
 # Workflow — how to use this scaffolding
 
-Companion to `CLAUDE.md`. `CLAUDE.md` is what the agent reads every turn
-(the rules); this file is the human's step-by-step — what to run, in
-order, with a one-line reason for each step.
+Companion to the shared `AGENTS.md` project contract. Codex and Pi read it
+directly; Claude Code loads it through the `@AGENTS.md` import in
+`CLAUDE.md`. This file is the human's step-by-step — what to run, in order,
+with a one-line reason for each step.
 
 The whole thing is five phases: **Spec → Plan → Test-first → Implement →
-Verify.** Each slash command runs one phase and stops, so you stay in
-control. New to the terms? A *spec* is a short design note; a *subagent*
-is a fresh agent with its own clean context.
+Verify.** Each workflow entry runs one phase. That ends a command, not
+your permission: you approve the spec, the plan, scope changes, and the
+commit, and the agent drives from plan approval through clean review
+(`AGENTS.md` → **Approval matrix**). Claude Code and Pi use `/<name>` project prompts; Codex uses
+`$<name>` repository skills (or `/skills`). Pi can also use the same portable
+skills as `/skill:<name>`. New to the terms? A *spec* is a short
+design note; a *subagent* is a fresh agent with its own clean context.
+
+## The short version
+
+Day zero, once: the founding session ran the bootstrap and drafted
+`AGENTS.md` from your description. Read that file and cut what is wrong,
+run `.agentic/toolchain.sh install`, install the commit guard with the
+`pre-commit install` line the bootstrap printed, restart the agent so its
+hooks load, and make the one scaffolding commit on `main`.
+
+Every feature, in order:
+
+1. `/spec <name>`, then read and edit what it wrote.
+2. Branch: `git switch -c spec-NNNN-<slug>`. Never build on `main`.
+3. `/plan`, approve or correct it. Skip for a one-file change.
+4. `/test-first`, confirm the new tests fail for the right reason.
+5. Implement the minimum that passes.
+6. `/review-check` (the gate), then use the change once as its user would,
+   then `/review` (a fresh agent reads the diff against the spec). Fix what
+   they find and rerun.
+7. Commit with your own message; open the PR; CI runs the same gate.
+
+The Stop hook will not let the agent end a turn on a red gate, and the
+agent never commits without your approval. Everything below is the same loop with the
+reasons, the options, and the edge cases.
 
 ## Day zero (once per project)
 
-1. **Run bootstrap.** `bash path/to/agentic-scaffold/python/bootstrap.sh`
-   (wherever you cloned this repo) — drops the default `--python-core`
-   scaffolding into your repo. Use `--minimal` for a thinner starter,
-   `--full` for the author's full workflow bundle, and `--strict-hooks`
-   only if you want edit hooks to run lint/type checks and the Stop gate.
+1. **Run bootstrap.** Normally the founding session did this after choosing
+   the stack from your description (scaffold `README.md` → "Start here").
+   By hand: `bash path/to/agentic-scaffold/<stack>/bootstrap.sh`
+   (wherever you cloned this repo; `python`, `typescript`, or `custom`) — drops the
+   default `--core` scaffolding into your repo. Use `--minimal` for a thinner starter and
+   `--full` for the author's full workflow bundle. The Stop gate (blocks
+   ending a turn on a red gate) is on by default — `--no-stop-gate`
+   removes it; add `--strict-hooks` if you also want edit hooks to run
+   lint/type checks after every edit. Restart the client after setup so
+   its settings and hooks load. In Codex, review the project trust prompt
+   and run `/hooks` to trust the checked-in hook definitions; see
+   `docs/codex-cli.md`. In Pi, approve project trust and restart or `/reload`
+   so settings, prompts, the local extension, and `pi-subagents` load; see
+   `docs/pi-agent.md`.
 2. **Fill the placeholders.** `rg '\{\{' .`, then replace every `{{...}}`
-   — the agent reads `CLAUDE.md` every turn, so a leftover placeholder
-   misleads it. One placeholder is the starter package directory
-   `src/{{PACKAGE_NAME}}/` — rename it to your package name. Hand-edit the
-   `CLAUDE.md` content yourself (description, don't-touch list,
-   conventions); don't have the agent regenerate it — AI-written context
-   files measurably hurt agent performance (see `python/README.md` →
-   "Don't"). Mechanical fills like the project name in `pyproject.toml`
-   are fine to delegate.
+   — the agent reads the project contract, so a leftover placeholder
+   misleads it. Until they are filled, each session starts with a list of
+   the files that still have them; "not decided yet" is a valid fill. One placeholder is the starter package directory
+   `src/{{PACKAGE_NAME}}/` — rename it to your package name. Own the
+   canonical `AGENTS.md` content (description, don't-touch list,
+   conventions); mirror the don't-touch paths into `.agentic/protected-paths`
+   so the edit guard enforces them; leave `CLAUDE.md` as the `@AGENTS.md` compatibility
+   import. Draft the contract by hand or with the agent, your call, but
+   read and cut every line rather than committing a generated file unread.
+   The study measured agent-generated context files at 0.5–2% below no
+   context file and developer-written ones at 2.4% above; neither
+   difference was statistically significant. It did find 20–23% higher
+   inference cost for agent-generated files and up to 19% for
+   developer-written files. Keep the contract short for that recurring
+   cost and Codex's finite combined instruction budget, not because the
+   study found short files more successful — file length itself had no
+   significant effect on success. The rule is ownership, not authorship
+   (see the scaffold's `python/README.md` → "Don't" for the study and the
+   numbers). Mechanical fills like the project name in the manifest are fine
+   to delegate.
 3. **Set up git identity and GitHub.** `git config user.email` must be
    your GitHub noreply address — it is baked into the first commit
    forever. Then add the README AI-acknowledgement line and fill the
-   GitHub "About" sidebar. (A fuller checklist, including the
-   private→public hygiene scrub, lives in the agentic-scaffold repo as
+   GitHub "About" sidebar. As soon as the GitHub repo exists (first
+   push), run `gh repo edit --delete-branch-on-merge` so merged PR
+   branches auto-delete instead of piling up — or run
+   `bash path/to/agentic-scaffold/scripts/protect-main.sh`, which
+   enables it alongside branch protection (the founding session offers
+   this after its first push). Skip both on a repo with no
+   GitHub remote. (A fuller checklist, including the private→public
+   hygiene scrub, lives in the agentic-scaffold repo as
    `new-project-checklist.md` — it is not copied into your project.)
 4. **Decide opt-in reviewers now.** Security and performance reviewers
-   are off by default; turn them on if the project needs them (see
-   `python/README.md` → "Opt-in subagents").
-5. **Install the dev tools.** `uv sync && uv run pre-commit install` —
-   dependencies plus the commit guard that keeps work off `main`.
-6. **Create the GitHub issue labels** the issue forms use: `feature`,
-   `bug`, `spec-needed`, `triage` (e.g. `gh label create spec-needed`).
-   Skip this in local-only mode; specs then use the next local number
-   instead of a GitHub issue number.
+   are off by default; turn them on if the project needs them (see the
+   scaffold's `python/README.md` → "Opt-in subagents").
+5. **Install the dev tools.** `.agentic/toolchain.sh install`, then wire
+   the commit guard with the `pre-commit install` line the bootstrap printed
+   — dependencies plus the guard that keeps work off `main`. On the custom
+   stack the runner is a template: skip the install, wire the commit guard,
+   and fill `.agentic/toolchain.sh` (its header says how) in the first spec
+   that adds code to check, then set `TC_CONFIGURED=1` to activate it.
+   Once active, configuration errors fail validation. Until then the Stop
+   gate and CI's quality job stay quiet and `/review` is the verification.
+6. **Issue mode only — create the GitHub issue labels** the issue forms
+   use: `feature`, `bug`, `spec-needed`, `triage` (e.g.
+   `gh label create spec-needed`). In the default local mode, skip
+   this; specs use the next local number and no issues are involved
+   (see `docs/specs/README.md` → "Numbering").
 7. **Optional — `/product-spec` if installed.** Interviews you and writes
    `docs/specs/0000-product.md`, the product-level "what is this, and who
    is it for." Skip it for a small project. See "Authoring the product
@@ -50,11 +113,12 @@ is a fresh agent with its own clean context.
 Run these in order. Steps marked *optional* are skippable when the answer
 is already obvious.
 
-1. **Create a GitHub issue** unless the repo is explicitly local-only.
-   An issue is a work item — like a Jira or Linear ticket, not just a bug
-   report (`feature` is one of its labels). Its number names the spec,
-   the branch, and the PR — one id ties them together. In local-only mode,
-   `/spec` uses the next local `docs/specs/NNNN-*.md` number instead.
+1. **Number the work.** Default local mode: nothing to do — `/spec`
+   takes the next local `docs/specs/NNNN-*.md` number. In issue mode
+   (the repo tracks its backlog as GitHub issues; recorded in
+   `AGENTS.md`), create the issue first — an issue is a work item, like
+   a Jira or Linear ticket, not just a bug report — and its number names
+   the spec, the branch, and the PR.
 2. **`/spec <name>`** — write a short spec (goal, success criteria,
    non-goals), or — if you have already discussed the feature in this
    session — have `/spec` draft it from that discussion. Either way you
@@ -64,32 +128,72 @@ is already obvious.
      `/clarify` after (open questions) to sharpen it.
    - See "Authoring a spec: three styles" below for the write-it-yourself,
      discuss-then-draft, and let-the-agent-interview-you flows.
-3. **Make a branch** named `<issue#>-<slug>` in GitHub-backed mode, or
-   `spec-NNNN-<slug>` / `<type>/<slug>` in local-only mode. Never build on
+3. **Make a branch** named `spec-NNNN-<slug>` (or `<type>/<slug>` for
+   tiny untracked work) — `<issue#>-<slug>` in issue mode. Never build on
    `main`.
 4. **`/plan`** — the agent lists the files to touch and the order.
-   Review it before any code; a wrong approach is cheap to fix here.
-5. **`/test-first`** — writes failing tests from the spec. Tests written
-   *after* the code just rubber-stamp whatever you built.
-   - *Optional, if installed:* `/analyze` confirms every success criterion has a test.
+   A fresh planner first reads the spec back without the drafting conversation.
+   Review it before any code; a wrong approach is cheap to fix here. The
+   orchestrator folds your read-back and gap corrections into the spec. If
+   they invalidate the plan, it reruns `/plan` for your approval, even when
+   the files stay the same. Once you approve a consistent plan, it copies it
+   into the spec under `## Approved implementation plan`, updates `Last updated`, and marks
+   the spec `shipping`. This happens before `/test-first` and before any
+   `/clear` or client switch, so the approved plan survives the chat. Small
+   work that explicitly skips `/plan` still moves the approved spec to
+   `shipping` immediately before `/test-first`.
+5. **`/test-first`** — a test-first subagent writes failing tests from the
+   spec. The orchestrator records the workspace before the subagent, audits
+   afterward that only tests changed, and independently reruns the focused
+   tests. Any implementation edit is a hard phase failure; a red result counts
+   only when it is caused by the missing behavior. Tests written *after* the
+   code just rubber-stamp whatever you built.
+   - *Optional, if installed:* `/analyze` invokes a fresh read-only analyzer
+     to confirm every success criterion has a meaningful test.
 6. **Implement.** Write the minimum code to make the tests pass.
-7. **`/review-check`** — runs ruff + mypy + pytest. Must be green before
-   moving on.
-8. **`/review`** (and `/review-adversarial` on bigger changes, if
-   installed) — a fresh agent reads the diff against the spec, catching
-   what the gate can't.
+7. **Sync the docs.** Sweep `docs/` for statements the implementation made
+   false — commands, file lists, described behavior, architecture notes — and
+   fix them before review so the reviewer sees the final documentation too.
+   `README.md` remains high-level: update it only when the pitch, install
+   steps, or user-facing surface changed. The agent may create a durable doc
+   when the feature needs one, but extending an existing doc beats adding a
+   maintenance surface. Flip the active spec's `**Status:**` to `shipped` and
+   regenerate its dashboard here, on the feature branch.
+8. **`/review-check`** — runs the gate through `.agentic/toolchain.sh`
+   (lint, format, typecheck, deps, tests; the stack's tools behind it, listed in
+   `AGENTS.md` → "Stack"). It
+   must be green, but green is not the final checkpoint; semantic review
+   still follows. Then the agent uses each success criterion a user can see
+   where the user meets it (runs the command, calls the endpoint or public
+   API, loads the page) and notes what it ran and saw, or says the surface
+   was out of reach. Tests can pass while the feature is still wrong;
+   running it shows that.
+9. **`/review`** (and `/review-adversarial` on meaningful changes, if
+   installed) — a fresh read-only agent reviews the active spec against the
+   complete pre-commit change set: committed branch delta, staged and unstaged
+   tracked changes, and every untracked file. This catches what the gate can't.
    - *Optional:* `/security` and `/performance` if you installed them.
-   - *LLM/AI-surface projects only, if installed:* `/eval` runs the eval
-     suite — the quality gate for non-deterministic output that
-     `/review-check` can't assert. Most projects ship no LLM surface and
-     skip this entirely; install the full/advanced docs for the detailed
-     decision rule.
-9. **Commit, then open the PR and take it to green.** You write the
-   commit message. The agent creates the PR (`gh pr create --fill`),
-   watches CI to completion, and hands back a merge-ready URL — the
-   handoff point is green, not "opened". The merge itself is yours.
-   In GitHub-backed mode, the PR body says `Closes #<issue>` so merging
-   closes the issue; local-only mode omits the closing keyword.
+10. **Close review findings.** The orchestrator applies `[auto-fix]`
+    findings, resyncs any affected docs, reruns the complete gate, and asks a
+    fresh reviewer to verify the fixes and inspect their delta. A substantial
+    fix gets a full review again. Repeat until no must-fix finding remains;
+    `[ask-user]` is a hard stop for your decision, except in an unattended
+    run with standing consent, where `/unattended` answers and logs it for
+    you to reconcile when you are back. A rerun of lint/tests alone
+    does not close a semantic finding.
+11. **Final checkpoint, then commit and open the PR.** The agent reports the
+    spec, complete changed-file set, red → green evidence, latest gate, review
+    disposition, and unresolved decisions, then stops for commit approval. You
+    write or approve the commit message; "commit and push" approves both. In
+    issue mode, the PR body says `Closes #<issue>` so merging closes
+    the issue; the default local mode omits the closing keyword. A
+    change's own close-tasks (the spec `Status` flip above, dashboard regen,
+    todo ticks) already ride in this reviewed change, not a follow-up. The
+    `closeout` CI job enforces the machine-checkable half on every PR — it
+    fails while the spec still says `draft`/`shipping` or the dashboard is
+    stale. Run
+    `.agentic/hooks/closeout-check.sh` before opening the PR rather than
+    finding out from CI.
 
 ## The planning artifacts, broad to narrow
 
@@ -140,7 +244,7 @@ Two modes: **create** (file absent — the seven questions) and **refresh**
 (file exists — it compares against the open issues and asks only about
 sections that are missing, vague, or contradicted). You can hand-write the
 file instead, but the interview exists because that is what reliably gets
-it written in practice. `/product-spec` installs with `--python-core` and `--full`.
+it written in practice. `/product-spec` installs with `--core` and `--full`.
 
 ### Authoring an ADR: when, and two styles
 
@@ -150,7 +254,7 @@ that is costly to reverse (a storage engine, an async/sync boundary, a
 public API shape, an auth model, a serialization format). If a decision
 affects only the feature in front of you, it belongs in that feature
 spec's `## Sketch`, not an ADR. Mostly **Large** work. ADRs are numbered
-independently of issues (the next number, not an issue number). The full
+by their own sequence (the next ADR number, not a spec number). The full
 spec-vs-ADR decision table is in
 [`docs/adr/README.md`](docs/adr/README.md).
 
@@ -213,7 +317,7 @@ Q&A passes (one question at a time); `/spec` sits between them:
 /plan
 ```
 
-(`/scope-check` and `/clarify` install with `--python-core` and `--full`,
+(`/scope-check` and `/clarify` install with `--core` and `--full`,
 not `--minimal`.) Whichever style you use, `/spec` stops after writing —
 you review and edit before `/plan`. The spec stays human-owned; drafting
 just gets you to a reviewable first pass faster.
@@ -225,11 +329,55 @@ Don't run the full loop on tiny work.
 | Task | Do |
 | --- | --- |
 | Trivial — rename, typo, ≤10 lines | Just do it. Skip spec/plan; branch optional. |
-| Small — one function | Branch + one-sentence spec; `/test-first`; skip `/plan`. |
+| Small — one function | Branch + one-sentence spec; `/test-first`; skip `/plan` unless the approach is unclear. |
 | Medium — 3–10 files | The full loop above. |
-| Large — new subsystem | Capture the cross-cutting technical decision in an ADR (`/adr`) first, then split into medium pieces, one issue + spec each. |
+| Large — new subsystem | Capture the cross-cutting technical decision in an ADR (`/adr`) first, then split into medium pieces cut as vertical slices (below), one spec each. |
+| Research, measurement, or docs — no code to test | Spec whose success criteria name the evidence each will be checked against; `/plan` if it is more than one sitting; skip `/test-first` and the gate; `/review` checks the evidence against the spec. |
+
+A task between rows takes the larger one.
+
+Split Large work into vertical slices, not layers. The first piece is the
+thinnest path through every layer the feature touches (storage, logic,
+interface, what the user sees), with hard-coded or stubbed data where a
+layer does not exist yet, so you can run it when its loop ends. Each later
+piece widens that path: real data, more cases, then error handling. Split by
+layer instead (schema, then service, then API, then UI) and nothing runs
+until the last piece: a misread intent shows up after every layer is built,
+and the seams between layers are tested last. Decisions that are expensive
+to change, such as a schema or a public contract, still go in the ADR
+before the first slice. A refactor with no user-visible change splits into
+steps that each leave the gate green.
 
 A throwaway script needs none of this — just write the code.
+
+## Fixing a bug
+
+A bug runs the same loop. What changes is the spec: find the cause before
+you write it, and record how you found it. A fix built on a guessed cause
+can pass its own test and leave the bug in place.
+
+1. **Make it fail on command.** Find one command that shows the failure the
+   user reported: a test, a short script, or a CLI call with the input that
+   breaks. Run it and see the reported symptom, not a nearby one. If you
+   cannot make it fail, stop and ask the human for what you need (access,
+   logs, a sample input) instead of guessing a cause.
+2. **Make it small.** Remove inputs, steps, and setup one at a time, and
+   keep only what the failure needs.
+3. **List causes before you test any.** Write two to five likely causes,
+   each with a check whose result would rule it out. Show the list to the
+   human when they are present; they often know which one it is. Then test
+   one cause at a time.
+4. **Tag temporary debug output.** Give every temporary log or print one
+   prefix (`DEBUG-<slug>`), and search for it to remove them all before
+   `/review-check`.
+5. **Record it in the spec.** Add `## Diagnosis`: the failing command, the
+   confirmed cause, and the check that confirmed it. Make "the command no
+   longer shows the failure" a success criterion. `/test-first` then writes
+   the regression test for that cause, and Verify runs the original command
+   again.
+
+Name the cause in the commit message. A Trivial bug skips the spec as the
+table above says, but still starts from step 1.
 
 ## Phase handoff (multi-day features)
 
@@ -237,17 +385,21 @@ A feature that spans sessions reviews badly when one session carries all
 the spec, plan, test, and implementation context. At a phase boundary,
 append a `## Phase handoff` block to the spec, run `/clear`, and resume
 fresh. Boundaries worth a reset: after `/plan` is approved, and after
-`/review-check` is green. Section shape: `docs/specs/README.md`.
+docs are synced and `/review-check` is green. Before the first reset, persist
+the approved plan under `## Approved implementation plan` and mark the spec
+`shipping`; a chat-only plan is not a handoff. Section shapes:
+`docs/specs/README.md`.
 
 ## Session hygiene
 
 Context is the resource the whole loop runs on; treat it deliberately.
 
 - **Audit what loads by default.** Once per project (and after adding
-  any MCP server or skill), open a fresh empty session and run
-  `/context` — it shows what is consuming context before you have done
-  anything. A stale MCP server or rarely-used skill that loads every
-  session is pure overhead; scope it to the projects that use it.
+  any MCP server or skill), open a fresh empty session and inspect the
+  client's context/configuration view (`/context` in Claude Code;
+  `/skills`, `/hooks`, and the startup status in Codex). A stale MCP
+  server or rarely-used skill is pure overhead; scope it to projects
+  that use it.
 - **Watch the percentage, not the limit.** The status line shows context
   usage every turn. Output quality degrades well before the hard limit
   — practitioners commonly report a soft zone around 40–50% — so treat
@@ -259,9 +411,9 @@ Context is the resource the whole loop runs on; treat it deliberately.
   after a compact or two, write the `## Phase handoff` block into the
   spec and `/clear` instead. The spec is the durable memory; the
   conversation is not.
-- **Audit memories occasionally.** `/memory` lists what Claude has
-  auto-remembered about the project. A stale entry steers every future
-  session; prune it like you would a wrong line in `CLAUDE.md`.
+- **Audit client memory occasionally.** Where the active client exposes
+  durable memory controls, inspect them. A stale entry steers future
+  sessions; prune it like a wrong line in `AGENTS.md`.
 
 ## The completion ladder
 
@@ -269,19 +421,20 @@ Context is the resource the whole loop runs on; treat it deliberately.
 longer nobody is watching:
 
 1. Success criteria written as a runnable command.
-2. `/goal` — a completion check run by a separate evaluator.
-3. The Stop hook, if `--strict-hooks` is enabled — blocks ending a turn on a red gate.
-4. A fresh-context `/review` — the only rung that catches "gate green but
-   feature wrong."
+2. A durable completion goal checked independently from the implementation.
+3. The Stop hook (on by default) — blocks ending a turn on a red gate.
+4. A surface check — use each user-visible criterion where the user meets
+   it (command, endpoint, public API, page) and note what it showed.
+5. A fresh-context `/review` of the diff and those notes. Rungs 4 and 5 are
+   the ones that catch "gate green but feature wrong."
 
-Detail and the autonomy tiers: `docs/parallel-agents.md` (installed with
-`--full` / `--advanced-docs`). (`/goal`, `/loop`, and `/sandbox` are
-Claude Code built-ins, not commands in `.claude/commands/`.)
+Detail and the client-specific autonomy controls: `docs/parallel-agents.md`
+(installed with `--full` / `--advanced-docs`).
 
 ## Good to know
 
-- **`CLAUDE.md` is re-read every turn** — edit it mid-feature to
-  course-correct (e.g. add a path to the don't-touch list).
+- **The project contract is durable state.** Edit `AGENTS.md` when a standing
+  rule changes; leave `CLAUDE.md` as the thin `@AGENTS.md` import.
 - **Subagents don't see your chat.** Put anything the reviewer needs in
   the spec, not in a message.
 - **Specs are permanent** — they are the design log, not deleted after a
@@ -292,7 +445,7 @@ Claude Code built-ins, not commands in `.claude/commands/`.)
 ## Going deeper
 
 Some files below depend on the bootstrap profile. `--minimal` installs the
-core loop; `--python-core` adds ADR/status/workflow docs; `--full` or
+core loop; `--core` adds ADR/status/workflow docs; `--full` or
 `--advanced-docs` adds the advanced doctrine docs.
 
 - [`docs/project-types.md`](docs/project-types.md) — the orientation map:
@@ -300,15 +453,18 @@ core loop; `--python-core` adds ADR/status/workflow docs; `--full` or
   agent, skill, and command. Start here if you are new to the scaffolding.
 - [`docs/workflow-diagram.md`](docs/workflow-diagram.md) — the same loop as
   a visual map (Mermaid diagrams).
-- `docs/specs/README.md` — spec numbering, local-only mode, the product spec, section shapes.
+- [`docs/codex-cli.md`](docs/codex-cli.md) — Codex trust, workflow mapping,
+  client switching, non-interactive use, and guardrail differences.
+- [`docs/pi-agent.md`](docs/pi-agent.md) — Pi trust/reload, prompt and
+  subagent mapping, provider-neutral model use, and guardrail limits.
+- `docs/specs/README.md` — spec numbering, the opt-in issue mode, the product spec, section shapes.
 - `docs/adr/README.md` — architecture decision records: when a choice is
   cross-cutting and costly to reverse, log the decision and its rationale
   (spec-vs-ADR table, numbering, template). Mostly for Large work.
-- `docs/evals.md` — what "eval" means (two senses): the review/analyze
-  work you already do for any project, plus the opt-in product-eval layer
-  for a product that contains an LLM/AI surface.
-- `docs/llm-product.md` — building that LLM/AI surface: the single call
-  seam, testing without live API calls, prompt versioning, model pinning.
 - `docs/parallel-agents.md` — autonomy tiers, worktrees, unattended runs.
+- `docs/local-executor.md` — handing the implement phase to a weaker or
+  local model: the one rule that makes it safe, what to delegate and what
+  never to, and why the failures are serialization rather than reasoning.
 - `docs/agent-handoff.md` — operational runbook: risks, rollback, "when X breaks."
-- `CLAUDE.md` + `.claude/rules/` — the rules the agent follows every turn.
+- `AGENTS.md` — the single contract every client follows; `CLAUDE.md` imports
+  it for Claude Code.

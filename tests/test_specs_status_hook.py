@@ -3,7 +3,9 @@ import subprocess
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).parents[1]
-HOOK = PROJECT_ROOT / ".claude" / "hooks" / "specs-status.sh"
+# The managed scaffold copy, carrying the llm-preserver gap fix for
+# agentic-scaffold#76. A scaffold --update that reverts the fix fails here.
+HOOK = PROJECT_ROOT / ".agentic" / "hooks" / "specs-status.sh"
 
 
 def _write_spec(specs_dir: Path, number: str, title: str, status: str) -> None:
@@ -17,7 +19,7 @@ def test_annotated_shipped_status_is_ranked_rendered_and_counted_as_shipped(
     tmp_path: Path,
 ) -> None:
     """A recorded PR number must not turn ``shipped`` into a new status."""
-    hooks_dir = tmp_path / ".claude" / "hooks"
+    hooks_dir = tmp_path / ".agentic" / "hooks"
     specs_dir = tmp_path / "docs" / "specs"
     hooks_dir.mkdir(parents=True)
     specs_dir.mkdir(parents=True)

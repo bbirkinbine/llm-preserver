@@ -1,0 +1,6 @@
+AGENTS.md
+README.md
+docs/agent-handoff.md
+pyproject.toml
+src/{{PACKAGE_NAME}}
+tests/test_smoke.py

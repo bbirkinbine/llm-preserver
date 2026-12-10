@@ -1,7 +1,7 @@
 # Agent handoff — llm-preserver
 
 > **Purpose.** Operational state for the agent (or future-you) opening
-> this repo cold. `CLAUDE.md` covers the *rules*; this file covers the
+> this repo cold. `AGENTS.md` covers the *rules*; this file covers the
 > *situation* — what's risky right now, what's safe to run unsupervised,
 > and how to roll back if a change goes wrong.
 >
@@ -13,9 +13,9 @@
 ## Current state
 
 The canonical "what's in progress / what's blocked" lives in
-`CLAUDE.md` → **Open work / current state**. Don't duplicate it here —
+`AGENTS.md` → **Open work / current state**. Don't duplicate it here —
 that's two places to drift out of sync. This section holds only the
-*operational* detail that doesn't belong in CLAUDE.md:
+*operational* detail that doesn't belong in AGENTS.md:
 
 - Branches in flight and their open PRs.
 - Anything deployed, recently rolled back, or mid-migration.
@@ -46,7 +46,7 @@ extra care. Each entry: *what to watch*, *why it bites*, *how to avoid*.
 
 ## Accepted commands (safe to run unsupervised)
 
-Anything not on this list falls back to the default rule in `CLAUDE.md`:
+Anything not on this list falls back to the default rule in `AGENTS.md`:
 ask first.
 
 **Read-only:** `git status`, `git diff`, `git log`, `git branch --show-current`,
@@ -59,9 +59,8 @@ ask first.
 `git restore <path>`.
 
 **Never on this list** (always require explicit approval):
-`git commit`, `git push` — see CLAUDE.md "Commits and pushes require
-explicit approval". Anything matched by
-`.claude/hooks/block-destructive.sh`. And the project-specific
+`git commit`, `git push` — see `AGENTS.md` → Approval matrix. Anything
+matched by `.agentic/hooks/block-destructive.sh`. And the project-specific
 high-blast-radius commands: anything that deletes or moves files inside
 a real model archive, and any bulk download launched against a real
 archive path (large disk/bandwidth impact — human decides when).
@@ -90,12 +89,12 @@ git reset --soft HEAD~1    # undo last commit, keep changes staged
 
 ```bash
 git revert <sha>           # safe — creates a new commit that undoes it
-git push                   # (requires explicit approval — see CLAUDE.md)
+git push                   # (requires explicit approval — see AGENTS.md)
 ```
 
 `git reset --hard` is recoverable via the reflog but still blunt — prefer
 `git reset --soft` above. Force-push is gated by the explicit-approval
-rule in CLAUDE.md; never reach for it to "clean up" a branch.
+rule in AGENTS.md; never reach for it to "clean up" a branch.
 
 **Bad merge to main:** open a revert PR with `gh pr create`, or use
 GitHub's "Revert" button on the merged PR. Nothing deploys from this

@@ -11,7 +11,7 @@ The archive is built by a real v1 pull (``replace_shapes.archived``),
 the hub is ``FakeHubClient`` swapped in at the CLI seam, the date is
 pinned through ``llm_preserver.supersede.utc_today``. Stderr is read on
 its own stream and every line count runs on one stream only:
-``result.output`` already folds stderr in (``.claude/rules/python-code.md``).
+``result.output`` already folds stderr in (``AGENTS.md`` → Python code conventions).
 The composers, the clean-text guard and the replay of other flags live
 in ``test_cli_pull_replace_hints.py`` (300-line rule).
 """

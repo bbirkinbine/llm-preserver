@@ -1,15 +1,15 @@
 name: CI
 
-# The non-skippable backstop for the Verify phase. Local pre-commit
-# hooks and /review-check can be bypassed (--no-verify, forgetting to
-# run them); this runs on every pull request and cannot be skipped.
+# The repository backstop for the Verify phase. Local pre-commit hooks and
+# /review-check can be bypassed (--no-verify, forgetting to run them); the
+# quality, hygiene, and dependency-audit jobs run on every pull request.
 
 on:
   pull_request:
   push:
     branches: [main]
 
-# Least privilege: both jobs only read the checkout and run tooling — no
+# Least privilege: all jobs only read the checkout and run tooling — no
 # writes, no secrets. Declared explicitly so a consumer whose org default
 # is "read and write" does not inherit an over-privileged CI token.
 permissions:
@@ -27,26 +27,81 @@ jobs:
           python-version: "3.12"
           enable-cache: true
 
+      # The gate steps run through the toolchain runner, the same entry
+      # point the Stop hook and /review-check use, so CI and the local gate
+      # cannot disagree about which tools run. Separate steps keep a red
+      # run readable: the failing step names the tool.
+      #
+      # The lockfile check comes first: a plain `uv sync` quietly rewrites a
+      # stale uv.lock and carries on, so a dependency change could ship
+      # without its lock change ever being committed or reviewed.
+      - name: Check lockfile is current
+        run: uv lock --check
+
+      - name: Install dependencies
+        run: bash .agentic/toolchain.sh install
+
+      - name: Lint
+        run: bash .agentic/toolchain.sh lint
+
+      - name: Format check
+        run: bash .agentic/toolchain.sh format-check
+
+      - name: Type-check
+        run: bash .agentic/toolchain.sh typecheck
+
+      - name: Dependency check
+        run: bash .agentic/toolchain.sh deps
+
+      - name: Tests
+        run: bash .agentic/toolchain.sh test
+
+      # llm-preserver addition (re-add after each scaffold --update until the
+      # template carries it): `uv sync` only does an editable install, which
+      # never runs the build backend's sdist -> wheel path. Building here
+      # makes a uv_build bump (Dependabot) prove the package still builds.
+      - name: Build distributions (uv build)
+        run: uv build
+
+  hygiene:
+    # Client-independent public-repository backstop. Run the non-quality
+    # pre-commit hooks against the complete tree so --no-verify cannot bypass
+    # secret, private-key, malformed YAML/TOML, merge-marker, large-file, or
+    # AGENTS/CLAUDE import checks. Ruff and mypy already have dedicated steps.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
       - name: Install dependencies
         run: uv sync --locked
 
-      - name: Lint (ruff)
-        run: uv run ruff check .
+      - name: Run public-repo and client-contract checks
+        env:
+          SKIP: no-commit-to-branch,ruff,ruff-format,mypy
+        run: uv run pre-commit run --all-files
 
-      - name: Format check (ruff)
-        run: uv run ruff format --check .
+  closeout:
+    # Close-tasks backstop. A feature PR carries its own bookkeeping — the
+    # spec's **Status:** flip, the regenerated dashboard, the current-state
+    # note — so one merge completes the work. Without a gate that rule gets
+    # skipped and the bookkeeping becomes a second, wasted PR.
+    #
+    # pull_request only: on a push to main the branch name is gone, and the
+    # question is meaningless once merged. Silent on chore branches and on
+    # projects that do not use docs/specs.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
 
-      - name: Type-check (mypy)
-        run: uv run mypy src/
-
-      - name: Tests (pytest)
-        run: uv run pytest
-
-      # `uv sync` only does an editable install, which never runs the
-      # build backend's sdist -> wheel path. Building here makes a
-      # uv_build bump (Dependabot) prove the package still builds.
-      - name: Build distributions (uv build)
-        run: uv build
+      - name: Check feature close-tasks rode the PR
+        run: bash .agentic/hooks/closeout-check.sh
 
   audit:
     # Supply-chain backstop: scan the locked dependency tree for known

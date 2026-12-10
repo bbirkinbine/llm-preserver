@@ -21,7 +21,7 @@ Procedure:
    count line:
 
    ```bash
-   bash .claude/hooks/specs-status.sh --print
+   bash .agentic/hooks/specs-status.sh --print
    ```
 
 2. If `$ARGUMENTS` is non-empty, filter the printed lines to specs whose

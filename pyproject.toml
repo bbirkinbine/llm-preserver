@@ -40,6 +40,7 @@ dev = [
   # "diff-cover",       # gate coverage on the diff only (needs pytest-cov's coverage.xml)
   # "hypothesis",       # property-based tests; pairs well with /test-first
   # "mutmut",           # mutation testing; catches tautological test suites
+  "deptry>=0.25",
 ]
 
 [tool.ruff]
@@ -63,6 +64,15 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ANN", "S101"]  # allow asserts in tests, no annotation requirement
+
+[tool.deptry]
+known_first_party = ["llm_preserver"]
+
+[tool.deptry.per_rule_ignores]
+# hf-xet is never imported by this package: huggingface_hub loads it at
+# runtime for Xet transfers. It is a direct dependency on purpose, pinned
+# to a tested range (spec 0030), so DEP002 "unused" is expected.
+DEP002 = ["hf-xet"]
 
 [tool.mypy]
 python_version = "3.12"

@@ -11,8 +11,8 @@ rationale that is obvious today is the tribal knowledge a fresh session
 | | Spec (`docs/specs/NNNN-*.md`) | ADR (`docs/adr/NNNN-*.md`) |
 | --- | --- | --- |
 | Answers | *What* this unit of work delivers | *Why* we made a technical choice |
-| Scope | One feature / issue | Cross-cutting — many features inherit it |
-| Numbered by | The GitHub issue number | An independent sequence (see below) |
+| Scope | One feature / unit of work | Cross-cutting — many features inherit it |
+| Numbered by | The work item's number (local sequence; issue number in issue mode) | An independent sequence (see below) |
 | Lifecycle | Ships, then is a design log | Stands until superseded |
 | Trigger | Any non-trivial feature | A choice costly to reverse |
 
@@ -21,7 +21,7 @@ it lives in that feature's spec under `## Sketch`. If several features
 will inherit it — a storage engine, an async/sync boundary, a public API
 shape, an authentication model, a serialization format, a module-boundary
 doctrine — it earns an ADR. Most small projects never write one; reach
-for an ADR on **Large** work (see `CLAUDE.md` → the task-size table).
+for an ADR on **Large** work (see `AGENTS.md` → the task-size table).
 
 A feature spec whose approach hinges on an ADR links to it rather than
 re-arguing the decision.
@@ -30,8 +30,9 @@ re-arguing the decision.
 
 `NNNN-<kebab-name>.md`, zero-padded to four digits, starting at `0001`.
 
-ADRs are numbered **independently of issues** — this is the deliberate
-difference from specs, where the number *is* the issue number. An ADR is
+ADRs are numbered **independently of the spec sequence** — this is the
+deliberate difference from specs, where the number *is* the work item's
+number. An ADR is
 a sequential decision log: the next ADR is the highest existing number
 plus one. Create the file with `/adr <title>` (which drafts the four
 sections from an in-session design discussion when one exists, or lays
