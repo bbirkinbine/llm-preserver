@@ -6,8 +6,10 @@ prompt), then for each planned download tells the meter which file is
 in flight and where its bytes could come from, hands the meter to the
 hub client as the transfer sink, and feeds the hash's byte counter.
 Without a meter every call is exactly today's (criterion 4): the
-``download`` call carries no ``progress`` key at all, the local-cache
-probe never runs, and ``sha256_of`` takes no ``progress`` keyword.
+``download`` call carries no ``progress`` key at all and ``sha256_of``
+takes no ``progress`` keyword. The local-cache probe used to be skipped
+too; spec 0030 (checkpoint answer 2) runs it on every pull, since a
+cache-copied file records no transport.
 
 ``FakeHubClient`` (``tests/fake_hub.py``) serves bytes from memory and
 reports them to a given sink; archives live in ``tmp_path``.
@@ -34,7 +36,7 @@ from progress_wiring_shapes import (
 from staging_shapes import new_archive
 
 import llm_preserver.hashing as hashing
-import llm_preserver.pull_transfer as pull_transfer
+import llm_preserver.pull_fetch as pull_fetch
 
 _DOWNLOAD_KEYS = {"repo_id", "filename", "revision", "dest_dir"}
 
@@ -58,13 +60,19 @@ def test_pull_without_a_meter_passes_no_progress_key_to_download(
         assert set(call) == _DOWNLOAD_KEYS  # not even progress=None
 
 
-def test_pull_without_a_meter_never_probes_the_local_cache(
+def test_pull_without_a_meter_still_probes_the_local_cache_for_provenance(
     tmp_path: Path, fake_hub_factory: Any
 ) -> None:
+    # Spec 0030 checkpoint answer 2 relaxes criterion 4 here: a file the
+    # client copies from the local cache records no transport, so the
+    # (local, never-raising) probe runs on every pull.
     client = _client(fake_hub_factory, cached_paths={Q4_NAME})
     do_pull(new_archive(tmp_path), client)
 
-    assert client.cached_locally_calls == []
+    assert client.cached_locally_calls == [
+        (REPO_ID, Q4_NAME, COMMIT),
+        (REPO_ID, README_NAME, COMMIT),
+    ]
 
 
 def test_pull_without_a_meter_hashes_staged_files_with_no_progress_keyword(
@@ -77,9 +85,9 @@ def test_pull_without_a_meter_hashes_staged_files_with_no_progress_keyword(
         calls.append((args, kwargs))
         return real(*args, **kwargs)
 
-    # Patched where the transfer loop binds it and at the module seam,
+    # Patched where the fetch helper binds it and at the module seam,
     # so the guard holds whichever way the call resolves.
-    monkeypatch.setattr(pull_transfer, "sha256_of", spy, raising=False)
+    monkeypatch.setattr(pull_fetch, "sha256_of", spy)
     monkeypatch.setattr(hashing, "sha256_of", spy)
     root = new_archive(tmp_path)
     do_pull(root, _client(fake_hub_factory))

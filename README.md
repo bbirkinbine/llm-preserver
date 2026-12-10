@@ -108,13 +108,24 @@ from anywhere — which is also what the resume hint printed by
 interrupted pulls assumes — install it once as a uv tool:
 
 ```bash
-uv tool install --editable .   # from the project directory
+uv export --frozen --no-dev --no-emit-project --no-hashes -o /tmp/llm-preserver-constraints.txt   # from the project directory
+uv tool install --editable . -c /tmp/llm-preserver-constraints.txt
 llm-preserver status ~/models  # now works from any directory
 ```
 
+`uv tool install` resolves dependencies fresh and ignores `uv.lock`,
+so without `-c` two installs of the same commit can run different
+Hugging Face and Xet clients (issue #85: the lock said hf-xet 1.6.0,
+one install ran 1.8.0, a reinstall picked 1.8.2). Exporting the lock
+as constraints installs exactly the locked versions; uv keeps the
+constraints in the tool's receipt, so `uv tool upgrade` honors them
+too. Every pull logs the client versions it ran with, and the record
+keeps them per file.
+
 `--editable` runs the live source tree, so pulling new commits needs
-no reinstall (re-run with `--reinstall` only when dependencies
-change). `uv tool update-shell` wires up PATH if the shim isn't found.
+no reinstall. When `uv.lock` changes, re-run both commands with
+`--reinstall` added to the second. `uv tool update-shell` wires up
+PATH if the shim isn't found.
 
 Full command reference — selection patterns, model grouping, roles,
 re-pull/idempotency behavior, exit codes, gated-repo auth — in

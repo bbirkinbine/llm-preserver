@@ -54,12 +54,12 @@ def superseded_entry(**overrides) -> dict:
     return entry
 
 
-def test_record_schema_version_is_five() -> None:
-    assert RECORD_SCHEMA_VERSION == 5
+def test_record_schema_version_is_at_least_five() -> None:
+    assert RECORD_SCHEMA_VERSION >= 5
 
 
-def test_a_new_record_declares_schema_version_five(sample_record_dict) -> None:
-    assert ModelRecord(**sample_record_dict()).record_schema_version == 5
+def test_a_new_record_declares_the_current_schema_version(sample_record_dict) -> None:
+    assert ModelRecord(**sample_record_dict()).record_schema_version == RECORD_SCHEMA_VERSION
 
 
 def test_a_plain_file_entry_is_not_superseded() -> None:
@@ -158,11 +158,13 @@ def test_a_superseded_entry_round_trips_through_save_and_load(
     assert copy.revision == OLD_REVISION
 
 
-def test_a_saved_superseded_record_claims_v5_on_disk(tmp_path: Path, sample_record_dict) -> None:
+def test_a_saved_superseded_record_claims_at_least_v5_on_disk(
+    tmp_path: Path, sample_record_dict
+) -> None:
     save_record(ModelRecord(**record_with_superseded_copy(sample_record_dict)), tmp_path)
 
     on_disk = json.loads((tmp_path / RECORD_FILENAME).read_text(encoding="utf-8"))
-    assert on_disk["record_schema_version"] == 5
+    assert on_disk["record_schema_version"] >= 5
     copy = on_disk["artifacts"][0]["files"][1]
     assert copy["superseded_from"] == OLD_PATH
     assert copy["superseded_on"] == "2026-11-20"

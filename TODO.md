@@ -29,9 +29,26 @@ Check items off as they ship; update when priorities shift.
   green. A changed file named with `[` or `*` would get a `--replace`
   pattern that matches nothing, or more than intended. Add a test with a
   glob-metacharacter filename to the 0027 hint tests.
-- [ ] **`hub/client.py` is at exactly 300 lines** (2026-11-29, spec
-  0028). Split it before the next change lands there, e.g. the
-  discovery methods into their own module.
+- [ ] **`hub/client.py` is at 297 lines** (2026-12-10, spec 0030).
+  Spec 0030's pass 0 moved the discovery bodies to `hub/metadata_calls.py`,
+  and its new `download_plain_http` / `requested_transport` filled the room
+  back up. Split before the next change lands there, e.g. the download
+  methods into `hub/downloads.py`. Keep every `hf_hub_download` /
+  `try_to_load_from_cache` call site where the contract tests patch it.
+- [ ] **Plain HTTP by default for network-mounted archives** (queued
+  2026-12-10 from spec 0030 / issue #85; a declared non-goal there).
+  Xet produced a different wrong hash on each attempt at the same shard
+  writing to a CIFS share, and plain HTTP was correct. Spec 0030 retries
+  a mismatched file once over plain HTTP; this would avoid Xet up front
+  when staging sits on a network filesystem. Needs platform-specific
+  detection (`statfs` `f_fstypename` on macOS, `/proc/mounts` on Linux)
+  and a policy decision on the throughput cost. `HF_HUB_DISABLE_XET=1`
+  covers it by hand today.
+- [ ] **Controlled Xet-to-CIFS test** (human, hardware; issue #85). Pull
+  the same large Xet-backed shard to local disk and to the CIFS share
+  with hf-xet 1.8.2, several times each, to separate an Xet regression
+  from SMB backpressure. The record's per-file `client_versions` (spec
+  0030) say which archived files came through which client.
 - [ ] **A hash-less file moved in just before a crash blocks the
   re-run** (found 2026-11-20 by the spec 0027 review tests; predates
   0027). The move phase moves files one at a time and writes the
@@ -141,7 +158,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0030) — pick one
+## Next spec (0031) — pick one
 
 - [ ] **Runtime views, later phases** (spec 0002; phase 1 shipped,
   PR #20 — see Shipped): LM Studio / llama.cpp / vLLM adapters over
@@ -191,6 +208,29 @@ queue entry did **not** make the spec and stay open here:
   practice, drop the heuristic entirely.
 
 ## Shipped
+
+- 0030 Xet integrity fallback (issue #85, PR #86): a large pull
+  to a CIFS archive got a different wrong SHA-256 from Xet on each
+  attempt at one 12.5 GB shard, and the hash gate kept both out. Now
+  `hf-xet` is a direct dependency (`>=1.8.2,<1.9`, locked 1.8.2) and the
+  README install exports `uv.lock` as constraints, so a tool install
+  runs the locked clients (a control install drifted 17 packages).
+  Every transferring pull logs the client versions; each newly fetched
+  file records `transport` and `client_versions` (record schema v6).
+  The transport is `client-default`, never `xet`, because the client
+  picks Xet inside the call and nothing public reveals it; `http` when
+  the tool forced plain HTTP; `http-fallback` for a retried file;
+  `unknown` for bytes from an earlier process. A mismatch on the
+  default path, or in bytes reused from staging or the local cache on
+  any pull, is discarded and re-fetched once over plain HTTP with
+  `force_download=True` (without it the client copies the same corrupt
+  cache file back). Over 50 GB there is no plain-HTTP path, so the stop
+  says the fallback is unavailable. Review round found the compatibility
+  workflow running neither new contract file (missing `\`, pinned by a
+  substring check), a dropped link on the retry escaping as a traceback,
+  and an exit-2 message claiming `hf-xet` was missing when it was not.
+  24 guard mutations, all killed. 2,786 tests. Owed: a live pull to the
+  CIFS archive.
 
 - 0029 capped pulls defer over-limit files (PR #81): a capped pull
   no longer refuses when its selection holds files over the client's

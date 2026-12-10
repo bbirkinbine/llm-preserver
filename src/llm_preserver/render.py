@@ -70,6 +70,21 @@ def _file_cell(entry: FileEntry) -> str:
     )
 
 
+def _transport_cell(entry: FileEntry) -> str:
+    """The Transport cell: how the bytes were requested, and with what client.
+
+    Schema v6 (spec 0030). ``unknown`` when the record does not say, so
+    a pre-v6 or reused file never reads as if its transport were known.
+    """
+    if entry.transport is None:
+        return _UNKNOWN
+    versions = entry.client_versions
+    if versions is None:
+        return entry.transport
+    hf_xet = "not installed" if versions.hf_xet is None else versions.hf_xet
+    return _cell(f"{entry.transport} (huggingface_hub {versions.huggingface_hub}, hf_xet {hf_xet})")
+
+
 def _artifact_section(artifact: ArtifactEntry) -> list[str]:
     """Render one artifact as a markdown section."""
     lines = [
@@ -85,13 +100,13 @@ def _artifact_section(artifact: ArtifactEntry) -> list[str]:
     ]
     if artifact.files:
         lines += [
-            "| File | SHA256 | Size (bytes) | Source | Provenance | Revision |",
-            "| --- | --- | --- | --- | --- | --- |",
+            "| File | SHA256 | Size (bytes) | Source | Provenance | Revision | Transport |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
         ]
         lines += [
             f"| {_file_cell(entry)} | {_value(entry.sha256)} "
             f"| {_value(entry.size)} | {entry.source} | {_value(entry.provenance)} "
-            f"| {_value(entry.revision)} |"
+            f"| {_value(entry.revision)} | {_transport_cell(entry)} |"
             for entry in artifact.files
         ]
         lines.append("")
