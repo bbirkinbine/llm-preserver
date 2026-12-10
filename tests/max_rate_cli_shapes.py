@@ -71,8 +71,19 @@ def lines_of(result: Any) -> list[str]:  # Any: click Result
 
 
 def cap_info_lines(lines: list[str]) -> list[str]:
-    """The criterion 4 INFO line(s): package-logger INFO naming Xet."""
-    return [line for line in lines if line.startswith(INFO_PREFIX) and "xet" in line.lower()]
+    """The criterion 4 INFO line(s): package-logger INFO naming Xet.
+
+    Spec 0030's client-version line (``hugging face client: ... hf_xet``)
+    also names Xet and prints on every transferring pull; it is not the
+    cap line, so it is excluded here.
+    """
+    return [
+        line
+        for line in lines
+        if line.startswith(INFO_PREFIX)
+        and "xet" in line.lower()
+        and "hugging face client:" not in line
+    ]
 
 
 def sole(found: list[str], what: str, lines: list[str]) -> str:

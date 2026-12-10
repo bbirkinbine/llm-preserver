@@ -50,6 +50,10 @@ class ProgressSnapshot:
         copied_files: Files the client copied from the local Hugging
             Face cache instead of the network.
         copied_bytes: Declared bytes of those copied files.
+        discarded_bytes: Network bytes of attempts that failed the
+            SHA-256 gate and were re-fetched (spec 0030). Counted in
+            ``network_bytes`` (the link carried them) but not in
+            ``done_bytes`` (they are not part of the pull's result).
     """
 
     total: int
@@ -70,6 +74,7 @@ class ProgressSnapshot:
     now: float
     copied_files: int = 0
     copied_bytes: int = 0
+    discarded_bytes: int = 0
 
 
 def _byte_count(value: object) -> int | None:
@@ -108,6 +113,7 @@ class PullProgress:
         self._reused_bytes = 0
         self._copied_files = 0
         self._copied_bytes = 0
+        self._discarded = 0
         self._adopted = 0
         self._hash_done = 0
         self._hash_total: int | None = None
@@ -206,6 +212,23 @@ class PullProgress:
         with self._lock:
             self._hash_done += count
 
+    def restart_file(self) -> None:
+        """Start the file in flight over after its bytes were discarded.
+
+        Spec 0030: a download that failed the SHA-256 gate is re-fetched
+        over plain HTTP. The failed attempt's network bytes move to
+        ``discarded_bytes``, so progress counts the file once; the retry
+        comes from the network, so it is never credited as reused or
+        copied.
+        """
+        with self._lock:
+            self._discarded += self._file_network
+            self._file_network = 0
+            self._already_staged = False
+            self._cached_locally = False
+            self._hash_done = 0
+            self._hash_total = None
+
     def finish_file(self, archived_bytes: int) -> None:
         """Close out the file in flight.
 
@@ -244,7 +267,7 @@ class PullProgress:
                 path=self._path,
                 phase=self._phase,
                 network_bytes=network,
-                done_bytes=network + self._credited,
+                done_bytes=max(network - self._discarded, 0) + self._credited,
                 archived_bytes=self._archived,
                 reused_files=self._reused_files,
                 reused_bytes=self._reused_bytes,
@@ -255,4 +278,5 @@ class PullProgress:
                 now=self._clock(),
                 copied_files=self._copied_files,
                 copied_bytes=self._copied_bytes,
+                discarded_bytes=self._discarded,
             )

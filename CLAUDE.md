@@ -1280,7 +1280,36 @@ parallelize only with partitioned file ownership.
   that sets a 1 B/s cap with real sleeps hangs the run, so mutation
   scripts need per-run timeouts. `hub/client.py` is at exactly 300
   lines (queued in TODO). 2,560 tests.
-- **Next spec (0030): pick from TODO.md** — smoke test, spec 0002's
+- **Session 36 (2026-12-10, PR pending): spec 0030 Xet integrity
+  fallback, issue #85.** Trigger: a CIFS-backed pull got a *different*
+  wrong SHA-256 from Xet on each attempt at one 12.5 GB shard. Xet
+  logged nothing, and the hash gate kept both out. The lock said hf-xet
+  1.6.0 while the tool ran 1.8.0: `uv tool install` ignores `uv.lock`.
+  Shipped: a direct `hf-xet>=1.8.2,<1.9` pin with a lock-honoring README
+  install; versions logged per pull and recorded per file (schema v6);
+  one plain-HTTP retry per mismatched file. Brian's calls: range plus
+  lock-honoring install, not `==` pins (keeps spec 0022's floor/latest
+  matrix); record plus log; automatic retry with no new flag; and from
+  the review round, re-fetch *reused* bytes even on a plain-HTTP pull.
+  Hard-won facts:
+  - **The tool cannot know the client used Xet.** The choice happens
+    inside `hf_hub_download` from a HEAD the tool never sees, so the
+    label is `client-default`, never `xet`. What it *can* know is when
+    Xet is off: a cap, `HF_HUB_DISABLE_XET`, or no `hf-xet`
+    distribution.
+  - **A retry needs `force_download=True`.** Without it local-dir mode
+    copies the file back from the global cache, so the "retry" hands
+    back the same corrupt bytes and never touches the network.
+  - **`force_download` wraps a failed HEAD in a bare `ValueError`**
+    ("Force download failed…"), with the real error as `__cause__`.
+    Map by cause, or a dropped link during recovery is a traceback.
+  - **A workflow pin test must parse the shell command**, not search
+    the file: the new contract files sat on lines the `\` continuation
+    never reached, and the substring test passed. Both reviewers found
+    it.
+  - `client.py` is at 297 lines again (queued in TODO).
+  Owed: a live pull to the CIFS archive. Next spec (0031): pick from
+  TODO.md — smoke test, spec 0002's
   later adapter phases (LM Studio / llama.cpp / vLLM), or the remaining
   TUI nice-to-haves (arrow-key highlight, type-to-filter, match
   preview). Also queued from live use:
@@ -1292,7 +1321,8 @@ parallelize only with partitioned file ownership.
   `0019` shipped; `0020` shipped (PR #36); `0021` shipped (PR #39);
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
   `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
-  shipping (PR #79); `0028` shipping (PR #80); `0029` shipping (PR #81).
+  shipping (PR #79); `0028` shipping (PR #80); `0029` shipping (PR #81); `0030`
+  shipping (PR pending).
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to

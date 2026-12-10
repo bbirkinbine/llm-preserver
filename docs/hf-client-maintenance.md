@@ -10,6 +10,15 @@ version. It may advance within 1.x without raising the declared minimum. Raise
 the minimum only for a security fix, a newly used API, or an explicit decision
 to end support for older clients.
 
+`hf-xet` is a direct dependency bounded to one minor line, `>=1.8.2,<1.9`
+(spec 0030, issue #85), under the same platform marker `huggingface-hub` uses
+for it. Before #85 it arrived only through `huggingface-hub`'s own `>=1.6.0,<2`
+requirement, and a fresh `uv tool install` ran 1.8.0, then 1.8.2, while the
+lock said 1.6.0. Moving to a new hf-xet minor line is a deliberate change:
+widen the bound, relock, and run the contracts below. The README install
+exports the lock as constraints, so the tool runs the locked versions; every
+pull logs them, and each newly fetched file records them.
+
 ## Qualify a proposed update
 
 Use a dedicated dependency-update branch. Before changing the lock, read every
@@ -93,6 +102,20 @@ fake endpoint that offers Xet) and `tests/test_hf_client_rate_contract.py`:
   `constants.MAX_HTTP_DOWNLOAD_SIZE`; the tool recognizes it by that text and
   turns it into a clean exit 2. A reworded message turns it back into a
   traceback.
+
+The plain-HTTP retry after a SHA-256 mismatch (spec 0030) adds two more,
+pinned by `tests/test_hf_client_http_retry_contract.py`:
+
+- **Xet is chosen only when `xet_file_data is not None and
+  is_xet_available()`** inside `_download_to_tmp_and_move`, and
+  `is_xet_available()` is `HF_HUB_DISABLE_XET` plus a metadata lookup for an
+  `hf_xet` distribution. Turning the constant on for the call forces plain
+  HTTP; `requested_transport` mirrors the same two facts without importing
+  `hf_xet`.
+- **`force_download=True` bypasses local copies in local-dir mode.** Without
+  it the client returns a staged file whose etag matches, or copies one from
+  the global cache, so a "retry" could hand back the same corrupt bytes and
+  never touch the network.
 
 The throttling bar also subclasses the client's own `utils.tqdm`, relying on
 `_create_progress_bar` giving such a subclass the default bar's disable logic.

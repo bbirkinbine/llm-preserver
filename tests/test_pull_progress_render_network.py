@@ -162,9 +162,11 @@ def test_copying_phase_path_is_scrubbed_to_one_line() -> None:
 
 
 def test_snapshot_copied_fields_are_last_and_default_to_zero() -> None:
+    # Spec 0030 appends discarded_bytes after them, also defaulted, so
+    # positional construction from before either spec keeps working.
     fields = dataclasses.fields(ProgressSnapshot)
-    assert [f.name for f in fields[-2:]] == ["copied_files", "copied_bytes"]
-    assert [f.default for f in fields[-2:]] == [0, 0]
+    assert [f.name for f in fields[-3:]] == ["copied_files", "copied_bytes", "discarded_bytes"]
+    assert [f.default for f in fields[-3:]] == [0, 0, 0]
 
 
 def test_summary_adds_the_copied_clause_when_files_came_from_the_cache() -> None:

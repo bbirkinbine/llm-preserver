@@ -221,7 +221,9 @@ def test_compatibility_matrix_covers_floor_and_latest_1x_and_prints_versions() -
     install_runs = [
         step["run"] for step in steps if "install locked project" in step.get("name", "").lower()
     ]
-    assert install_runs == ['uv sync --locked\nuv pip install --upgrade "${{ matrix.package }}"\n']
+    assert install_runs == [
+        'uv sync --locked\nuv pip install --upgrade "${{ matrix.package }}" "hf-xet>=1.8.2,<1.9"\n'
+    ]
     post_override_runs = [step["run"] for step in steps if "uv run" in step.get("run", "")]
     assert post_override_runs
     assert all("uv run --no-sync" in run for run in post_override_runs)
