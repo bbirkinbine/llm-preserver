@@ -1,6 +1,6 @@
 # 0030 — Pin the Xet client, record transports, retry over HTTP after a mismatch
 
-**Status:** shipping (PR pending; live pull to a CIFS archive owed)
+**Status:** shipping (PR #86; live pull to a CIFS archive owed)
 **Last updated:** 2026-12-10
 **Issue:** #85
 

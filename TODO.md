@@ -209,7 +209,7 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
-- 0030 Xet integrity fallback (issue #85, PR pending): a large pull
+- 0030 Xet integrity fallback (issue #85, PR #86): a large pull
   to a CIFS archive got a different wrong SHA-256 from Xet on each
   attempt at one 12.5 GB shard, and the hash gate kept both out. Now
   `hf-xet` is a direct dependency (`>=1.8.2,<1.9`, locked 1.8.2) and the

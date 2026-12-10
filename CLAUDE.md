@@ -1280,7 +1280,7 @@ parallelize only with partitioned file ownership.
   that sets a 1 B/s cap with real sleeps hangs the run, so mutation
   scripts need per-run timeouts. `hub/client.py` is at exactly 300
   lines (queued in TODO). 2,560 tests.
-- **Session 36 (2026-12-10, PR pending): spec 0030 Xet integrity
+- **Session 36 (2026-12-10, PR #86): spec 0030 Xet integrity
   fallback, issue #85.** Trigger: a CIFS-backed pull got a *different*
   wrong SHA-256 from Xet on each attempt at one 12.5 GB shard. Xet
   logged nothing, and the hash gate kept both out. The lock said hf-xet
@@ -1322,7 +1322,7 @@ parallelize only with partitioned file ownership.
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
   `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
   shipping (PR #79); `0028` shipping (PR #80); `0029` shipping (PR #81); `0030`
-  shipping (PR pending).
+  shipping (PR #86).
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to
