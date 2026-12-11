@@ -865,6 +865,14 @@ not recognize as merged.
   decision, unless Brian asks. Broke twice: an August hardening spec,
   and spec 0031's pass 1, where two rounds of tamper-resistance fixes
   and a security re-review displaced the feature.
+- **When review rounds on one heuristic trade misses for false
+  positives, propose a scope cut, not another round.** Ask what the
+  heuristic protects in this personal tool and whether the feature
+  needs that input at all; a deferred flag costs nothing, a no-override
+  heuristic over text the user cannot edit costs every pairing it
+  wrongly blocks. Broke on spec 0033 (Brian, 2026-12-11): three rounds
+  of secret-scanner fixes for `--patch`/`--copy` until Brian asked what
+  they had to do with the goal; no real pairing needed either flag.
 
 ## Asserting on CLI output in tests
 
