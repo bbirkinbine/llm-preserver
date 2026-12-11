@@ -464,8 +464,8 @@ work.
   and the `v0.2.0` tag are owed after merge. Spec 0032 (migrate keeps
   local derivatives, raises a stale marker) shipped in PR #91; running
   `migrate` on the owner's archive is owed after merge, then
-  `sources add` there. The next free spec number is
-  0033.
+  `sources add` there. Spec 0033 (pairings) is shipping (plan
+  approved 2026-12-11) on `spec-0033-pairings`. The next free spec number is 0034.
 - **Releases** (Brian, 2026-12-10): hand-tagged SemVer, annotated
   `v`-prefixed tags plus a GitHub Release, staying 0.x. Bump MINOR when
   the archive format or a command group changes, PATCH for fixes. No
@@ -481,7 +481,7 @@ work.
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
   `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
   shipping (PR #79); `0028` shipping (PR #80); `0029` shipping (PR #81); `0030`
-  shipping (PR #86); `0031` shipped (PR #90); `0032` shipped (PR #91).
+  shipping (PR #86); `0031` shipped (PR #90); `0032` shipped (PR #91); `0033` shipping.
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to

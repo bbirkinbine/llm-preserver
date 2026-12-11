@@ -191,7 +191,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0033) — pick one
+## Next spec (0034) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -203,7 +203,9 @@ structure versioned, every cross-link pinned).
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
   existing CLI, not a hand-built forge API client.
-- [ ] **Pairings** (ADR 0004 follow-on 2): `pair add` with every model
+- [ ] **Pairings** — now spec 0033
+  ([`docs/specs/0033-pairings.md`](docs/specs/0033-pairings.md), shipping
+  2026-12-11). ADR 0004 follow-on 2: `pair add` with every model
   file and its role, patch, verbatim launch line, copied template
   files, the secret scan, and the pre-store check; `status` / `show`
   marks for unpaired models and unproven pairings.
@@ -708,6 +710,10 @@ queue entry did **not** make the spec and stay open here:
 
 ## Smaller items (from live use)
 
+- [ ] **Record sync failures in `sources.json`** (from spec 0033's
+  plan, 2026-12-11): `status`'s engine section can say "last synced"
+  but not "the last sync failed", because only successes are stored.
+  Needs a `sources.json` schema bump (entries are `extra="forbid"`).
 - [ ] **`discover` should say when a repo keeps models on other
   branches** (queued from spec 0024, 2026-10-20). Discover's handoff
   pulls the default branch, which for `turboderp/GLM-5.3-Flash-exl3`
