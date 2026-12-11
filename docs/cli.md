@@ -1775,6 +1775,43 @@ Any `sources/<host>/<owner>/<repo>.git` directory that `sources.json`
 does not declare is listed as `undeclared` (an interrupted `add`
 leaves one) and never deleted.
 
+### Using an archived source
+
+Each source is a **bare** repo: git's complete history and objects,
+with no checked-out files. `git status` inside one says it needs a work
+tree; that is expected. Its `HEAD` names the upstream's default branch,
+so plain `git log` works there. `HEAD` is set after every fetch (`add`,
+`sync`, and the submodule fetches of `pin`); a repo added before this
+was fixed is repaired by its next real `sync` (`sync --plan` fetches
+nothing, so it repairs nothing).
+
+Reading in place is always safe:
+
+```bash
+cd <archive>/sources/github.com/ggml-org/llama.cpp.git
+git log --oneline                           # the default branch
+git branch -a; git tag                      # everything fetched
+git for-each-ref refs/llm-preserver/pinned  # your pins
+git show <40-hex-sha>:README.md            # a file at a commit, no checkout
+```
+
+To build or run a version, **clone it out** of the archive. No network
+is needed. Pins are not on any branch, so fetch them by name:
+
+```bash
+git clone --no-checkout <archive>/sources/github.com/ggml-org/llama.cpp.git ~/src/llama.cpp
+cd ~/src/llama.cpp
+git fetch origin 'refs/llm-preserver/pinned/*:refs/pinned/*'
+git checkout <40-hex-sha>
+```
+
+The clone is an ordinary repo whose `origin` is the archive.
+
+Do not write inside an archived repo: `git config`, `git remote add`,
+`git worktree add`, or `git fetch` there either add config, which makes
+the tool refuse that repo (see the repo-config check below), or write
+files into the archive. Clone out instead.
+
 ### `--json`, `--plan`, and agents
 
 Every `sources` command takes `--json` (ADR 0005). It then writes
