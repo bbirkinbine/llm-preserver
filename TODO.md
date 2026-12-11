@@ -274,6 +274,17 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0034 Source upkeep (PR #94): `sources sync` records a failed sync
+  (`last_sync_failure`) and `status`, `sources list`, and `show` say
+  so; fetches stay packed (`-c fetch.unpackLimit=1`); `pair list`
+  prints the note; `verify` checks a pairings-only archive.
+  `sources.json` (schema 2) and `pairing.json` gain
+  `min_reader_version`: newer files within it are read, never
+  rewritten (ADR 0004 rule 12 amended). Closes the three smaller items
+  "verify skips pairings on an empty archive", "keep source repos
+  packed", and "record sync failures". Every host using the archive
+  upgrades once after merge.
+
 - 0033 Pairings (PR #93): `pair add` records which engine commit (and
   dependency commits) ran which archived model files, with a verbatim
   launch line and note, after checking every file against its record
@@ -743,17 +754,6 @@ queue entry did **not** make the spec and stay open here:
   `status` or git: `git repack -a -d --keep-unreachable` (or
   `--geometric`) under the repo claim, never dropping an object.
 
-- [ ] **verify skips pairings on an empty archive** (spec 0033 docs
-  sweep, 2026-12-11): with no models and no `sources/`, verify prints
-  "archive is empty" and returns before the pairing checks, so
-  pairings left after every model was deleted by hand go unchecked.
-- [ ] **Keep source repos packed** (spec 0033 review, 2026-12-11):
-  source repos run with `gc.auto=0` and fetch with
-  `--no-auto-maintenance`, so fetches under git's `fetch.unpackLimit`
-  (100 objects) leave loose objects that are never repacked, and
-  `status`'s engine-section size walk grows with them on a NAS.
-  Candidate: `fetch.unpackLimit=1` in the tool's repo config (needs
-  the repo-config allowlist and a re-apply for existing repos).
 - [ ] **`pull --replace` of a paired file** (spec 0033, 2026-12-11):
   the old bytes survive as a superseded copy, which keeps the pairing
   verifiable, but nothing tells the user the replace moved a paired
@@ -765,10 +765,6 @@ queue entry did **not** make the spec and stay open here:
   partial implementation (git apply check on a bare repo with a temp
   index, binary-hunk decoding) was written and dropped; the spec's
   history has the design.
-- [ ] **Record sync failures in `sources.json`** (from spec 0033's
-  plan, 2026-12-11): `status`'s engine section can say "last synced"
-  but not "the last sync failed", because only successes are stored.
-  Needs a `sources.json` schema bump (entries are `extra="forbid"`).
 - [ ] **`discover` should say when a repo keeps models on other
   branches** (queued from spec 0024, 2026-10-20). Discover's handoff
   pulls the default branch, which for `turboderp/GLM-5.3-Flash-exl3`

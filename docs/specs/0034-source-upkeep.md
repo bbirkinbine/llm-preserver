@@ -1,6 +1,6 @@
 # 0034 — Source upkeep
 
-**Status:** shipping
+**Status:** shipped (PR #94)
 **Last updated:** 2026-12-11
 **Depends on:** 0031, 0033
 
