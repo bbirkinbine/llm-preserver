@@ -199,14 +199,6 @@ follows the ADR 0005 agent-first contract (`--json`, no prompts,
 `--plan`) from its first version, and ADR 0004 rule 12 (every
 structure versioned, every cross-link pinned).
 
-- [ ] **Engine sources** — now spec 0031
-  ([`docs/specs/0031-engine-sources.md`](docs/specs/0031-engine-sources.md),
-  shipping 2026-12-10). ADR 0004 follow-on 1: `sources add` /
-  `sources sync` into bare repos under `sources/`, no pruning,
-  `sources pin` with submodule closure, `sources list`, `verify`
-  coverage (`git fsck`, pinned commits resolve), the archive marker
-  bump to 3, and the typed reference model. Plain `git` only: LFS, wiki, and release assets deferred by
-  the ADR 0004 rule 3 amendment (2026-12-10).
 - [ ] **Release assets for engine sources** (deferred by the ADR 0004
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
@@ -273,6 +265,17 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0031 Engine sources (PR #90, v0.2.0): a `sources` command group
+  keeps an engine's source repos as plain bare git repos under
+  `sources/`. `add` / `sync` fetch every branch and tag over anonymous
+  HTTPS and never prune; `pin` keeps an exact commit at
+  `refs/llm-preserver/pinned/<sha>` and follows its HTTPS submodules,
+  listing the rest with reasons; `list` reads locally; `verify` runs
+  `git fsck` and checks every pin. Marker 3 with `min_reader_version`
+  2 splits the read gate from the write gate. Agent-first per ADR 0005
+  (`--json` envelope, `--plan`, no prompts). Plain git only: LFS, wiki,
+  and release assets deferred. Live run on a network-share archive
+  still owed.
 - 0030 Xet integrity fallback (issue #85, PR #86): a large pull
   to a CIFS archive got a different wrong SHA-256 from Xet on each
   attempt at one 12.5 GB shard, and the hash gate kept both out. Now

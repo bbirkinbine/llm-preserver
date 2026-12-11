@@ -1,6 +1,6 @@
 # 0031 — Engine Sources
 
-**Status:** shipping
+**Status:** shipped (PR #90; live run on a network-share archive owed)
 **Last updated:** 2026-12-10
 
 ## Goal
