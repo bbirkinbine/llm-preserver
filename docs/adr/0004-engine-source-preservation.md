@@ -2,7 +2,9 @@
 
 **Status:** accepted
 **Last updated:** 2026-12-10 (accepted by Brian; rule 12, versioning and
-pinned cross-links, added at acceptance)
+pinned cross-links, added at acceptance; amended the same day before
+any implementation: rule 3 defers LFS, wiki, and release assets, so
+the tool drives plain `git` and no forge API)
 
 > **Scope note.** This ADR adds two areas to the archive and one kind of
 > record; it amends nothing in [ADR 0001](0001-model-storage.md) or
@@ -61,7 +63,8 @@ Two gaps remain even with models and source archived:
 - **A bare git copy misses some of a repo.** Git LFS objects, GitHub
   Release assets (some engines ship their only prebuilt CUDA wheels and
   kernels there), and the wiki (a separate `.wiki.git` repo) are not in
-  a clone. If the repo disappears, they go with it.
+  a clone. If the repo disappears, they go with it. (Rule 3, as
+  amended, accepts this gap for now.)
 - **Archived is not the same as runnable offline.** Engines and model
   code fetch files at load time: tokenizer files from the hub, tiktoken
   encodings, `trust_remote_code` modules (which can name another hub
@@ -76,8 +79,9 @@ Forces against:
   package indexes (PyPI, apt, the CUDA toolkit) can disappear too. This
   ADR accepts that risk by choice; it protects the parts that cannot be
   re-derived, not the parts an agent can reinstall or substitute.
-- **New outside dependencies.** The tool must drive `git`, `git lfs`
-  where LFS is wanted, and the forge's API for release assets.
+- **New outside dependencies.** The tool must drive `git`. Fetching
+  LFS objects or release assets would add `git lfs` and a forge API on
+  top; rule 3 defers both.
 - **A launch line is a secret surface.** Command lines and template
   directories can carry API keys or tokens.
 - **The deterministic stance still binds** (0000, "no LLM and no tool
@@ -99,10 +103,6 @@ records and checks; the human or the owner's agent declares.
   models/                                  # unchanged
   sources/sources.json                     # declared repos and options
   sources/<git-host>/<owner>/<repo>.git    # bare repo, full history
-  sources/<git-host>/<owner>/<repo>.wiki.git
-                                           # optional
-  sources/<git-host>/<owner>/<repo>.releases/<tag>/<asset>
-                                           # optional, sha256-manifested
   pairings/<owner>/<repo>/<YYYY-MM-DD>-<engine>[-N]/
       pairing.json                         # source of truth
       PAIRING.md                           # generated
@@ -126,16 +126,31 @@ newer engine versions are available offline. Fetches never prune, and
 the fetch refspec never touches the tool's own ref namespace. Integrity
 is git's object hashing, checked with `git fsck`.
 
-**3. Optional parts of a source are declared per repo.** A source can
-opt in to its LFS objects, its wiki, and its release assets. Release
-assets are fetched for the tags a pairing pins plus any tags declared;
-each asset is hashed into a manifest and locked like model payload.
-None is fetched by default, because some engines publish many
-gigabytes of assets per release.
+**3. The tool archives what `git` fetches, and nothing a forge adds.**
+*(Amended 2026-12-10, before implementation.)* The original rule let a
+source opt in to its LFS objects, its wiki, and its release assets.
+Those are deferred: the tool keeps git history and pins, and does not
+re-implement forge features (a releases API client, rate limits, asset
+manifests). The goal is that the archive holds what is needed to
+rebuild if the upstream disappears, and under this ADR's own boundary
+an agent rebuilds from source, which `git` alone preserves.
+
+- A wiki is a separate git repo. Anyone who wants it declares
+  `<repo>.wiki.git` as an ordinary source; it needs no special option.
+- LFS objects and release assets stay outside the archive. Engine repos
+  rarely use LFS. Release assets matter only for an engine whose
+  prebuilt wheels or kernels cannot be rebuilt from its source; if one
+  the owner depends on turns out to be such an engine, a later spec
+  adds assets (hashed and locked like model payload, through an
+  existing CLI rather than a hand-built API client) with its own
+  amendment here.
 
 **4. Pinning.** A pairing names full 40-hex commit SHAs only. Recording
 a pairing creates a local ref for that commit under
-`refs/tags/llm-preserver/pinned/...`, so it survives upstream
+`refs/llm-preserver/pinned/...` (outside `refs/tags/` and
+`refs/heads/`, so no fetch refspec can reach it; amended 2026-12-10
+before any pin was written, after review found that a tag namespace
+can be overwritten on a case-insensitive filesystem), so it survives upstream
 force-pushes and branch deletions. Submodule commits the pinned commit
 points to are pinned the same way, in their own repos.
 
@@ -188,8 +203,8 @@ decisions.
 **10. The archive reports what is not covered.** `status` marks every
 archived model that no pairing references and every pairing that is
 not `proven`. `verify` checks that every pinned commit still resolves,
-every repo passes `git fsck`, and every release asset, patch, and
-copied file matches its hash. Together they answer "which of my models
+every repo passes `git fsck`, and every patch and copied file matches
+its hash. Together they answer "which of my models
 could I not run if the internet went away."
 
 **11. The tool never chooses.** It does not pick an engine for a
@@ -205,8 +220,8 @@ reference each other and still be read after either side's format
 changes.
 
 - **Every on-disk structure carries an integer `schema_version`**:
-  `sources.json`, each `pairing.json`, each test result, each release
-  asset manifest, and the recipe block of a produced artifact. A tool
+  `sources.json`, each `pairing.json`, each test result, and the
+  recipe block of a produced artifact. A tool
   loads older versions and reports a newer one as newer, never as
   corrupt (the issue #69 precedent). Migrations are hand-written per
   bump, as ADR 0001 already requires.
@@ -222,9 +237,12 @@ changes.
   | --- | --- | --- |
   | `model-file` | model id + path | file SHA-256 |
   | `commit` | source repo | full 40-hex SHA |
-  | `release-asset` | source repo + tag + name | file SHA-256 |
   | `pairing` | pairing id (its dated directory) | `pairing.json` SHA-256 |
   | `produced` | `@namespace/name` + version | recipe SHA-256 |
+
+  A `release-asset` kind (source repo + tag + name, pinned by file
+  SHA-256) is reserved for the deferred work of rule 3; it is not
+  defined until that work lands.
 
   A reference never names a mutable target alone: no branch names, no
   "latest", no unpinned model id.
@@ -240,8 +258,7 @@ Easier:
 
 - An upstream deletion or force-push no longer strands an archived
   model: every commit that ran it is held locally, with its local
-  changes, its launch settings, and optionally its prebuilt release
-  assets.
+  changes, and its launch settings.
 - Newer engine versions are available offline, so an agent rebuilding
   later can try a newer commit and fall back to the pinned one.
 - Load-time downloads surface while the internet still exists, as a
@@ -254,12 +271,11 @@ Harder:
 - **Prerequisites are not preserved.** Python packages, system
   packages, drivers, and toolchains are reinstalled from their own
   sources at rebuild time. If one disappears, the agent must find a
-  substitute or build it from source; the archive will not have it,
-  unless it was a release asset of a declared source.
-- **More outside dependencies.** `git` becomes a documented
-  prerequisite with a minimum version; LFS needs `git lfs`; release
-  assets need the forge's API, with its rate limits for anonymous
-  callers.
+  substitute or build it from source; the archive will not have it.
+  Prebuilt release assets are in this group too until rule 3's
+  deferred work lands.
+- **A new outside dependency.** `git` becomes a documented
+  prerequisite with a minimum version. No forge API and no `git lfs`.
 - **The tool now runs a process.** The offline test executes a
   declared command on the host. It must be bounded (timeout, no
   network, no writes into the archive), and it needs the hardware the
@@ -270,20 +286,23 @@ Harder:
   adversarial tests, not one regex.
 - **Patches rot.** A saved diff applies to its pinned commit, not to a
   newer upstream.
-- **Older tools lose write access.** The archive marker bump (rule 12)
-  stops a pre-0004 tool from pulling or removing in the archive until
-  it is upgraded; reading still works.
+- **Older tools lose access.** The archive marker bump (rule 12)
+  stops a tool released before it from running *any* command on the
+  archive, reads included, because the existing gate refuses every
+  command on a newer marker. *(Corrected 2026-12-10: the accepted text
+  said reading still works, which the gate did not allow.)* Spec 0031
+  adds a `min_reader_version` to the marker so tools from then on can
+  keep reading after later bumps, and the `v0.1.0` tag is the
+  reinstallable tool for an archive still at marker 2.
 - **Reverse lookups cost a scan.** Deriving "what references this" on
   each `remove` or `show` walks every pairing and recipe. That is cheap
   at archive scale (hundreds of records), and it is the price of never
   storing a link twice.
-- **Storage for release assets** can rival the models for engines that
-  ship large prebuilt wheels; that is why they are opt-in per repo.
 
 Follow-on work (feature specs, in order):
 
 1. **Sources** — `sources add` / `sources sync`, no pruning, submodule
-   repos, optional LFS / wiki / release assets, `verify` coverage, the
+   repos, pinning, `verify` coverage, the
    archive marker bump to 3, and the reference model of rule 12.
 2. **Pairings** — record schema with multiple model files and roles,
    `pair add` with the pre-store check, pinning, patches, launch line
@@ -328,3 +347,10 @@ file to be archived.
 - **Let the tool infer which engine a model needs** (from format or
   host state). Rejected under the deterministic stance: the agent or
   human declares, the tool checks.
+- **Fetch LFS objects, the wiki, and release assets from the first
+  version** (the original rule 3). Deferred at the 2026-12-10
+  amendment: it meant re-implementing forge features (a releases API
+  client with pagination and anonymous rate limits, asset manifests, a
+  wiki special case) for parts an agent rebuilding from source does not
+  need. Plain `git` covers the preservation goal; the deferred parts
+  can return one at a time if a real engine needs them.

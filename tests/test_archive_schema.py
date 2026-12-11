@@ -1,5 +1,9 @@
 """Tests for the archive marker's schema version — spec 0017 pass 1.
 
+Retargeted by spec 0031: the marker is now 3 over layout 2, and ``init``
+writes ``min_reader_version``. The read/write gate split itself is
+pinned in ``test_archive_marker_gates.py``.
+
 ADR 0003 moves both version numbers: archive ``schema_version`` 1 -> 2,
 because a tool that only knows the nested layout must refuse a
 converted archive rather than misread it.
@@ -34,11 +38,17 @@ def write_marker(root: Path, version: int) -> None:
     )
 
 
-def test_archive_schema_version_is_two() -> None:
-    # Raised in the pass that makes `pull` write one-directory-per-repo
-    # (adjudicated 2026-08-11): a marker claiming v2 over v1 content
-    # would be worse than no marker at all.
-    assert SCHEMA_VERSION == 2
+def test_archive_schema_version_is_three_over_layout_two() -> None:
+    # Spec 0031 bumps the marker to 3 for sources/ (ADR 0004 rule 12);
+    # the models/ layout stays at ADR 0003's 2, the only version
+    # migrate may stamp (criterion 6a). Imported from the planned
+    # archive_marker module, where the plan moves the marker code.
+    from llm_preserver.archive_marker import LAYOUT_VERSION
+    from llm_preserver.archive_marker import SCHEMA_VERSION as MARKER_SCHEMA_VERSION
+
+    assert MARKER_SCHEMA_VERSION == 3
+    assert SCHEMA_VERSION == MARKER_SCHEMA_VERSION  # still re-exported by archive
+    assert LAYOUT_VERSION == 2
 
 
 def test_init_writes_a_marker_at_the_current_schema(tmp_path: Path) -> None:
@@ -47,6 +57,9 @@ def test_init_writes_a_marker_at_the_current_schema(tmp_path: Path) -> None:
     marker = json.loads((tmp_path / MARKER_FILENAME).read_text(encoding="utf-8"))
 
     assert marker["schema_version"] == SCHEMA_VERSION
+    # A fresh archive holds nothing a marker-2 reader cannot read
+    # (spec 0031 criterion 6a).
+    assert marker.get("min_reader_version") == 2
 
 
 def test_an_archive_marked_newer_than_this_tool_is_still_refused(tmp_path: Path) -> None:

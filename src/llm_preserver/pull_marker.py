@@ -83,8 +83,16 @@ def read_marker_bytes(marker: Path) -> bytes | None:
         os.close(fd)
 
 
-def read_holder(marker: Path, repo_id: str) -> Holder | None:
+def marker_noun(activity: str) -> str:
+    """What a message calls the marker: "pull marker" for a pull, else "claim marker"."""
+    return "pull marker" if activity == "pull" else "claim marker"
+
+
+def read_holder(marker: Path, repo_id: str, *, activity: str = "pull") -> Holder | None:
     """The marker in the way, validated; None when it has just gone.
+
+    ``activity`` names what wanted the claim ("pull", "sync", ...) in
+    every message (spec 0031 criterion 9c).
 
     Raises:
         PullInProgressError: Unreadable, a symlink, or not this shape —
@@ -93,22 +101,22 @@ def read_holder(marker: Path, repo_id: str) -> Holder | None:
     try:
         raw = read_marker_bytes(marker)
     except NotRegularFileError as exc:
-        raise _malformed(marker, repo_id, "not a regular file") from exc
+        raise _malformed(marker, repo_id, "not a regular file", activity) from exc
     except OSError as exc:
         if exc.errno == errno.ELOOP:  # O_NOFOLLOW met a symlink
-            raise _malformed(marker, repo_id, "a symlink") from exc
-        raise _unreadable(marker, repo_id, exc.strerror or str(exc)) from exc
+            raise _malformed(marker, repo_id, "a symlink", activity) from exc
+        raise _unreadable(marker, repo_id, exc.strerror or str(exc), activity) from exc
     if raw is None:
         return None
     if len(raw) > _MAX_MARKER_BYTES:
-        raise _malformed(marker, repo_id, "implausibly large")
+        raise _malformed(marker, repo_id, "implausibly large", activity)
     try:
         loaded = json.loads(raw)
     except (ValueError, RecursionError) as exc:  # RecursionError: older json decoders
-        raise _malformed(marker, repo_id, "not JSON") from exc
+        raise _malformed(marker, repo_id, "not JSON", activity) from exc
     holder = _parse_holder(raw, loaded)
     if holder is None:
-        raise _malformed(marker, repo_id, "not a marker this tool wrote")
+        raise _malformed(marker, repo_id, "not a marker this tool wrote", activity)
     return holder
 
 
@@ -149,15 +157,17 @@ def _parse_holder(raw: bytes, loaded: object) -> Holder | None:
     return Holder(raw, hostname, pid, started)
 
 
-def _malformed(marker: Path, repo_id: str, reason: str) -> PullInProgressError:
+def _malformed(marker: Path, repo_id: str, reason: str, activity: str) -> PullInProgressError:
     return PullInProgressError(
-        f"the pull marker at {marker} is {reason}, so this tool cannot tell whether "
-        f"another pull of {repo_id} is running; if none is, delete that file and re-run"
+        f"the {marker_noun(activity)} at {marker} is {reason}, so this tool cannot tell "
+        f"whether another {activity} of {repo_id} is running; if none is, delete that file "
+        "and re-run"
     )
 
 
-def _unreadable(marker: Path, repo_id: str, reason: str) -> PullInProgressError:
+def _unreadable(marker: Path, repo_id: str, reason: str, activity: str) -> PullInProgressError:
     return PullInProgressError(
-        f"cannot read the pull marker at {marker} ({reason}), so this tool cannot tell "
-        f"whether another pull of {repo_id} is running; if none is, delete that file and re-run"
+        f"cannot read the {marker_noun(activity)} at {marker} ({reason}), so this tool cannot "
+        f"tell whether another {activity} of {repo_id} is running; if none is, delete that "
+        "file and re-run"
     )

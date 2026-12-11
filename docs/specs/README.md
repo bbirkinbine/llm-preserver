@@ -55,6 +55,7 @@ line; the source of truth is the spec file, this is a rendered cache. Run
 - ~~[0024 — Hugging Face Revision Support](0024-hf-revision-support.md)~~  (shipped (PR #59))
 - ~~[0025 — Same-Repo Pull Guard](0025-same-repo-pull-guard.md)~~  (shipped (PR #60))
 - ~~[0026 — Pull Progress](0026-pull-progress.md)~~  (shipped (PR #74))
+- ~~[0031 — Engine Sources](0031-engine-sources.md)~~  (shipped (PR #90; live run on a network-share archive owed))
 - [0002 — Runtime views](0002-runtime-views.md)  (paused) — depends on 0001
 - [0027 — Replace Changed Files](0027-replace-changed-files.md)  (shipping (PR #79; live check owed))
 - [0028 — Pull Max Rate](0028-pull-max-rate.md)  (shipping (PR #80; live check on a real model owed))

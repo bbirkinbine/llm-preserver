@@ -10,7 +10,7 @@ on one model costs minutes instead of a whole-archive transfer.
 import shutil
 from pathlib import Path
 
-from llm_preserver.archive import ArchiveError, init_archive, is_archive
+from llm_preserver.archive import LAYOUT_VERSION, ArchiveError, init_archive, is_archive
 from llm_preserver.layout import model_dir_for, split_repo_id
 from llm_preserver.migrate.execute import execute_migration
 from llm_preserver.migrate.models import MigrateEvents, MigrateUserError
@@ -85,7 +85,9 @@ def _copy_model_dir(source_dir: Path, target_dir: Path, events: MigrateEvents) -
 def _prepare_dest(dest: Path) -> None:
     """Make ``dest`` an archive, refusing a non-empty foreign directory."""
     try:
-        init_archive(dest)
+        # The copy holds models/ only, so a new destination is stamped at
+        # the layout version, never the sources/ bump (spec 0031).
+        init_archive(dest, schema_version=LAYOUT_VERSION)
     except ArchiveError as exc:
         raise MigrateUserError(f"cannot use {dest} as the destination: {exc}") from exc
     if not is_archive(dest):  # pragma: no cover - init_archive raises first

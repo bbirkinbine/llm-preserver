@@ -3,8 +3,9 @@
 Read-only over payloads and records; the one write is the regenerable
 ``manifest-sha256.txt`` sidecar. Never touches the network. Exit codes
 are the cron contract: 0 clean, 1 archive/usage (including an
-``unmigrated`` layout, spec 0017), 2 unknown/ambiguous ``--repo``,
-5 drift, 130 interrupted.
+``unmigrated`` layout, spec 0017, and an unreadable ``sources.json``),
+2 unknown/ambiguous ``--repo``, 3 git missing for the source checks,
+5 drift (a model's or an engine source's, spec 0031), 130 interrupted.
 """
 
 import sys
@@ -13,7 +14,7 @@ from typing import Annotated
 
 import typer
 
-from llm_preserver.archive import ArchiveError, require_archive
+from llm_preserver.archive import ArchiveError, require_readable_archive
 from llm_preserver.cli.app import ArchivePath, app, fail
 from llm_preserver.cli.model_errors import (
     reject_unknown_model,
@@ -27,6 +28,7 @@ from llm_preserver.cli.verify_cmd.render import (
     _staging_line,
     _summary_line,
 )
+from llm_preserver.cli.verify_cmd.sources import has_sources, run_source_checks
 from llm_preserver.model_scan import staging_leftovers
 from llm_preserver.render import clean_text
 from llm_preserver.verify import ModelVerifyResult, ProgressEvents, verify_archive
@@ -41,7 +43,7 @@ def _run_staging_scan(path: Path, model: str | None) -> None:
     a scan that finds leftovers both exit 0.
     """
     try:
-        require_archive(path)
+        require_readable_archive(path)
         leftovers = staging_leftovers(path)
     except (ArchiveError, OSError) as exc:
         # An unreadable .staging/ (foreign-uid copy, NAS fault) is a
@@ -102,7 +104,10 @@ def verify(
         bool,
         typer.Option(
             "--quick",
-            help="Existence and size checks only — no hashing, no manifest refresh.",
+            help=(
+                "Existence and size checks only — no hashing, no manifest refresh; "
+                "for engine sources, skips git fsck (pins are still checked)."
+            ),
         ),
     ] = False,
     staging: Annotated[
@@ -152,16 +157,27 @@ def verify(
         raise fail(str(exc)) from exc
     if model is not None and not report.models:
         raise reject_unknown_model(path, model)
-    if not report.models:
+    # Engine sources are archive-wide: a --repo audit skips them (spec
+    # 0031 criterion 8), and an archive without sources/ prints as before.
+    check_sources = model is None and has_sources(path)
+    if not report.models and not check_sources:
         typer.echo("archive is empty (no models)")
         _echo_leftover_footer(path, model)
         return
-    typer.echo(_summary_line(report))
+    typer.echo(_summary_line(report) if report.models else "no models (engine sources only)")
+    if report.manifests_not_rewritten:
+        typer.echo(
+            "note: manifests not rewritten: this archive's schema is newer than this "
+            "tool's, so the manifest-sha256.txt sidecars were left as they are"
+        )
+    sources_exit = run_source_checks(path, quick) if check_sources else 0
     # The footer is informational and prints before the drift exit — a
     # forgotten download must surface even when the audit itself fails.
     _echo_leftover_footer(path, model)
-    if report.drifted:
+    if report.drifted or sources_exit == 5:
         raise typer.Exit(code=5)
+    if sources_exit:
+        raise typer.Exit(code=sources_exit)
     if report.unmigrated:
         # Exit 1, not 5: nothing is damaged, but a scheduled verify must
         # go red until the layout is converted (spec 0017 criterion 3).

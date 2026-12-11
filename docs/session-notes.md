@@ -958,6 +958,33 @@ is in `AGENTS.md`.
     never reached, and the substring test passed. Both reviewers found
     it.
   - `client.py` is at 297 lines again (queued in TODO).
+- **Session 37 (2026-12-10, PR #90): spec 0031 engine sources, ADR
+  0004 follow-on 1.** Shipped `sources add` / `sync` / `pin` / `list`
+  and `verify` source checks; marker 3 with `min_reader_version`; the
+  `CommandResult` envelope and `Reference` model that later `--json`
+  work reuses. `v0.1.0` was tagged first (`44b34f7`, the last
+  marker-2 tool); this ships as `v0.2.0`. Brian's calls: plain git
+  only, no forge re-implementation (ADR 0004 rule 3 amended); split
+  the marker into read and write gates; `add` fetches at once; `pin`
+  is its own command; pins out of `refs/tags/`; a repo-config
+  allowlist; and, on review, partial pins exit with the most severe
+  failure while `--plan` only predicts. Hard-won facts:
+  - **Threat model, broken twice.** Pass 1 spent two fix rounds and a
+    security-only review on files planted inside the archive. Brian:
+    the tool is personal, the archive trusted. AGENTS.md now says to
+    judge findings against untrusted inputs only; the deferred
+    tamper findings are in TODO's Hardening list.
+  - **`cat-file -e <sha>^{commit}` peels annotated tags,** so it
+    accepts a tag object's id as a commit. A pin check needs
+    `cat-file -t` to say `commit`.
+  - **A recursive closure walk dies on a deep upstream chain**
+    (RecursionError with no envelope, refs written, nothing recorded).
+    Walk with an explicit stack.
+  - **`git fsck` exits 0 on warn-level findings** (observed on git
+    2.53, isolated config); its docs do not say.
+  - **The PR body footer:** AGENTS.md forbids AI attribution in PRs,
+    and the permission check refused a `gh pr create` whose body
+    carried one.
   Owed: a live pull to the CIFS archive.
 - **Session 37 (2026-12-10): ADRs 0004, 0005, 0006 accepted.** Goal:
   an upstream model or engine repo vanishing must never leave an

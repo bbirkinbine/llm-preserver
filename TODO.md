@@ -22,6 +22,21 @@ Check items off as they ship; update when priorities shift.
 
 ## Hardening (independent of any spec)
 
+- [ ] **Engine-source tamper resistance** (found 2026-12-10 by the spec
+  0031 pass 1 adversarial reviews; out of scope by decision, since the
+  archive is trusted). An attacker with write access to `sources/` can:
+  plant a `commondir` file (git reads another directory's config,
+  bypassing the repo-config check, and `git init` writes outside
+  `sources/`); symlink `objects/` or `refs/` inside a bare repo (fetch
+  writes through it); rewrite the config after the check during a long
+  fetch (check-then-use race). Separately, git's default
+  `http.followRedirects=initial` lets an upstream redirect a fetch to
+  another https host. Candidate fixes: an lstat allowlist of a
+  tool-created repo's entries, and `-c` overrides that empty
+  command-running keys (`core.alternateRefsCommand`, `core.fsmonitor`,
+  `core.gitProxy`) on every call. Reproduction scripts were in the
+  session scratchpad, not the repo.
+
 - [ ] **Flaky `test_control_one_second_reads_burst`** (found
   2026-12-10; spec 0028 `--max-rate`). The positive control in
   `tests/test_hf_rate_burst.py` failed on CI twice the same day, on
@@ -176,7 +191,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0031) — pick one
+## Next spec (0032) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -184,11 +199,10 @@ follows the ADR 0005 agent-first contract (`--json`, no prompts,
 `--plan`) from its first version, and ADR 0004 rule 12 (every
 structure versioned, every cross-link pinned).
 
-- [ ] **Engine sources** (ADR 0004 follow-on 1): `sources add` /
-  `sources sync` into bare repos under `sources/`, no pruning, pinned
-  refs, submodule repos, opt-in LFS / wiki / release assets, `verify`
-  coverage (`git fsck`, pinned commits resolve, asset hashes), the
-  archive marker bump to 3, and the typed reference model.
+- [ ] **Release assets for engine sources** (deferred by the ADR 0004
+  rule 3 amendment): only if an engine the owner depends on cannot be
+  rebuilt from source without its prebuilt wheels or kernels. Use an
+  existing CLI, not a hand-built forge API client.
 - [ ] **Pairings** (ADR 0004 follow-on 2): `pair add` with every model
   file and its role, patch, verbatim launch line, copied template
   files, the secret scan, and the pre-store check; `status` / `show`
@@ -251,6 +265,17 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0031 Engine sources (PR #90, v0.2.0): a `sources` command group
+  keeps an engine's source repos as plain bare git repos under
+  `sources/`. `add` / `sync` fetch every branch and tag over anonymous
+  HTTPS and never prune; `pin` keeps an exact commit at
+  `refs/llm-preserver/pinned/<sha>` and follows its HTTPS submodules,
+  listing the rest with reasons; `list` reads locally; `verify` runs
+  `git fsck` and checks every pin. Marker 3 with `min_reader_version`
+  2 splits the read gate from the write gate. Agent-first per ADR 0005
+  (`--json` envelope, `--plan`, no prompts). Plain git only: LFS, wiki,
+  and release assets deferred. Live run on a network-share archive
+  still owed.
 - 0030 Xet integrity fallback (issue #85, PR #86): a large pull
   to a CIFS archive got a different wrong SHA-256 from Xet on each
   attempt at one 12.5 GB shard, and the hash gate kept both out. Now
@@ -787,7 +812,9 @@ queue entry did **not** make the spec and stay open here:
   whether one `--json` flag is enough before copying that surface.
   *Decided 2026-12-10 (ADR 0005):* one `--json` flag, one envelope
   (`schema`, `ok`, `exit_code`, `fault_domain`, `message`, `data`,
-  `next` with argv arrays). This retrofit adopts that shape.
+  `next` with argv arrays). This retrofit adopts that shape. Spec
+  0031 built it for `sources` (`src/llm_preserver/envelope.py`), so
+  the retrofit reuses that module.
 - [ ] **Ship an agent skill** (2026-12-06, same trigger as `--json`
   above). `hf` ships one (`hf skills add` / `hf --skills` prints a
   `SKILL.md` generated from its own CLI); llm-preserver ships none, so

@@ -17,8 +17,9 @@ with TAB afterwards), and `--show-completion` prints that completion
 script instead of installing it, for manual setup.
 
 Commands documented here: `init`, `pull` (selective, `--whole-repo`
-full snapshot, and `--plan` dry run), `discover`, `status`, `show`,
-`verify`, `remove`, `views`. Planned features (smoke
+full snapshot, and `--plan` dry run), `discover`, `sources` (engine
+source repos), `status`, `show`, `verify`, `migrate`, `remove`,
+`views`. Planned features (smoke
 tests) are listed in the roadmap in
 [`specs/0000-product.md`](specs/0000-product.md)
 and appear here when they ship.
@@ -78,6 +79,22 @@ An explicit path always overrides the variable (useful for a second
 archive). There is no config file — the archive directory itself is
 the only state. When the variable isn't set, `init` prints the exact
 `export` line for the archive it just created.
+
+**Archive versions and older tools.** A new archive's marker is
+`{"schema_version": 3, "min_reader_version": 2}`. The two numbers gate
+different things. A command that **writes** (`pull`, `discover`,
+`remove`, `migrate`, `init` on an existing archive, `sources add` /
+`sync` / `pin`) refuses an archive whose `schema_version` is newer than
+the tool understands. A command that only **reads** (`status`, `show`,
+`verify`, `views`, `sources list`) refuses only when `min_reader_version`
+is newer. So a later release can add structures to the archive and this
+release can still inspect it, as long as that release keeps
+`min_reader_version` within reach. An existing marker-2 archive stays at
+2 until a `sources` command first writes `sources/`, which raises it to
+3. Tools released before marker 3 (`v0.1.0` and earlier) refuse every
+command on a marker-3 archive; `v0.1.0` remains the tool for a marker-2
+archive. Details: [`data-structures.md`](data-structures.md) →
+"Version numbers and how the tool reacts".
 
 The archive layout and record schema are described in
 [`data-structures.md`](data-structures.md).
@@ -716,6 +733,14 @@ reading source:
 | 5 | integrity | hash mismatch after download that the plain-HTTP retry could not fix: the retry failed too, the pull was already on plain HTTP, or the file is over the 50 GB plain-HTTP limit (see [Hash mismatches and the plain-HTTP retry](#hash-mismatches-and-the-plain-http-retry)). The file never entered the archive |
 | 130 | interrupted | Ctrl-C during the transfer — paste the resume hint (printed as the last line) to continue |
 | 129 / 143 | terminated | the terminal or SSH session closed (SIGHUP, 129) or a plain `kill` (SIGTERM, 143) during the pull, a confirmation prompt included — the same unwind as Ctrl-C: the repo's claim is released, staged bytes stay, and the resume hint is the last line when the terminal can still show it. Under `nohup`, SIGHUP stays ignored and the pull runs on |
+
+The same codes and domains run through every command. `sources` adds
+its own causes (git missing or unreachable hosts at 3, failed git
+fetches at 4, altered bare repos at 5); see
+[sources → Exit codes](#exit-codes-sources). In a `--json` envelope the
+Domain column appears as `fault_domain`, lowercased and hyphenated
+(`archive-usage`, `user-input`, `local-environment`, `hub-side`,
+`integrity`, `interrupted`, `terminated`; `success` on 0).
 
 ## Pulling a branch, tag, or pinned commit
 
@@ -1532,6 +1557,335 @@ names may find nothing even at `--limit 500` — that limitation is
 stated, not worked around with heuristics (no fuzzy matching, ever);
 `--search` with a sharper term is the deterministic lever.
 
+## sources — archive engine source repos
+
+Weights are half of what runs a model; the inference engine that loads
+them is the other half. `sources` keeps each engine's git repo inside
+the archive as a bare repo, so the commit that worked can still be
+cloned and rebuilt offline (ADR 0004, spec 0031).
+
+```bash
+uv run llm-preserver sources add https://github.com/ggml-org/llama.cpp ~/models   # declare + fetch
+uv run llm-preserver sources sync ~/models                                        # refresh every declared repo
+uv run llm-preserver sources pin https://github.com/ggml-org/llama.cpp <40-hex-sha> ~/models
+uv run llm-preserver sources list ~/models                                        # offline inventory
+```
+
+The archive path comes last on every `sources` command, as everywhere
+else, so `LLM_PRESERVER_ARCHIVE` works. No `sources` command prompts.
+
+- **Requires `git` 2.32 or newer** on `PATH`. 2.32 is the release that
+  added `GIT_CONFIG_GLOBAL`, which the tool uses to keep your own git
+  config out of its calls. A missing git, or an older one (the message
+  names the version found), is exit 3.
+- **Plain git, no forge features.** The tool runs `git` and nothing
+  else: no GitHub API, no `gh`, no release assets, no issues or pull
+  requests, no LFS objects (ADR 0004 rule 3, as amended; deferred). A
+  project wiki is a separate git repo, archived like any other:
+  `sources add https://github.com/<owner>/<repo>.wiki.git`.
+- **Public repos over anonymous HTTPS only.** The tool never stores,
+  sends, or prints a credential.
+- **Bare, never built.** Each repo lands at
+  `sources/<host>/<owner>/<repo>.git` with every branch and tag and no
+  working tree. To build, clone out of the archive with your own git
+  (`git clone ~/models/sources/github.com/ggml-org/llama.cpp.git`).
+  Building and checkouts are out of scope.
+
+### URL rules
+
+A source URL is `https://<host>/<owner>/<repo>`, optionally ending in
+`.git` or `/`. The scheme and host are lowercased; owner and repo are
+kept as written. The `.git` and plain forms name the same repo, so
+adding one after the other is a no-op. The URL is stored as first
+supplied.
+
+Refused at exit 2, before any git runs:
+
+- Any other scheme: `http`, `ssh`, scp-style `git@host:path`, `git`,
+  `file`, `ext::`.
+- Any `@` (userinfo, such as `https://user:token@host/...`). The
+  refusal shows only the scheme and host, never the credential.
+- A port, a query, or a fragment.
+- Any path depth other than `<owner>/<repo>` (GitLab subgroups, a bare
+  host), `.` or `..` segments, and characters outside letters, digits,
+  `.`, `_`, and `-`.
+- A URL that differs from a declared one only by letter case. A
+  case-insensitive filesystem would see one directory for both.
+
+### sources add
+
+Declares the repo in `sources/sources.json` **and** fetches it, so one
+command leaves it usable offline. `sync` is for later refreshes.
+
+- **Nothing is written until the preflight passes.** `add` checks the
+  archive, the URL, that a usable git exists, that any directory
+  already at the layout path passes the repo-config check (below), and
+  that a read-only `git ls-remote` answers for the URL. A typo, a
+  missing repo, or an unreachable host fails there: no marker bump, no
+  directory. GitHub answers a request for a repo that does not exist
+  (or is private) with a credential request, so that case reads
+  `could not read Username ... terminal prompts disabled`, exit 4.
+- **Idempotent.** Re-adding a declared repo whose bare repo is on disk
+  touches neither the network nor the archive: exit 0, `changed:
+  false`.
+- **Fetch first, declare last.** An `add` interrupted mid-fetch leaves
+  a repo directory that `sources.json` does not list. `list` and
+  `verify` report it; re-running the same `add` finishes the job.
+- The first write under `sources/` raises the archive marker from 2 to
+  3 (see [init](#init--create-an-archive)). A marker-1 archive is
+  refused at exit 1 with `migrate` in `next`.
+- Progress is a start and an end line per fetch on stderr, not
+  streamed transfer progress. A large first fetch is quiet for a while.
+
+### sources sync
+
+Fetches every declared repo, or only those named by `--url`
+(repeatable; the `.git` form matches too). An undeclared `--url` is
+refused at exit 2, with `sources add` in `next`, before anything is
+fetched.
+
+- **No pruning.** A branch or tag deleted upstream stays in the
+  archive. Branches and tags are force-updated to where upstream points
+  them now, so a force-pushed branch moves; only **pinned** commits are
+  guaranteed to survive an upstream rewrite.
+- **The tool's own refs are out of reach.** Fetches cover only
+  `refs/heads/*` and `refs/tags/*`. Pins live under
+  `refs/llm-preserver/`, which no upstream branch or tag, in any letter
+  case, can reach.
+- **What moved.** Each repo's result lists every ref the fetch created
+  or moved as `{ref, old, new}` with full refnames; `old` is `null` for
+  a new ref. Human output prints `refs/heads/master  (new) -> <sha>`.
+- **Partial failure.** A failing repo is listed with its `error`, and
+  the rest still sync. The exit code is the first failing repo's. A
+  declared repo whose bare repo is missing fails at exit 1 (re-run
+  `sources add`). If a fetch succeeded but its `last_synced_at` could
+  not be written, the repo keeps its `moved` list and reports
+  `stamp_error` separately.
+- **Slow links.** A network call is aborted when the transfer stays
+  below 1 KB/s for 5 minutes, so a large repo on a slow link can still
+  complete. A stalled fetch fails that repo at exit 4, with git's own
+  message (curl's "Operation too slow"). Only the 24-hour hard cap on
+  any one git call exits 3.
+- An archive with no sources declared exits 0 (`nothing to sync`) and
+  writes nothing.
+
+A nightly cron line. cron mails or logs on a non-zero exit, and the
+envelope in the log says which repo failed and why:
+
+```cron
+# refresh every engine source at 03:15; envelope and stderr events to a log
+15 3 * * * /path/to/llm-preserver sources sync /path/to/archive --json >> /path/to/sources-sync.log 2>&1
+```
+
+### sources pin
+
+```bash
+uv run llm-preserver sources pin https://github.com/<owner>/<repo> <40-hex-sha> ~/models
+```
+
+Creates `refs/llm-preserver/pinned/<sha>` in the repo's bare repo.
+That ref is outside both fetch refspecs, so no upstream rewrite,
+deletion, or force-push can move or remove it, and the tool never runs
+`git gc`. Use it to hold a commit known to work, with or without a
+model attached.
+
+- **Exact commits only.** The URL must be declared (else exit 2 with
+  `sources add` in `next`). The SHA must be a full 40-hex SHA, in
+  either case (stored lowercase); an abbreviated SHA, a branch, or a
+  tag is refused at exit 2. So is the full id of an annotated tag
+  object: the refusal names the commit the tag points to, to pin
+  instead. The commit must already be in the archived copy; if not,
+  exit 2 with the `sources sync --url` that would fetch it in `next`.
+- **Submodules are followed.** `pin` reads `.gitmodules` at that
+  commit. For each submodule (a gitlink in the tree), it resolves a
+  relative URL (`../ggml.git`) against the parent's declared URL. A
+  submodule repo not yet declared is checked with `ls-remote`,
+  fetched, and declared, like `add`, so it shows up in `sources list`.
+  A declared one is fetched only when it lacks the commit. The
+  submodule commit is then pinned in its own repo, and its own
+  submodules are followed in turn, to any depth (the walk is not
+  recursive, so a deep chain cannot exhaust Python's stack).
+- **No fan-out cap.** A pin follows every submodule, however many
+  there are, and fetches each submodule repo it does not hold yet. Run
+  `pin --plan` first to see the direct links and which repos it would
+  fetch.
+- **Unfetchable links are listed, never worked around.** Each link the
+  tool cannot follow is listed by path, URL (userinfo redacted), SHA,
+  and reason: a non-HTTPS URL (scp-style `git@`, `ssh`, `http`, `git`,
+  `file`, `ext::`), an HTTPS URL the [URL rules](#url-rules) refuse, a
+  gitlink with no `.gitmodules` entry, a `.gitmodules` git cannot
+  parse, a fetch that failed, a commit upstream no longer has, or a
+  gitlink naming an annotated tag object instead of a commit, a
+  submodule repo another run holds (its claim), or one that fails the
+  [repo-config check](#the-repo-config-check). Such a URL is never
+  rewritten or fetched by another route.
+- **Letter case is not folded.** A submodule URL that differs from a
+  declared source only in letter case (`../GGML.git` beside a declared
+  `.../ggml.git`) is listed as unfetchable, with a reason naming the
+  declared source. The tool does not assume a host is
+  case-insensitive, and a case-insensitive filesystem would see one
+  directory for both. If upstream's `.gitmodules` spells the URL that
+  way, pin the submodule commit in the declared repo yourself.
+- **A partial closure keeps its pins and exits with its most severe
+  fault.** `complete` is `false`, and every pin already made stays.
+  The exit code is 5 when a submodule repo failed the repo-config
+  check, else 3 when a submodule repo's claim is held (or another
+  local-environment fault, such as an unreachable host), else 4 (an
+  upstream failure). The envelope's `fault_domain` follows that code.
+- **`--plan` predicts, it never fails.** It refuses a bad request
+  exactly as a pin does (exit 2: a SHA that is not a full SHA, an
+  undeclared URL, an unfetched commit, an annotated tag object's id).
+  Otherwise it exits 0, even when it finds links a pin would not
+  fetch: those are listed as unfetchable with `complete: false`. That
+  includes a gitlink naming a tag object the archive already holds.
+- **Re-pinning is idempotent.** It re-walks the closure and fetches
+  only what is missing. Existing pins report `created: false`. It
+  exits 0 only when the whole closure is complete, so re-running after
+  a network fault finishes the job.
+- There is no unpin and no `sources remove`; either would get its own
+  spec held to `remove`'s safety bar.
+
+### sources list
+
+Reports each declared repo's URL, absolute path, `added_at` and
+`last_synced_at` (ISO-8601 UTC; `add` counts as a sync), on-disk size
+(regular files, symlinks not followed), and its pins with their
+submodule links and unresolved links, as `sources.json` stores them.
+Every timestamp, the pins' `pinned_at` included, is written in the
+same `...Z` form. It reads `sources.json` and the disk only; it never
+contacts the network.
+
+The human text prints, under each repo, one line per pin and, under
+the pin, its direct submodule links (`url @ sha`) and the links it
+could not follow (`path -> url @ sha: reason`). Each linked repo lists
+its own pin, so the full closure is read by following the links:
+
+```text
+https://github.com/acme/engine
+  path: /archive/sources/github.com/acme/engine.git
+  added: 2026-12-10T09:00:00Z  last synced: 2026-12-10T09:04:12Z
+  size: 48.2 MB (50540544 bytes)
+  pins: 1
+    3f1c...e9  pinned 2026-12-10T09:05:00Z
+      submodule: https://github.com/acme/ggml @ 9a2b...41
+      unresolved: legacy -> http://example.com/acme/legacy @ cdcd...cd: a http URL; only anonymous https:// sources are fetched
+```
+
+Any `sources/<host>/<owner>/<repo>.git` directory that `sources.json`
+does not declare is listed as `undeclared` (an interrupted `add`
+leaves one) and never deleted.
+
+### `--json`, `--plan`, and agents
+
+Every `sources` command takes `--json` (ADR 0005). It then writes
+exactly one envelope to stdout:
+
+```json
+{"schema": "llm-preserver.sources.add/1", "ok": true, "exit_code": 0,
+ "fault_domain": "success",
+ "message": "https://github.com/octocat/Hello-World is already declared; nothing changed ('sources sync' refreshes it)",
+ "data": {"url": "https://github.com/octocat/Hello-World",
+          "path": "/Users/you/models/sources/github.com/octocat/Hello-World.git",
+          "changed": false, "plan": false},
+ "next": []}
+```
+
+(Shown wrapped; the real envelope is one line.)
+
+| Field | Meaning |
+| --- | --- |
+| `schema` | `llm-preserver.sources.<add\|sync\|pin\|list>/1` |
+| `ok` | `true` exactly when `exit_code` is 0 |
+| `exit_code` | The process exit code; the same with or without `--json` |
+| `fault_domain` | The exit code's domain (table below) |
+| `message` | The one-line summary a human sees |
+| `data` | Per command: add `{url, path, changed, plan}`; sync `{repos: [{url, path, moved: [{ref, old, new}], error, stamp_error}], plan}`; pin `{url, sha, pinned: [{url, sha, created}], unfetchable: [{path, url, sha, reason}], complete, plan}`; list `{sources: [{url, path, added_at, last_synced_at, size_bytes, pins}], undeclared}`. `data` is `{}` on a refusal |
+| `next` | Follow-up or recovery commands as `{argv, shell, why}`. Run `argv` as is; `shell` is the quoted, pasteable form |
+
+Progress goes to stderr as JSON lines, one object each:
+`{"event": "fetch-start", "url": ..., "path": ...}` and `fetch-end`
+(sync's carries `moved`, a count). Without `--json`, the message goes
+to stdout (stderr with an `error:` prefix on failure), followed by
+detail lines and `next:` lines. Every string in either rendering is
+scrubbed of URL userinfo. One gap: a usage error the CLI framework
+catches (a missing argument, an unknown flag) exits 2 with the
+framework's text and no envelope.
+
+`add`, `sync`, and `pin` take `--plan`. It writes nothing (no claim,
+no marker, no `sources.json`) and fetches no objects:
+
+- `add --plan` needs no network. It reports the path the repo would
+  land at, or that the repo is already declared.
+- `sync --plan` runs a read-only `git ls-remote` per repo and lists
+  the refs that would move.
+- `pin --plan` checks the same refusals and reports the closure as far
+  as it is already on disk. A submodule commit not fetched yet is
+  listed as one it would pin, but its own submodules cannot be seen
+  until it is fetched. Links it would not follow are listed as
+  unfetchable (`complete: false`), and the plan still exits 0.
+
+### Concurrency
+
+`add`, `sync`, and `pin` claim each repo they write with the same
+marker `pull` uses ([Running pulls in parallel](#running-pulls-in-parallel)),
+kept inside the bare repo as `.llm-preserver-pull.json`. A second run
+on the same repo is refused at exit 3 with a message that names the
+activity ("another sync of ... is in progress"). Runs on different
+repos proceed side by side. Every change to `sources.json` holds a
+short claim of its own (`sources/.llm-preserver-pull.json`), so two
+`add`s of different repos cannot lose an entry; because that claim is
+held for milliseconds, a held one is retried for about 5 seconds
+before the command gives up at exit 3. Stale claims follow the `pull`
+rules: same host, dead pid, cleared automatically; another host, left
+for a human.
+
+### The repo-config check
+
+Before any git call on an existing bare repo, the tool reads its
+`config` and allows only the keys the tool itself writes (the ones
+`git init` writes, plus `gc.auto=0` and `fetch.prune=false`). An
+`objects/info/alternates` file is refused too. Anything else means the
+repo was changed outside the tool, and the command refuses at **exit 5**
+naming the key but never its value, for example `remote.*.url` or
+`url.*.insteadof`. `verify` reports the same.
+
+So read-only git on an archived repo is fine (`git log`, `git show`,
+`git clone` out of it), but a plain git command that adds config to
+it (`git remote add`, `git config <key> <value>`) makes the tool refuse that repo
+from then on. Undo the change by hand, or move the repo aside and
+re-run `sources add`. Clone out of the archive and work in the clone.
+
+The tool treats the archive itself as trusted. These protections guard
+against untrusted upstream data (servers, ref names, `.gitmodules`) and
+accidents, not against someone with write access to `sources/`.
+
+Every git call also runs with a scrubbed environment: no user or system
+git config, no terminal prompt, `HOME` pointed at a path that cannot
+exist, only HTTPS allowed, and only the proxy and CA variables
+(`HTTPS_PROXY`, `https_proxy`, `NO_PROXY`, `no_proxy`,
+`SSL_CERT_FILE`, `GIT_SSL_CAINFO`) passed through. A proxy or custom CA
+set that way keeps working; a credential helper or `url.*.insteadOf`
+in your `~/.gitconfig` is ignored.
+
+### Exit codes (sources)
+
+| Code | Domain | Cause |
+| --- | --- | --- |
+| 0 | success | added, synced, pinned with a complete closure, or listed; also an idempotent re-run that changed nothing, and any `--plan` that found nothing to refuse (a `pin --plan` with unfetchable links included) |
+| 1 | archive/usage | path is not an archive; a marker the write gate refuses (or, for `list`, the read gate); a marker-1 archive (`migrate` in `next`); `sources.json` unreadable, invalid, or with a newer `schema_version` ("upgrade llm-preserver", never reported as corrupt); a symlinked directory under `sources/`; a declared repo whose bare repo is missing (re-run `sources add`); a `sources.json` entry whose URL does not match its path; git refusing to create the bare repo or write a pin ref, or a marker that could not be written |
+| 2 | user input | a refused URL ([URL rules](#url-rules)); a case collision; an undeclared `--url` or `pin` URL; a SHA that is not a full 40-hex SHA or not yet fetched; CLI framework usage errors |
+| 3 | local environment | git missing or older than 2.32; a host never reached (DNS failure, connection refused or timed out); the 24-hour hard cap; a repo claimed by another run, or the `sources.json` claim still held after the retries; `sources.json` or another archive path that could not be written; a `pin` whose closure is incomplete because a submodule repo's claim is held or its host was never reached (and no submodule repo failed the repo-config check) |
+| 4 | hub-side (here: the git server) | a fetch or `ls-remote` that failed otherwise (no such repo, a private repo, a server error, a transfer stalled below 1 KB/s for 5 minutes); a `pin` whose submodule closure is incomplete for upstream reasons only |
+| 5 | integrity | a bare repo changed outside the tool: a config key outside the allowlist, an `objects/info/alternates` file, a missing or symlinked `config`; also a `pin` whose closure reached such a submodule repo (the link is listed as unfetchable) |
+| 130 | interrupted | Ctrl-C; git's process group is stopped and every claim released |
+| 129 / 143 | terminated | SIGHUP / SIGTERM; the same unwind as Ctrl-C |
+
+`sync` reports per repo and exits with the first failing repo's code.
+
+**Not yet:** `status` and `show` do not report sources (spec 0032 adds
+coverage marks), and `migrate --to` copies `models/` only (see
+[migrate](#migrate--convert-an-archive-to-one-directory-per-source-repo)).
+
 ## status — inventory table
 
 ```bash
@@ -1713,6 +2067,67 @@ stays checkable with coreutils alone:
 cd ~/models/models/Qwen/Qwen3.6-27B && sha256sum -c manifest-sha256.txt
 ```
 
+On an archive whose marker `schema_version` is newer than the tool (a
+read the [read gate](#init--create-an-archive) allows), a full run
+leaves every sidecar as it is and prints
+`note: manifests not rewritten: ...`. A read must not write files in a
+format the tool may not know.
+
+### Engine sources
+
+When the archive has a `sources/` directory (see
+[sources](#sources--archive-engine-source-repos)), a whole-archive
+`verify` also checks every repo `sources.json` declares, after the
+model audit, and prints one line per repo:
+
+```text
+source https://github.com/ggml-org/llama.cpp  intact (2 pin(s))
+1 source(s): 1 intact
+```
+
+- The stored path must be `sources/<host>/<owner>/<repo>.git` made of
+  real directories, and the bare repo must exist.
+- Its config must pass the [repo-config check](#the-repo-config-check),
+  before any other git call.
+- It must pass `git fsck`.
+- Every pin `sources.json` records must have its
+  `refs/llm-preserver/pinned/<sha>` ref, pointing at that commit, with
+  the commit object present. The object the ref names must itself be
+  a commit: a ref on an annotated tag object is a problem.
+
+Each problem is printed under its repo, naming the pin when it is
+about one. **Any source problem makes `verify` exit 5**, as model
+drift does. Repo directories under `sources/` that nothing declares
+are listed as `undeclared` and left in place. Like unrecorded files in
+a model directory, they do not change the exit code.
+
+Two more kinds of line are information, never a problem, and never
+change the exit code:
+
+- **A pin ref `sources.json` does not record.** A `sources pin`
+  stopped after writing `refs/llm-preserver/pinned/<sha>` but before
+  recording it leaves one. The line gives the command that finishes
+  the pin: `llm-preserver sources pin <url> <sha> <archive>`.
+- **A recorded pin with unresolved submodule links.** One line per such
+  pin, with the count; `sources list` shows each link and its reason.
+
+- `--quick` skips `git fsck` (the slow part on a large repo) but still
+  checks every pin.
+- `--repo` audits one model and skips sources: they are archive-wide.
+- `--staging` skips sources.
+- An archive with sources and no models still runs the source checks
+  (`no models (engine sources only)`); an archive with no `sources/`
+  verifies exactly as before.
+- The source checks read only: no fetch, no write. They need `git`
+  2.32 or newer.
+- A repo git cannot check (git missing or too old, or a `git fsck`
+  that hits its 6-hour limit) is printed as `not fully checked` with
+  the reason, by name, and the remaining repos are still checked; its
+  pins are still checked after an fsck timeout. If no repo has a
+  problem, `verify` then exits 3; any problem still exits 5.
+- `sources.json` unreadable, invalid, or newer than the tool: exit 1,
+  never 5.
+
 ### Abandoned downloads (`--staging`)
 
 A pull stages into `.staging/<owner>/<repo>/`, and only after every
@@ -1790,10 +2205,11 @@ parsing:
 
 | Code | Meaning |
 | --- | --- |
-| 0 | clean — every checked model valid or complete; unhashed/unrecorded findings, abandoned-download (`.staging/`) notes, and manifest-refresh warnings are informational and do not change the code. An empty archive also exits 0, saying so explicitly. `--staging` always exits 0 (or 1/2 for a bad path/`--repo`) |
-| 1 | archive/usage — path is not an archive; malformed `--repo` syntax; a directory whose layout is `unmigrated` (ADR 0003) |
+| 0 | clean — every checked model valid or complete; unhashed/unrecorded findings, undeclared source directories, abandoned-download (`.staging/`) notes, and manifest-refresh warnings are informational and do not change the code. An empty archive also exits 0, saying so explicitly. `--staging` always exits 0 (or 1/2 for a bad path/`--repo`) |
+| 1 | archive/usage — path is not an archive; a marker whose `min_reader_version` is newer than the tool; malformed `--repo` syntax; a directory whose layout is `unmigrated` (ADR 0003); `sources/sources.json` unreadable, invalid, or newer than the tool |
 | 2 | user input — `--repo` names no archived model (the error lists the archive's model ids so a typo self-corrects). The CLI framework's own usage errors — a missing path with no `LLM_PRESERVER_ARCHIVE` set, an unknown flag — also exit 2, so treat 2 as "fix the invocation", not specifically "unknown model" |
-| 5 | integrity — drift found: any model incomplete, invalid, missing its record, or with an unreadable record or payload file |
+| 3 | local environment — the archive has `sources/` but a repo could not be checked: `git` is missing or older than 2.32, or a `git fsck` timed out. Each such repo is named, and the others are still checked |
+| 5 | integrity — drift found: any model incomplete, invalid, missing its record, or with an unreadable record or payload file; or any engine-source problem (a missing bare repo, an altered config, a failed `git fsck`, a missing or wrong pin, a pin ref on a tag object). 5 outranks 1 and 3 |
 | 130 | interrupted — Ctrl-C; the in-progress model's sidecar is untouched |
 
 A full run re-reads every archived byte, so it is disk-bound: figure
@@ -1836,7 +2252,10 @@ uv run llm-preserver migrate ~/models
   never a silent no-op.
 - `--to ROOT` — write a converted **copy** at `ROOT` and leave the
   source untouched. The reversible mode; combine with `--repo` to
-  rehearse on one model. Bytes are copied, never hardlinked.
+  rehearse on one model. Bytes are copied, never hardlinked. The copy
+  holds `models/` only: `sources/` (engine source repos) is **not**
+  copied, and a new destination archive gets marker `schema_version`
+  2, not 3. Copy `sources/` by other means if the copy needs it.
 - `--view-dest PATH` — a runtime-view destination to name in the
   refresh hint; repeatable. The path is composed into printed text and
   **never opened** — migrate does not touch a view tree, it only tells
@@ -1861,9 +2280,14 @@ against each destination. Migration cannot discover view trees it was
 not told about — the marker points dest → archive, not the reverse.
 
 **A v1 archive must convert before it accepts new content.** `pull` and
-`remove` refuse with exit 2, naming `migrate` and the count. `status`,
-`show`, `verify`, and `views` keep working throughout, so the archive
-stays inspectable and runnable while you decide.
+`remove` refuse with exit 2, naming `migrate` and the count; `sources
+add`, `sync`, and `pin` refuse with exit 1, with `migrate` in `next`.
+`status`, `show`, `verify`, and `views` keep working throughout, so the
+archive stays inspectable and runnable while you decide.
+
+`migrate` raises the marker to `schema_version` 2 (the `models/`
+layout version) and never higher, and it never lowers one: migrating
+an old archive does not stamp marker 3, so `v0.1.0` can still open it.
 
 ## remove — delete a model, or some of its files, from the archive
 

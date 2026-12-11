@@ -6,7 +6,12 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from llm_preserver.archive import iter_model_dirs, require_archive
+from llm_preserver.archive import (
+    SCHEMA_VERSION,
+    iter_model_dirs,
+    require_readable_archive,
+)
+from llm_preserver.archive_marker import marker_versions
 from llm_preserver.layout import layout_state
 from llm_preserver.model_scan import unrecorded_files
 from llm_preserver.pull_record import write_manifest
@@ -20,7 +25,7 @@ from llm_preserver.verify.models import (
 
 
 def _verify_model(
-    model_dir: Path, model_id: str, quick: bool, events: ProgressEvents
+    model_dir: Path, model_id: str, quick: bool, events: ProgressEvents, *, refresh_manifest: bool
 ) -> ModelVerifyResult:
     """Audit one model directory against its record."""
     if not (model_dir / RECORD_FILENAME).is_file():
@@ -60,7 +65,7 @@ def _verify_model(
         unhashed=unhashed,
         unrecorded=unrecorded_files(model_dir, record),
     )
-    if not quick:
+    if not quick and refresh_manifest:
         # Refresh the sidecar for every readable record, drifted models
         # included — it derives from the record, which stays the truth.
         # The record line hashes the on-disk bytes: a re-serialization
@@ -108,6 +113,10 @@ def verify_archive(
     Returns:
         The archive-wide report, models sorted by model id.
 
+    A full run on an archive whose marker ``schema_version`` is newer
+    than this tool hashes and judges as usual but rewrites no manifest
+    sidecar, and sets ``manifests_not_rewritten`` on the report.
+
     Raises:
         ArchiveError: If ``root`` is not a usable archive or its
             ``models/`` tree is unsafe to walk.
@@ -115,13 +124,22 @@ def verify_archive(
             sidecar is only written after its checks complete, so an
             interrupt never leaves a partial or refreshed manifest.
     """
-    require_archive(root)
+    require_readable_archive(root)
     hooks = events if events is not None else ProgressEvents()
     report = VerifyReport(quick=quick)
+    # verify is a read, so it runs on a marker newer than this tool when
+    # min_reader_version allows; it must then not write the manifest
+    # sidecars, whose format a newer schema may have changed (spec 0031
+    # criterion 6a).
+    schema_version, _ = marker_versions(root)
+    if not quick and schema_version > SCHEMA_VERSION:
+        report.manifests_not_rewritten = True
     for model_id, model_dir in iter_model_dirs(root):
         if model is not None and model_id != model:
             continue
-        result = _verify_model(model_dir, model_id, quick, hooks)
+        result = _verify_model(
+            model_dir, model_id, quick, hooks, refresh_manifest=not report.manifests_not_rewritten
+        )
         report.models.append(result)
         if on_result is not None:
             on_result(result)

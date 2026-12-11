@@ -107,10 +107,16 @@ class VerifyReport:
     Attributes:
         quick: True when hashes were skipped (existence + size only).
         models: One result per audited model, sorted by model id.
+        manifests_not_rewritten: True when a full run left every
+            manifest sidecar alone because the archive marker's
+            ``schema_version`` is newer than this tool (spec 0031
+            criterion 6a): a read must not write files in a format the
+            tool may not know. Informational, never drift.
     """
 
     quick: bool
     models: list[ModelVerifyResult] = field(default_factory=list)
+    manifests_not_rewritten: bool = False
 
     @property
     def drifted(self) -> bool:

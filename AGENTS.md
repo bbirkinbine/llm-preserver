@@ -459,8 +459,17 @@ work.
   checks), #78 (settings misclassified), #79 (deptry), #80 (this file's
   size), and #81 (invalid `--no-stop-gate` settings). Re-check those
   markers after every `--update` until the issues close.
-- **Next spec (0031): engine sources** (ADR 0004), per TODO.md's
-  ordered list.
+- **Spec 0031 (engine sources, ADR 0004) shipped in PR #90** on
+  `spec-0031-engine-sources`; a live run on a network-share archive
+  and the `v0.2.0` tag are owed after merge. The next free spec
+  number is 0032.
+- **Releases** (Brian, 2026-12-10): hand-tagged SemVer, annotated
+  `v`-prefixed tags plus a GitHub Release, staying 0.x. Bump MINOR when
+  the archive format or a command group changes, PATCH for fixes. No
+  release-please (it needs Conventional Commits, which this log does
+  not use). `v0.1.0` = `44b34f7`, the last marker-2 tool; engine
+  sources (spec 0031) ships as `v0.2.0`. Tagging and publishing need
+  the human's explicit approval.
 
 - Specs: `0000` evergreen (revised 2026-12-10); `0002` runtime views
   paused — phase 1 shipped (PR #20), later adapters open;
@@ -469,7 +478,7 @@ work.
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
   `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
   shipping (PR #79); `0028` shipping (PR #80); `0029` shipping (PR #81); `0030`
-  shipping (PR #86).
+  shipping (PR #86); `0031` shipped (PR #90).
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to
@@ -840,6 +849,19 @@ not recognize as merged.
 - **Logging:** follow the project choice in `AGENTS.md` / `pyproject.toml`.
   `structlog` is a good default for services; stdlib `logging` is fine for
   small libraries and CLIs. Avoid `print` for non-CLI diagnostics.
+
+## Threat model: a personal tool with a trusted archive
+
+- **Judge security findings against untrusted *inputs*, not a hostile
+  archive.** Upstream servers, hub metadata, ref names, `.gitmodules`,
+  and URLs a user pastes are untrusted; fix findings there in the normal
+  loop. Files planted inside the archive by someone with write access to
+  it are out of scope (Brian, 2026-08-11 and again 2026-12-10): record
+  such findings in TODO.md's Hardening list and keep going. Do not
+  launch a security-focused review, or block a checkpoint on a hardening
+  decision, unless Brian asks. Broke twice: an August hardening spec,
+  and spec 0031's pass 1, where two rounds of tamper-resistance fixes
+  and a security re-review displaced the feature.
 
 ## Asserting on CLI output in tests
 

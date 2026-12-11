@@ -18,6 +18,8 @@ roadmap.)
 - Python 3.12+ and [`uv`](https://github.com/astral-sh/uv)
 - Disk space for the model archive (models run tens to hundreds of GB;
   point the archive at a big disk or NAS)
+- `git` 2.32 or newer, for the `sources` commands (engine source
+  repos); nothing else needs it
 - Optional: an inference runtime to run archived models
   (`ollama` and/or a `llama.cpp` build; smoke-test integration is a
   planned feature)
@@ -35,6 +37,7 @@ uv run llm-preserver pull unsloth/Qwen3-4B-GGUF ~/models --include '*Q4_K_M*'
 uv run llm-preserver status ~/models # inventory: what's on the shelf
 uv run llm-preserver show Qwen/Qwen3-4B ~/models   # one model's record
 uv run llm-preserver verify ~/models # audit: every file present, every hash intact
+uv run llm-preserver sources add https://github.com/ggml-org/llama.cpp ~/models   # keep the engine's source too
 ```
 
 - **`discover`** — covers the step before an exact repo id: searches
@@ -65,6 +68,12 @@ uv run llm-preserver verify ~/models # audit: every file present, every hash int
   model, or a `--include` pattern subset (a quant swap), with the
   record, files, and interrupted-pull staging kept consistent. Always
   previews before it deletes.
+- **`sources`** — keeps each inference engine's git repo in the
+  archive as a bare repo: `add` declares and fetches, `sync` refreshes
+  without ever pruning, `pin` holds an exact commit and its submodule
+  commits so upstream rewrites cannot remove them, `list` reports
+  offline. Plain git over anonymous HTTPS; `--json` and `--plan` for
+  agents. `verify` checks the repos (`git fsck`) and every pin.
 - **`views`** — makes runtimes able to run archived models *in place*:
   a disposable tree of symlinks and generated paperwork outside the
   archive, pointing into it (the archive stays read-only). Phase 1
