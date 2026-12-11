@@ -1,17 +1,28 @@
-"""Archive-root operations: init skeleton, marker, inventory walk.
+"""Archive-root operations: init skeleton, inventory walk.
 
 Layout per ADR 0001: ``models/``, ``runtimes/``, ``manifests/`` under
-an archive root identified by a versioned ``archive.json`` marker.
+an archive root identified by a versioned ``archive.json`` marker. The
+marker itself and its read/write gates live in ``archive_marker``
+(spec 0031) and are re-exported here.
 """
 
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from pydantic import ValidationError
 
+from llm_preserver.archive_marker import (
+    LAYOUT_VERSION,
+    MARKER_FILENAME,
+    SCHEMA_VERSION,
+    ArchiveError,
+    is_archive,
+    require_archive,
+    require_readable_archive,
+    set_schema_version,
+    write_marker,
+)
 from llm_preserver.records import (
-    MAX_METADATA_BYTES,
     RECORD_FILENAME,
     RECORD_SCHEMA_VERSION,
     ModelRecord,
@@ -19,22 +30,23 @@ from llm_preserver.records import (
     peek_record_schema_version,
 )
 
-SCHEMA_VERSION = 2
-"""Archive layout version.
+__all__ = [
+    "LAYOUT_VERSION",
+    "MARKER_FILENAME",
+    "SCHEMA_VERSION",
+    "SKELETON_DIRS",
+    "ArchiveError",
+    "ModelSummary",
+    "init_archive",
+    "inventory",
+    "is_archive",
+    "iter_model_dirs",
+    "require_archive",
+    "require_readable_archive",
+    "set_schema_version",
+]
 
-v2 (spec 0017, ADR 0003) is one directory per source repo; v1 grouped
-third-party artifacts under the original model. Raised here, with the
-pass that makes ``pull`` write the new layout — a marker claiming v2
-over v1 content would be worse than no marker at all. A v1 archive
-still *reads*: ``migrate`` has to be able to open the archive it exists
-to convert."""
-
-MARKER_FILENAME = "archive.json"
 SKELETON_DIRS = ("models", "runtimes", "manifests")
-
-
-class ArchiveError(Exception):
-    """A directory cannot be used as (or initialized into) an archive."""
 
 
 @dataclass
@@ -73,65 +85,20 @@ class ModelSummary:
     base_model: str | None = None
 
 
-def _read_marker(path: Path) -> dict[str, object]:
-    """Read and minimally validate an ``archive.json`` marker."""
-    marker_path = path / MARKER_FILENAME
-    if marker_path.is_symlink():
-        raise ArchiveError(f"archive marker in {path} is a symlink; refusing to read it")
-    try:
-        if marker_path.stat().st_size > MAX_METADATA_BYTES:
-            raise ArchiveError(f"archive marker in {path} is implausibly large; refusing")
-        loaded = json.loads(marker_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ArchiveError(f"unreadable archive marker in {path}: {exc}") from exc
-    if not isinstance(loaded, dict):
-        raise ArchiveError(f"archive marker in {path} is not a JSON object")
-    marker: dict[str, object] = {str(key): value for key, value in loaded.items()}
-    version = marker.get("schema_version")
-    if not isinstance(version, int) or isinstance(version, bool):
-        raise ArchiveError(f"archive marker in {path} has no integer schema_version")
-    return marker
-
-
-def is_archive(path: Path) -> bool:
-    """Return True if ``path`` carries an ``archive.json`` marker."""
-    return (path / MARKER_FILENAME).is_file()
-
-
-def require_archive(path: Path) -> None:
-    """Validate that ``path`` is an archive this tool may operate on.
-
-    Every command — including read-only ones — calls this before
-    touching archive contents (ADR 0001: tools refuse to operate on a
-    newer schema than they know).
-
-    Args:
-        path: Candidate archive root.
-
-    Raises:
-        ArchiveError: If there is no valid ``archive.json`` marker, or
-            its schema_version is newer than this tool understands.
-    """
-    if not is_archive(path):
-        raise ArchiveError(f"{path} is not an llm-preserver archive (no {MARKER_FILENAME})")
-    version = _read_marker(path)["schema_version"]
-    if isinstance(version, int) and version > SCHEMA_VERSION:
-        raise ArchiveError(
-            f"archive at {path} has schema_version {version}; "
-            f"this tool understands up to {SCHEMA_VERSION} — upgrade llm-preserver"
-        )
-
-
-def init_archive(path: Path) -> None:
+def init_archive(path: Path, *, schema_version: int = SCHEMA_VERSION) -> None:
     """Initialize (or idempotently revisit) an archive at ``path``.
 
     Creates the skeleton (``models/``, ``runtimes/``, ``manifests/``)
     and a versioned ``archive.json`` marker, writing the marker last.
-    Re-running on an existing archive changes nothing. A non-empty
-    directory that is not an archive is refused untouched.
+    Re-running on an existing archive changes nothing (it is a write,
+    so it takes the strict write gate). A non-empty directory that is
+    not an archive is refused untouched.
 
     Args:
         path: Archive root; created if it does not exist.
+        schema_version: The marker a *new* archive gets. ``migrate
+            --to`` passes :data:`LAYOUT_VERSION`, because its copy holds
+            ``models/`` only (spec 0031 criterion 6a).
 
     Raises:
         ArchiveError: If the directory is non-empty but not an archive,
@@ -151,32 +118,9 @@ def init_archive(path: Path) -> None:
             )
         for name in SKELETON_DIRS:
             (path / name).mkdir()
-        marker_content = {"tool": "llm-preserver", "schema_version": SCHEMA_VERSION}
-        marker_tmp = path / (MARKER_FILENAME + ".tmp")
-        marker_tmp.write_text(json.dumps(marker_content, indent=2) + "\n", encoding="utf-8")
-        marker_tmp.replace(path / MARKER_FILENAME)
+        write_marker(path, schema_version)
     except OSError as exc:
         raise ArchiveError(f"cannot initialize archive at {path}: {exc}") from exc
-
-
-def set_schema_version(path: Path, version: int) -> None:
-    """Rewrite the archive marker at a new schema version.
-
-    Atomic (tmp file then rename), like ``init_archive``'s own write.
-    Used only by ``migrate`` at the end of a full conversion — the flip
-    is ADR 0003's durable signal that the layout is converted, and an
-    older tool refuses an archive claiming a version it does not know.
-
-    Raises:
-        ArchiveError: If the marker cannot be replaced.
-    """
-    try:
-        marker = {"tool": "llm-preserver", "schema_version": version}
-        tmp = path / (MARKER_FILENAME + ".tmp")
-        tmp.write_text(json.dumps(marker, indent=2) + "\n", encoding="utf-8")
-        tmp.replace(path / MARKER_FILENAME)
-    except OSError as exc:
-        raise ArchiveError(f"cannot update the archive marker in {path}: {exc}") from exc
 
 
 def _summarize_record(model_id: str, record: ModelRecord) -> ModelSummary:

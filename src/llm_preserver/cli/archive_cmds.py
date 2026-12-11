@@ -16,7 +16,7 @@ from llm_preserver.archive import (
     ModelSummary,
     init_archive,
     inventory,
-    require_archive,
+    require_readable_archive,
 )
 from llm_preserver.cli.app import ArchivePath, app, fail
 from llm_preserver.lineage import group_by_lineage
@@ -79,7 +79,7 @@ def _completeness(summary: ModelSummary) -> str:
 def status(path: ArchivePath) -> None:
     """Print an inventory table of every model in the archive."""
     try:
-        require_archive(path)
+        require_readable_archive(path)
         summaries = inventory(path)
     except ArchiveError as exc:
         raise fail(str(exc)) from exc
@@ -151,7 +151,7 @@ def _load_model_record(path: Path, model_id: str) -> ModelRecord:
 def show(model_id: Annotated[str, typer.Argument()], path: ArchivePath) -> None:
     """Print everything archived for one model (<creator>/<model>)."""
     try:
-        require_archive(path)
+        require_readable_archive(path)
     except ArchiveError as exc:
         raise fail(str(exc)) from exc
     record = _load_model_record(path, model_id)

@@ -38,7 +38,7 @@ from migrate_shapes import (
 )
 from typer.testing import CliRunner
 
-from llm_preserver.archive import MARKER_FILENAME, SCHEMA_VERSION, is_archive
+from llm_preserver.archive import MARKER_FILENAME, is_archive
 from llm_preserver.cli import app
 from llm_preserver.records import load_record
 
@@ -82,9 +82,12 @@ def test_to_writes_a_usable_archive_at_the_new_root(archive: Path, tmp_path: Pat
     assert result.exit_code == 0
     assert is_archive(dest)
     marker = json.loads((dest / MARKER_FILENAME).read_text(encoding="utf-8"))
-    # Whatever layout version this tool writes — pass 3 bumps it to 2,
-    # and a fresh archive must never claim a version pull cannot produce.
-    assert marker["schema_version"] == SCHEMA_VERSION
+    # The copy holds models/ only, so it is stamped at the layout
+    # version, never at marker 3 (spec 0031 criterion 6a): migrate never
+    # stamps the sources/ bump.
+    from llm_preserver.archive_marker import LAYOUT_VERSION
+
+    assert marker["schema_version"] == LAYOUT_VERSION
 
 
 def test_the_copy_carries_the_converted_layout(archive: Path, tmp_path: Path) -> None:

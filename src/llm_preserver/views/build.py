@@ -10,7 +10,7 @@ not produce dangling links (review round, 2026-07-30).
 
 from pathlib import Path
 
-from llm_preserver.archive import require_archive
+from llm_preserver.archive import require_readable_archive
 from llm_preserver.views import ollama
 from llm_preserver.views.dest import refuse_bad_dest, write_marker
 from llm_preserver.views.sources import scan_view_sources
@@ -46,7 +46,8 @@ def build_view(
     if tool not in SUPPORTED_TOOLS:
         supported = ", ".join(SUPPORTED_TOOLS)
         raise ViewError(f"unknown view tool {tool!r} — phase 1 supports: {supported}")
-    require_archive(archive_root)
+    # A read: views write only outside the archive (spec 0031 criterion 6a).
+    require_readable_archive(archive_root)
     resolved = archive_root.resolve()
     previous_generated = refuse_bad_dest(resolved, dest)
     scan = scan_view_sources(resolved)

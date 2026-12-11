@@ -1,0 +1,208 @@
+"""Fetching, ref snapshots, and the moves between them (spec 0031 criterion 2).
+
+``sync`` reports what a fetch moved as ``{ref, old, new}`` with full
+refnames, ``old`` None for a new ref, computed by comparing the refs
+before and after. A ``--plan`` compares the local refs with
+``git ls-remote`` output instead, which fetches no objects.
+
+The tool's own refs live under ``refs/llm-preserver/``, outside
+``refs/heads/`` and ``refs/tags/``, so no fetch refspec can reach them:
+no upstream branch or tag, in any letter case, can move a pin, and an
+upstream tag named ``llm-preserver`` cannot collide with the tool's ref
+directory (spec 0031 criterion 2, Checkpoint 1 amendment 1).
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from llm_preserver.envelope import redact_userinfo
+from llm_preserver.render import clean_text
+from llm_preserver.sources.errors import (
+    SourceArchiveError,
+    SourceEnvError,
+    SourceError,
+    SourceFetchError,
+)
+from llm_preserver.sources.git import LOCAL_TIMEOUT, run_git, run_network_git
+from llm_preserver.sources.urls import UrlPolicy
+
+TOOL_NAMESPACE = "refs/llm-preserver/"
+"""Where the tool keeps its own refs (pins at ``pinned/<sha>``)."""
+FETCHED_PREFIXES = ("refs/heads/", "refs/tags/")
+FETCH_REFSPECS = ("+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
+"""Every branch and tag, forced (upstream may rewrite them); nothing
+else, so :data:`TOOL_NAMESPACE` is never a fetch target."""
+
+
+@dataclass(frozen=True)
+class MovedRef:
+    """One ref a fetch created or moved.
+
+    Attributes:
+        ref: The full refname (``refs/heads/main``).
+        old: What it pointed at before, or None for a new ref.
+        new: What it points at now.
+    """
+
+    ref: str
+    old: str | None
+    new: str
+
+    def to_dict(self) -> dict[str, object]:
+        """``{ref, old, new}`` for the envelope."""
+        return {"ref": self.ref, "old": self.old, "new": self.new}
+
+
+def snapshot_refs(repo: Path, policy: UrlPolicy | None = None) -> dict[str, str]:
+    """Every ref in the bare repo ``repo`` as ``{refname: object id}``.
+
+    Raises:
+        SourceArchiveError: git could not list the repo's refs.
+        SourceEnvError: git is missing, too old, or timed out.
+    """
+    result = run_git(
+        [
+            "--git-dir",
+            str(repo),
+            "for-each-ref",
+            "--format=%(refname) %(objectname)",
+        ],
+        timeout=LOCAL_TIMEOUT,
+        policy=policy,
+    )
+    if result.returncode != 0:
+        raise SourceArchiveError(
+            f"cannot list the refs of {repo}: {result.stderr.strip() or 'git failed'}"
+        )
+    refs: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        name, _, oid = line.partition(" ")
+        if name and oid:
+            refs[name] = oid
+    return refs
+
+
+def diff_refs(before: dict[str, str], after: dict[str, str]) -> list[MovedRef]:
+    """Refs that are new or point somewhere else in ``after``, sorted by name.
+
+    A ref missing from ``after`` is not reported: fetches never prune,
+    so nothing this tool runs deletes a ref.
+    """
+    return [
+        MovedRef(ref=name, old=before.get(name), new=oid)
+        for name, oid in sorted(after.items())
+        if before.get(name) != oid
+    ]
+
+
+def parse_ls_remote(text: str) -> dict[str, str]:
+    """The branch and tag refs in ``git ls-remote`` output.
+
+    Peeled lines (``^{}``) and refs outside ``refs/heads/`` and
+    ``refs/tags/`` are skipped: they are not what the fetch refspecs
+    would write.
+    """
+    refs: dict[str, str] = {}
+    for line in text.splitlines():
+        oid, _, name = line.partition("\t")
+        name = name.strip()
+        if not oid or not name or name.endswith("^{}"):
+            continue
+        if not name.startswith(FETCHED_PREFIXES):
+            continue
+        refs[name] = oid.strip()
+    return refs
+
+
+def planned_moves(local: dict[str, str], remote: dict[str, str]) -> list[MovedRef]:
+    """What a fetch would move: remote refs the local repo lacks or differs on."""
+    return diff_refs(local, remote)
+
+
+_UNREACHABLE_HINTS = (
+    "could not resolve host",
+    "could not resolve proxy",
+    "failed to connect",
+    "couldn't connect",
+    "connection refused",
+    "connection timed out",
+    "operation timed out",
+    "network is unreachable",
+    "no route to host",
+    "temporary failure in name resolution",
+)
+"""git/curl phrases (``LC_ALL=C``) that mean the host was never reached."""
+
+
+def fetch_repo(repo: Path, url: str, policy: UrlPolicy | None = None) -> None:
+    """Fetch every branch and tag of ``url`` into the bare repo ``repo``.
+
+    Never prunes, never auto-follows tags (only the refspecs decide
+    what arrives), never writes
+    ``FETCH_HEAD``, and never starts automatic maintenance.
+
+    Raises:
+        SourceEnvError: git is missing or too old, the host was
+            unreachable, or the fetch timed out (exit 3).
+        SourceFetchError: The fetch failed for any other reason (exit 4).
+    """
+    result = run_network_git(
+        [
+            "--git-dir",
+            str(repo),
+            "fetch",
+            "--no-tags",
+            "--no-prune",
+            "--no-write-fetch-head",
+            "--no-auto-maintenance",
+            "--end-of-options",
+            url,
+            *FETCH_REFSPECS,
+        ],
+        policy=policy,
+    )
+    if result.returncode == 0:
+        return
+    raise fetch_failure(url, result.stderr)
+
+
+def ls_remote(url: str, policy: UrlPolicy | None = None, repo: Path | None = None) -> str:
+    """``git ls-remote --refs`` of ``url``: read-only, fetches no objects.
+
+    Args:
+        url: The validated source URL.
+        policy: Which protocols git may use; HTTPS-only when None.
+        repo: The bare repo to run in, or None to run outside any repo
+            (``add``'s preflight, before anything exists).
+
+    Returns:
+        git's stdout (for :func:`parse_ls_remote`).
+
+    Raises:
+        SourceEnvError: git is missing or too old, or the host was
+            unreachable (exit 3).
+        SourceFetchError: The listing failed otherwise, e.g. no repo at
+            ``url`` (exit 4).
+    """
+    where = ["--git-dir", str(repo)] if repo is not None else []
+    result = run_network_git(
+        [*where, "ls-remote", "--refs", "--end-of-options", url], policy=policy
+    )
+    if result.returncode != 0:
+        raise fetch_failure(url, result.stderr)
+    return result.stdout
+
+
+def fetch_failure(url: str, stderr: str) -> SourceError:
+    """The refusal for a failed fetch or ls-remote of ``url``: exit 3 or 4."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    # git often ends with advice ("hint:", "Please make sure ..."); the
+    # reason is its last fatal:/error: line.
+    reasons = [line for line in lines if line.startswith(("fatal:", "error:"))]
+    chosen = reasons[-1] if reasons else (lines[-1] if lines else "git gave no reason")
+    detail = clean_text(chosen, single_line=True)
+    message = f"fetching {redact_userinfo(url)} failed: {detail}"
+    lowered = stderr.lower()
+    if any(hint in lowered for hint in _UNREACHABLE_HINTS):
+        return SourceEnvError(message)
+    return SourceFetchError(message)

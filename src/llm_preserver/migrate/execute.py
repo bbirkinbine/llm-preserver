@@ -68,13 +68,15 @@ def _flip_marker_when_converted(root: Path) -> None:
     which converts part of an archive and must not claim the whole one
     is done.
     """
-    from llm_preserver.archive import SCHEMA_VERSION, set_schema_version
+    from llm_preserver.archive import LAYOUT_VERSION, set_schema_version
     from llm_preserver.layout import unmigrated_directories
 
     if unmigrated_directories(root):
         return
+    # The layout version, never the sources/ bump, and never lower
+    # than the marker already is (spec 0031 criterion 6a).
     with suppress(ArchiveError):
-        set_schema_version(root, SCHEMA_VERSION)
+        set_schema_version(root, LAYOUT_VERSION)
 
 
 def _migrate_directory(unit: DirectoryMigration, events: MigrateEvents) -> None:

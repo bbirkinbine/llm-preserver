@@ -31,6 +31,7 @@ from llm_preserver.pull_marker import (
     Holder,
     PullInProgressError,
     marker_bytes,
+    marker_noun,
     read_holder,
     read_marker_bytes,
     require_no_marker_collision,
@@ -73,13 +74,19 @@ def claim_repo(archive_root: Path, repo_id: str) -> contextlib.AbstractContextMa
 
 
 @contextlib.contextmanager
-def claim_pull(leaf: Path, repo_id: str) -> Iterator[None]:
+def claim_pull(leaf: Path, repo_id: str, *, activity: str = "pull") -> Iterator[None]:
     """Hold ``repo_id``'s claim in ``leaf`` for the body of the ``with``.
 
     Release runs on every exit, Ctrl-C included, and removes only a
     marker whose bytes are still this run's: a marker another process
     wrote over this one (a human's ``rm`` and a fresh claim, or a
     hand-edited file) is not this run's to delete.
+
+    ``activity`` names what holds the claim in every message ("another
+    sync of ..."); spec 0031's ``sources`` commands claim a bare repo's
+    own directory the same way a pull claims its staging leaf. A process
+    must hold one leaf's claim at most once: a second claim of the same
+    leaf from the same pid reads the first as a leftover and clears it.
 
     Raises:
         PullInProgressError: Another pull holds the claim, or the marker
@@ -89,14 +96,14 @@ def claim_pull(leaf: Path, repo_id: str) -> Iterator[None]:
     marker = leaf / PULL_MARKER_FILENAME
     started = datetime.now(UTC).isoformat(timespec="seconds")
     own = marker_bytes(repo_id, _this_host(), os.getpid(), started)
-    _acquire(marker, own, repo_id)
+    _acquire(marker, own, repo_id, activity)
     try:
         yield
     finally:
         _release(marker, own)
 
 
-def _acquire(marker: Path, own: bytes, repo_id: str) -> None:
+def _acquire(marker: Path, own: bytes, repo_id: str, activity: str) -> None:
     for _ in range(_CLAIM_ATTEMPTS):
         try:
             _create_exclusive(marker, own)
@@ -107,17 +114,17 @@ def _acquire(marker: Path, own: bytes, repo_id: str) -> None:
             continue  # a sibling's owner-directory rmdir won the race
         except OSError as exc:
             raise PullEnvError(
-                f"cannot create the pull marker at {marker} ({exc.strerror}); "
-                "check permissions on the archive's .staging directory"
+                f"cannot create the {marker_noun(activity)} at {marker} ({exc.strerror}); "
+                f"check permissions on {marker.parent}"
             ) from exc
-        holder = read_holder(marker, repo_id)
+        holder = read_holder(marker, repo_id, activity=activity)
         if holder is None:
             continue  # the holder released between our create and our read
-        _refuse_unless_stale(marker, holder, repo_id)
-        if _unlink_if_unchanged(marker, holder, repo_id):
+        _refuse_unless_stale(marker, holder, repo_id, activity)
+        if _unlink_if_unchanged(marker, holder, repo_id, activity):
             logger.info(
-                "cleared a stale pull marker for %s left by pid %d on this host "
-                "(no longer running)",
+                "cleared a stale %s for %s left by pid %d on this host (no longer running)",
+                marker_noun(activity),
                 repo_id,
                 holder.pid,
             )
@@ -145,7 +152,7 @@ def _create_exclusive(marker: Path, own: bytes) -> None:
     os.close(fd)
 
 
-def _unlink_if_unchanged(marker: Path, holder: Holder, repo_id: str) -> bool:
+def _unlink_if_unchanged(marker: Path, holder: Holder, repo_id: str, activity: str) -> bool:
     """Remove a stale marker only if it is still the one judged stale.
 
     Raises:
@@ -160,20 +167,20 @@ def _unlink_if_unchanged(marker: Path, holder: Holder, repo_id: str) -> bool:
         return False  # its holder's release or a human got there first
     except OSError as exc:
         raise PullInProgressError(
-            f"a stale pull marker for {repo_id} (left by pid {holder.pid} on this "
+            f"a stale {marker_noun(activity)} for {repo_id} (left by pid {holder.pid} on this "
             f"host, no longer running) could not be deleted ({exc.strerror}); delete "
             f"{marker} by hand and re-run"
         ) from exc
     return True
 
 
-def _refuse_unless_stale(marker: Path, holder: Holder, repo_id: str) -> None:
+def _refuse_unless_stale(marker: Path, holder: Holder, repo_id: str, activity: str) -> None:
     """Return only when the holder is provably gone: same host, dead pid."""
     # Anyone with write access to the share can write a marker.
     host = clean_text(holder.hostname, single_line=True)
     started = clean_text(holder.started, single_line=True)
     held = (
-        f"another pull of {repo_id} is in progress (host {host}, pid {holder.pid}, "
+        f"another {activity} of {repo_id} is in progress (host {host}, pid {holder.pid}, "
         f"started {started}); its marker is {marker}"
     )
     if holder.hostname != _this_host():
@@ -186,7 +193,7 @@ def _refuse_unless_stale(marker: Path, holder: Holder, repo_id: str) -> None:
     # pid 1 would otherwise refuse itself after every hard kill.
     if holder.pid != os.getpid() and _holder_running(holder.pid):
         raise PullInProgressError(
-            f"{held}. Wait for it to finish; if no pull of {repo_id} is running "
+            f"{held}. Wait for it to finish; if no {activity} of {repo_id} is running "
             "(the pid now belongs to another process), delete that marker file and re-run"
         )
 

@@ -13,7 +13,7 @@ from typing import Annotated
 
 import typer
 
-from llm_preserver.archive import ArchiveError, require_archive
+from llm_preserver.archive import ArchiveError, require_readable_archive
 from llm_preserver.cli.app import ArchivePath, app, fail
 from llm_preserver.cli.model_errors import (
     reject_unknown_model,
@@ -41,7 +41,7 @@ def _run_staging_scan(path: Path, model: str | None) -> None:
     a scan that finds leftovers both exit 0.
     """
     try:
-        require_archive(path)
+        require_readable_archive(path)
         leftovers = staging_leftovers(path)
     except (ArchiveError, OSError) as exc:
         # An unreadable .staging/ (foreign-uid copy, NAS fault) is a
@@ -157,6 +157,11 @@ def verify(
         _echo_leftover_footer(path, model)
         return
     typer.echo(_summary_line(report))
+    if report.manifests_not_rewritten:
+        typer.echo(
+            "note: manifests not rewritten: this archive's schema is newer than this "
+            "tool's, so the manifest-sha256.txt sidecars were left as they are"
+        )
     # The footer is informational and prints before the drift exit — a
     # forgotten download must surface even when the audit itself fails.
     _echo_leftover_footer(path, model)

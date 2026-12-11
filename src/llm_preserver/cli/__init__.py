@@ -1,4 +1,4 @@
-"""Typer CLI package: init, status, show, pull, discover, verify, remove, views.
+"""Typer CLI package: init, status, show, pull, discover, verify, remove, views, sources.
 
 Split from a single ``cli.py`` at the 300-line rule. The public API is
 unchanged: ``app`` (the Typer application, also the console-script
@@ -15,6 +15,7 @@ from . import (  # noqa: F401  (importing registers the commands)
     migrate_cmd,
     pull_cmd,
     remove_cmd,
+    sources_cmd,
     verify_cmd,
     views_cmd,
 )
