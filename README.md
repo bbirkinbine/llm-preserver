@@ -38,6 +38,8 @@ uv run llm-preserver status ~/models # inventory: what's on the shelf
 uv run llm-preserver show Qwen/Qwen3-4B ~/models   # one model's record
 uv run llm-preserver verify ~/models # audit: every file present, every hash intact
 uv run llm-preserver sources add https://github.com/ggml-org/llama.cpp ~/models   # keep the engine's source too
+uv run llm-preserver pair add unsloth/Qwen3-4B-GGUF --engine https://github.com/ggml-org/llama.cpp \
+  --commit <40-hex-sha> --file gguf/Qwen3-4B-Q4_K_M.gguf:primary ~/models   # record what ran it
 ```
 
 - **`discover`** — covers the step before an exact repo id: searches
@@ -74,6 +76,12 @@ uv run llm-preserver sources add https://github.com/ggml-org/llama.cpp ~/models 
   commits so upstream rewrites cannot remove them, `list` reports
   offline. Plain git over anonymous HTTPS; `--json` and `--plan` for
   agents. `verify` checks the repos (`git fsck`) and every pin.
+- **`pair`** — records which engine commit ran which archived model
+  files with which launch line: `add` checks every input, scans the
+  launch line and note for pasted tokens, and writes an immutable
+  pairing; `list` reads them back. `status` marks unpaired models and
+  engines, `remove` refuses paired files, and `verify` checks every
+  pairing.
 - **`views`** — makes runtimes able to run archived models *in place*:
   a disposable tree of symlinks and generated paperwork outside the
   archive, pointing into it (the archive stays read-only). Phase 1

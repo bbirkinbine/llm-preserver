@@ -139,6 +139,19 @@ class PairingIndex:
             )
         ]
 
+    def unread_filed_under(self, model_id: str) -> list[UnreadablePairing]:
+        """The unreadable and newer pairings filed under ``model_id``, in walk order.
+
+        Either may be the model's latest pairing, which this tool then
+        cannot name.
+        """
+        wanted = model_id.casefold()
+        return [
+            entry
+            for entry in self.scanned
+            if isinstance(entry, UnreadablePairing) and entry.model_id.casefold() == wanted
+        ]
+
     def latest(self, model_id: str) -> IndexedPairing | None:
         """The newest pairing referencing ``model_id`` by ``created_at``; None when unpaired."""
         found = self.referencing_model(model_id)
@@ -201,10 +214,14 @@ def _read(
 
 
 def _declared_sources(root: Path) -> SourcesFile | None:
-    """``sources.json``, or None when it cannot be read (closure then unknown)."""
+    """``sources.json``, or None when it cannot be read (closure then unknown).
+
+    An ``OSError`` (a mode-0 ``sources/``, a stale network handle) is
+    the same unknown: the pairings themselves can still be read.
+    """
     try:
         return load_sources(root)
-    except SourceArchiveError as exc:
+    except (SourceArchiveError, OSError) as exc:
         logger.debug("closure state of pairings unknown: %s", exc)
         return None
 

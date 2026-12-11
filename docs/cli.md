@@ -18,8 +18,8 @@ script instead of installing it, for manual setup.
 
 Commands documented here: `init`, `pull` (selective, `--whole-repo`
 full snapshot, and `--plan` dry run), `discover`, `sources` (engine
-source repos), `status`, `show`, `verify`, `migrate`, `remove`,
-`views`. Planned features (smoke
+source repos), `pair` (which engine commit ran which model files),
+`status`, `show`, `verify`, `migrate`, `remove`, `views`. Planned features (smoke
 tests) are listed in the roadmap in
 [`specs/0000-product.md`](specs/0000-product.md)
 and appear here when they ship.
@@ -84,9 +84,9 @@ the only state. When the variable isn't set, `init` prints the exact
 `{"schema_version": 3, "min_reader_version": 2}`. The two numbers gate
 different things. A command that **writes** (`pull`, `discover`,
 `remove`, `migrate`, `init` on an existing archive, `sources add` /
-`sync` / `pin`) refuses an archive whose `schema_version` is newer than
+`sync` / `pin`, `pair add`) refuses an archive whose `schema_version` is newer than
 the tool understands. A command that only **reads** (`status`, `show`,
-`verify`, `views`, `sources list`) refuses only when `min_reader_version`
+`verify`, `views`, `sources list`, `pair list`) refuses only when `min_reader_version`
 is newer. So a later release can add structures to the archive and this
 release can still inspect it, as long as that release keeps
 `min_reader_version` within reach. An existing marker-2 archive stays at
@@ -737,7 +737,9 @@ reading source:
 The same codes and domains run through every command. `sources` adds
 its own causes (git missing or unreachable hosts at 3, failed git
 fetches at 4, altered bare repos at 5); see
-[sources → Exit codes](#exit-codes-sources). In a `--json` envelope the
+[sources → Exit codes](#exit-codes-sources); `pair` adds input
+problems collected at 2 and size drift at 5 (see
+[pair → exit codes](#--json-and-exit-codes-pair)). In a `--json` envelope the
 Domain column appears as `fault_domain`, lowercased and hyphenated
 (`archive-usage`, `user-input`, `local-environment`, `hub-side`,
 `integrity`, `interrupted`, `terminated`; `success` on 0).
@@ -1919,9 +1921,251 @@ in your `~/.gitconfig` is ignored.
 
 `sync` reports per repo and exits with the first failing repo's code.
 
-**Not yet:** `status` and `show` do not report sources (the pairings spec
-adds coverage marks), and `migrate --to` copies `models/` only (see
+`status` lists every declared source with its pin count and how many
+pairings use it, and `show <source URL>` lists its pins and the
+pairings on each (see [pair](#pair--record-which-engine-commit-ran-which-model-files)).
+`migrate --to` copies `models/` only (see
 [migrate](#migrate--convert-an-archive-to-one-directory-per-source-repo)).
+
+## pair — record which engine commit ran which model files
+
+A model file is only runnable with an engine that can load it, and
+engines change. A **pairing** records one working route: the engine
+commit (plus any dependency commits) that ran a set of archived model
+files, with the launch line used. Once recorded, an archived model can
+be rebuilt and run after the engine has moved on, from the archive
+alone (ADR 0004, spec 0033). The human or the owner's agent declares a
+pairing; the tool checks it and never chooses an engine, a commit, or
+a launch line.
+
+```bash
+uv run llm-preserver pair add acme/tiny-chat-GGUF \
+  --engine https://github.com/ggml-org/llama.cpp --commit <40-hex-sha> \
+  --file gguf/tiny-chat-Q4_K_M.gguf:primary \
+  --file gguf/mmproj-F16.gguf:projector \
+  --launch-file ./launch.sh \
+  --note "1x 24GB GPU, CUDA 12.x" ~/models
+uv run llm-preserver pair list acme/tiny-chat-GGUF ~/models
+```
+
+Like `sources`, every `pair` command takes the archive path last
+(`LLM_PRESERVER_ARCHIVE` works), never prompts, and supports `--json`.
+A pairing is recorded only against things already in the archive: the
+model files must be archived, and the engine and every dependency must
+be declared with `sources add` and hold the commit.
+
+### pair add
+
+`pair add MODEL_ID --engine URL --commit SHA --file PATH:ROLE ...
+[--depends URL@SHA ...] [--launch TEXT | --launch-file FILE]
+[--note TEXT] [ARCHIVE] [--json] [--plan]`
+
+| Flag | Meaning |
+| --- | --- |
+| `MODEL_ID` | The primary file's model id, `OWNER/REPO`. The pairing is filed under it. |
+| `--engine URL` | The engine's declared source URL ([URL rules](#url-rules)). Required. |
+| `--commit SHA` | The engine commit: a full 40-hex SHA, already fetched. Required. |
+| `--file PATH:ROLE` | An archived file and its role; repeatable. `PATH` is the archived path `show` lists (`gguf/...`). A file of another archived model is `OWNER/REPO/PATH:ROLE`. Roles: `primary`, `projector`, `draft`, `adapter`, `encoder`, `vae`, `other`. Exactly one `primary`, and it must belong to `MODEL_ID`. |
+| `--depends URL@SHA` | A dependency's declared source URL and full commit SHA; repeatable. For a helper repo the engine needs that is not one of its submodules. |
+| `--launch TEXT` | The launch line, stored verbatim, never parsed or rewritten. |
+| `--launch-file FILE` | Read the launch line from a file instead: its bytes are stored verbatim, minus one trailing newline. Use it for anything with quotes or `$VARS`, which are easy to mangle as one argv string. UTF-8, at most 1 MiB. Giving both flags is refused. |
+| `--note TEXT` | Free text stored verbatim beside the launch line, for what a later rebuild needs and the tool does not record: GPUs, driver, CUDA version, container image. Never parsed. |
+| `--plan` | Run every check and report the pairing that would be written; write and fetch nothing. |
+| `--json` | Write one envelope to stdout ([below](#--json-and-exit-codes-pair)). |
+
+`--file` splits at the last `:` and `--depends` at the last `@`. A
+path that is in `MODEL_ID`'s record belongs to `MODEL_ID`; otherwise
+its first two segments are read as a companion model id. A path both
+readings resolve is refused as ambiguous.
+
+**Checked before anything is stored, all at once.** Every input is
+checked, and a refusal lists every problem in one run, each naming the
+argument it concerns. Nothing is written on a refusal.
+
+- Each model file must be in its model's record **with a SHA-256**
+  (the pin a pairing stores; a file the record does not hash is
+  refused, and `show MODEL_ID` lists which files have one) and on disk as a regular file whose size
+  matches the record. Size, not a re-hash, is checked here: hashing a
+  large model on every `pair add` would make the command unusable, so
+  hashing stays with `verify`.
+- The same file named twice (also through `OWNER/REPO/PATH`), the same
+  commit named twice, a missing or second `primary`, and an unknown
+  role are refused.
+- **Model ids must match the archive's spelling.** On a
+  case-insensitive filesystem, `ACME/Tiny-Chat` would open
+  `acme/tiny-chat`; the tool refuses it and names the archived
+  spelling, so every stored id resolves on every host.
+- The engine and each dependency must be a declared source (else `sources
+  add` in `next`), the SHA a full 40-hex SHA (not an abbreviation, a
+  branch, or a tag; an annotated tag object's id is refused with the
+  commit to use instead), and the commit already in the archived copy
+  (else `sources sync --url` in `next`).
+- The launch line and the note pass the [secret scan](#the-secret-scan).
+
+A local derivative (spec 0032) is an archived model and can be paired
+under its own id.
+
+**Then the commits are pinned.** The engine and each dependency are
+pinned with their submodule closure exactly as
+[`sources pin`](#sources-pin) does, which can fetch submodule repos
+over the network. Then the pairing directory is written in one step
+(assembled in a `.tmp-<pid>` directory, then renamed), so an
+interrupted run leaves no partial pairing.
+
+- **Re-running is safe.** A `pair add` whose content matches an
+  existing pairing of the same model (files and roles, commits, launch
+  line, note; the order of `--file` and `--depends` does not matter)
+  returns that pairing with `already_recorded: true` and writes
+  nothing new. It still re-walks the pins, so a re-run completes an
+  incomplete closure. Different content on the same day and engine
+  gets the next `-N`.
+- **A partial closure still records the pairing.** If a submodule
+  link cannot be followed, the pairing is written anyway, each link is
+  listed as `unfetchable`, `complete` is `false`, and the run exits
+  with `sources pin`'s partial code (5, then 3, then 4) with
+  `sources pin` in `next`. `status`, `pair list`, and `verify` show
+  such a pairing as `closure incomplete`.
+- `--plan` exits 0 when nothing is refused, even when the closure
+  would be incomplete (as `pin --plan` does).
+
+**A pairing is never changed afterwards.** There is no `pair edit`
+and no `pair remove`. A pairing is the record of what ran; editing it
+would make that record say something that never happened. A changed
+route (a new commit, other flags) is a new dated pairing beside the
+old one. Retiring a pairing is a later spec; until then, a pairing and
+the model files it references stay (see [remove](#remove--delete-a-model-or-some-of-its-files-from-the-archive)).
+Because nothing can be removed, check the launch line and note before
+recording: the secret scan is a backstop, not a review.
+
+### The secret scan
+
+A pairing is permanent, so a token pasted into a launch line or note
+would stay in the archive for good. `pair add` scans `--launch`,
+`--launch-file`'s text, and `--note` before anything is written. It
+scans nothing else: model files, records, and source repos are not
+scanned. A hit refuses the whole pairing at exit 2, naming the input
+and the line number, never the matched value:
+
+```text
+error: refusing the pairing: 1 problem(s)
+  --launch: line 3: looks like a Hugging Face token; remove it and run again (there is no override, and a recorded pairing can never be edited)
+```
+
+There is **no override flag**. A false positive is fixed by editing
+the input, for example by replacing the value with a `$VAR` reference.
+
+The text is read as a shell would: backslash-newline continuations are
+joined and quoting is removed, so `'hf_'"abc..."` reads as one value.
+The scan covers high-confidence shapes only:
+
+- Token formats by prefix: Hugging Face (`hf_`, `hf_oauth_`,
+  `api_org_`), GitHub (`ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_`,
+  `github_pat_`), OpenAI (`sk-proj-`, `sk-svcacct-`, `sk-admin-`, and
+  the legacy marker form), Anthropic (`sk-ant-api...`,
+  `sk-ant-admin...`), and AWS access key ids (`AKIA`, `ASIA`, and
+  related prefixes).
+- A PEM private key block (`-----BEGIN ... PRIVATE KEY-----`).
+- `Authorization: Bearer <value>`.
+- A key that **is** a secret name, assigned a non-trivial value, in
+  `KEY=VALUE`, `--flag=VALUE`, or `--flag VALUE` form (`export` and
+  `docker run -e` lines included). A secret name ends in `token`,
+  `secret`, `apikey`, `password`, `passwd`, `pass`, or `passphrase`,
+  or in `api key`, `secret key`, or `access key` as two segments:
+  `HF_TOKEN`, `--api-key`, `client_secret`, `DB_PASSWORD`. A key that
+  only contains the word is not one: `--tokenizer`, `--max-tokens`.
+  A non-trivial value is at least 16 characters of
+  `[A-Za-z0-9._~+/=-]` holding both a letter and a digit. `$VAR` and
+  `${VAR}` are references, not values; a default
+  (`${VAR:-value}`) is judged by its literal value.
+
+**What it does not catch.** It is a guard against pasting a token, not
+a credential detector. Among the things it misses:
+
+- Credentials in a URL's userinfo (`https://user:pass@host/...`).
+- `Authorization: Basic ...` headers and `curl -u user:pass`.
+- YAML or JSON colon forms (`api_key: value`, `"api_key": "value"`)
+  and exec-form lists (`["--api-key", "value"]`).
+- A password shorter than 16 characters, or one with no digit.
+- A secret value under a key that is not a secret name
+  (`TOK=${HF_TOKEN:-value}`), and token formats not listed above.
+- Anything in the model files themselves.
+
+### Where a pairing lives
+
+```text
+pairings/
+  <owner>/<repo>/                   # the primary file's model id
+    2026-12-11-llama.cpp/           # <YYYY-MM-DD>-<engine>, UTC date
+      pairing.json                  # the source of truth (schema_version 1)
+      PAIRING.md                    # generated from pairing.json; never read back
+    2026-12-11-llama.cpp-2/         # different content, same day and engine
+```
+
+`<engine>` is the engine source repo's name (`llama.cpp`,
+`exllamav3`). `pairing.json` is described in
+[`data-structures.md`](data-structures.md#pairings-pairings). Reverse
+links (which pairings use this model, this source) are never stored;
+`status`, `show`, `remove`, and `verify` derive them by reading
+`pairings/`. The tool never deletes anything under `pairings/`, and
+`migrate --to` does not copy it.
+
+### pair list
+
+`pair list [MODEL_ID] [ARCHIVE] [--json]` reads `pairings/` and never
+contacts the network. Each pairing prints its model id, pairing id,
+and state, then its engine, dependencies, files by role, and launch
+line:
+
+```text
+1 pairing(s) for acme/tiny-chat-GGUF
+acme/tiny-chat-GGUF  2026-12-11-llama.cpp  recorded
+  engine: https://github.com/ggml-org/llama.cpp @ <40-hex-sha>
+  primary: acme/tiny-chat-GGUF/gguf/tiny-chat-Q4_K_M.gguf
+  projector: acme/tiny-chat-GGUF/gguf/mmproj-F16.gguf
+  launch: llama-server -m ... --port 8080
+```
+
+- The state is `recorded` (spec 0034 adds `proven`, for a pairing
+  whose offline load test passed). A pairing this tool cannot read is
+  listed as `unreadable` or `newer` with the reason, never skipped.
+- `closure incomplete` is appended when the engine's or a
+  dependency's pin lacks its full submodule closure in `sources.json`.
+  It is information, not a failure; re-run `sources pin` (or the same
+  `pair add`) once the links can be fetched.
+- **One positional argument is read as `MODEL_ID`, not as the
+  archive.** `pair list ~/models` is refused at exit 2 with that
+  explanation. To list every pairing in an archive, set
+  `LLM_PRESERVER_ARCHIVE` and give no positional.
+
+### `--json` and exit codes (pair)
+
+The envelope is the one [`sources` uses](#--json---plan-and-agents)
+(`schema`, `ok`, `exit_code`, `fault_domain`, `message`, `data`,
+`next`), with these schemas and `data`:
+
+| Schema | `data` |
+| --- | --- |
+| `llm-preserver.pair.add/1` | `{id, model_id, path, already_recorded, plan, complete, pairing, pins}`: `pairing` is the `pairing.json` content, `pins` one `sources pin` result per commit (`{url, sha, pinned, unfetchable, complete, plan}`). On a refusal: `{problems: [{code, input, detail}]}`, where `code` is 2 or 5 |
+| `llm-preserver.pair.list/1` | `{pairings: [{path, model_id, id, state, closure_incomplete, pairing}]}`: `pairing` is the `pairing.json` content inlined; for an unreadable or newer pairing it is `null` and `error` says why. `closure_incomplete` is `null` when `sources.json` cannot be read |
+
+`pair add`'s fetch events go to stderr as JSON lines, as for `sources
+pin`.
+
+| Code | Domain | Cause |
+| --- | --- | --- |
+| 0 | success | recorded with a complete closure; an identical pairing already recorded; any `--plan` with nothing refused; `pair list` |
+| 1 | archive/usage | path is not an archive, or a marker the gate refuses; a marker-1 archive (`migrate` in `next`); `sources.json` unreadable or newer; `pairings/` or a directory under `sources/` that is a symlink; a declared source whose bare repo is missing |
+| 2 | user input | any input problem above (a file not archived or with no SHA-256, a wrong role count, an ambiguous or duplicate file, a misspelled id, an undeclared source, a short SHA, an unfetched commit, `--launch` with `--launch-file`, a secret-scan hit); `pair list` given an archive path as its one positional; CLI framework usage errors |
+| 3 | local environment | git missing or older than 2.32; the pairing directory could not be written (nothing is left behind); a partial closure whose worst fault is a held claim or an unreachable host |
+| 4 | hub-side (the git server) | a partial closure for upstream reasons only |
+| 5 | integrity | an archived file missing on disk, not a regular file, or of a size its record does not say; a bare repo changed outside the tool ([repo-config check](#the-repo-config-check)); a partial closure that reached such a repo |
+| 130 | interrupted | Ctrl-C |
+
+When a refusal holds both kinds of problem, 5 wins over 2. Faults of
+the archive as a whole (exit 1, git missing, an altered bare repo)
+stop the run at once and are not collected with the input problems.
+A partial closure exits with its worst code in the order 5, 3, 4, and
+the pairing is still written.
 
 ## status — inventory table
 
@@ -1931,9 +2175,10 @@ uv run llm-preserver status ~/models
 
 One row per archived model: roles (role-less models group under
 "(no role)"), formats, human-readable size (binary units, the same
-rendering as pull's confirmations and remove's previews), completeness.
-The fast answer to "what is on the shelf." Exact byte counts live in
-`show`.
+rendering as pull's confirmations and remove's previews), completeness,
+and pairing. The fast answer to "what is on the shelf." Exact byte
+counts live in `show`. When the archive has `sources/`, an engine
+sources section follows the table ([below](#pairing-marks-and-engine-sources)).
 
 ### Lineage grouping
 
@@ -2013,14 +2258,89 @@ its own separate vocabulary (*complete* = every expected file present,
 *valid* = every hash matches). A model can read `ok` here and still be
 missing every byte on disk.
 
-## show — one model's record
+### Pairing marks and engine sources
+
+The `pairing` column answers "which of my models could I not run"
+(spec 0033). It is derived by reading `pairings/` on every run; nothing
+about it is stored in the record.
+
+| Cell | Meaning |
+| --- | --- |
+| `unpaired` | No pairing references any file of this model, as primary or as a companion |
+| `<pairing id> recorded` | The newest pairing referencing the model is filed under the model itself; its state is `recorded` until spec 0034 adds `proven` |
+| `<owner>/<repo>/<pairing id> recorded` | The newest pairing referencing the model is filed under another model, which uses this one as a companion (a projector, a draft model) |
+| `..., closure incomplete` | That pairing's engine or dependency pin lacks its full submodule closure |
+| `unknown` | A pairing filed under this model cannot be read, or `pairings/` itself cannot be read |
+| `newer pairing` | A pairing filed under this model has a `schema_version` newer than this tool |
+| `-` | A base the archive does not hold (nothing to pair) |
+
+`unknown` and `newer pairing` win over a `recorded` mark: the pairing
+the tool cannot read may be the newest, and it cannot tell. When any
+pairing cannot be read, the table is printed anyway, followed by
+`note: N pairing(s) could not be read ...; pairing marks may be
+incomplete`, because an unreadable pairing filed under one model may
+also reference others as companions.
+
+When the archive has `sources/`, the engine sources section answers
+the other direction, "which engines am I keeping that nothing needs".
+One line per declared source: URL, size on disk (`missing` when the
+bare repo is gone or cannot be read, rather than a misleading `0 B`),
+last sync date (or `never synced`), pin count, and how many pairings
+use it as engine or dependency, or `unpaired` when none do (`pairings
+unknown` when `pairings/` cannot be read):
+
+```text
+engine sources:
+  https://github.com/ggml-org/llama.cpp  1.2 GiB  synced 2026-12-10  2 pins  1 pairing
+  https://github.com/acme/helper         3.4 MiB  synced 2026-12-10  1 pin   unpaired
+```
+
+An archive without `sources/` prints no section. A `sources/` or
+`sources.json` that cannot be read becomes one `error: cannot list
+engine sources: ...` line in the section; the model table still
+prints and the exit code is unchanged. A failed sync is not marked: `sources.json` records
+only successful syncs.
+
+## show — one model's record, or one source's pins
 
 ```bash
 uv run llm-preserver show Qwen/Qwen3.6-27B ~/models   # path optional with the env var
+uv run llm-preserver show https://github.com/ggml-org/llama.cpp ~/models
 ```
 
-Prints everything archived for one model: artifacts, per-file
-provenance and hashes, pinned commits, license, source repos.
+Given a model id, prints everything archived for one model: artifacts,
+per-file provenance and hashes, pinned commits, license, source repos,
+the archived repos deriving from it, and every pairing that references
+any of its files (as primary or as a companion in another model's
+pairing):
+
+```text
+Pairings referencing this model:
+- acme/tiny-chat-GGUF/2026-12-11-llama.cpp  recorded
+  engine: https://github.com/ggml-org/llama.cpp @ <40-hex-sha>
+  primary: gguf/tiny-chat-Q4_K_M.gguf
+  projector: gguf/mmproj-F16.gguf
+```
+
+Only this model's files are listed under each pairing, by role. A
+pairing filed under this model that cannot be read is listed as
+`- <owner>/<repo>/<id>  unknown (unreadable)`, and one with a newer
+schema as `- <owner>/<repo>/<id>  newer pairing`. The section is
+absent when no pairing references the model and none filed under it
+is unreadable; a note follows when some pairings could not be read.
+
+Given a URL (anything containing `://`), prints that declared engine
+source: its path, a `size:` line (the size on disk, `missing` when
+the bare repo is gone or cannot be read, or `unknown (<reason>)` when
+it cannot be measured), when it was added and last synced, and each
+pin with its submodule link count, unresolved links, and the pairings
+using that commit (as `engine` or `dependency`), or `unpaired`. When
+`pairings/` cannot be read, each pin says `pairings unknown` instead
+of `unpaired`, and a note follows.
+Pairings on a commit with no pin record are listed after the pins, so
+nothing using the source is hidden. A URL the [URL rules](#url-rules)
+refuse, or one not declared in `sources.json`, exits 1. Both forms
+only read.
 
 ## verify — audit the archive against its records
 
@@ -2165,6 +2485,68 @@ change the exit code:
 - `sources.json` unreadable, invalid, or newer than the tool: exit 1,
   never 5.
 
+### Pairings
+
+When the archive has a `pairings/` directory (see
+[pair](#pair--record-which-engine-commit-ran-which-model-files)),
+`verify` checks every pairing after the model audit and the engine
+sources, and prints one line per pairing, with each problem indented
+under it:
+
+```text
+2 pairing(s): 1 intact, 1 with problems
+pairing acme/tiny-chat-GGUF 2026-12-11-llama.cpp  intact
+pairing acme/other-GGUF 2026-12-11-llama.cpp-2  1 problem(s)
+  primary file acme/other-GGUF/gguf/other-Q4_K_M.gguf: gguf/other-Q4_K_M.gguf is not on disk
+```
+
+For each pairing:
+
+- `pairing.json` parses as a schema-1 pairing.
+- Each pinned engine and dependency commit is still a declared source
+  whose bare repo exists, passes the
+  [repo-config check](#the-repo-config-check), and holds the commit.
+- Each referenced model file is still in its model's record with the
+  SHA-256 the pairing pins, and on disk as a regular file at its
+  recorded size. No file is hashed here: the model audit above is
+  what re-hashes payloads.
+
+**Any pairing problem makes `verify` exit 5**, naming the pairing, as
+model drift does. An unparseable `pairing.json` is a problem too.
+These lines are information and do not change the exit code on their
+own:
+
+- **`closure incomplete`** on a pairing's line: its engine or a
+  dependency pin lacks its full submodule closure in `sources.json`
+  (`sources list` shows the links).
+- **A replaced file whose bytes are still archived.** After
+  `pull --replace` of a paired file, the path holds new bytes, but the
+  superseded copy still holds the pinned SHA-256. If that copy is on
+  disk at its size, the pairing is intact, and a `note:` line names
+  the copy. If no superseded copy holds the pinned bytes, it is a
+  problem.
+
+Other outcomes:
+
+- A `pairing.json` whose `schema_version` is newer than this tool is
+  reported as `newer than this tool, not checked` and exits 1 (upgrade
+  llm-preserver), unless something else exits 5. It is never called
+  corrupt.
+- A commit git cannot check (git missing, too old, or timed out) is
+  printed as `not fully checked`; if no pairing has a problem, `verify`
+  exits 3.
+- `--quick` keeps every pairing check: none of them hashes payload
+  bytes.
+- `--repo OWNER/REPO` checks only the pairings filed under that model
+  (unlike engine sources, which `--repo` skips).
+- `pairings/` itself a symlink, or a `sources.json` that cannot be
+  read or is newer while a pairing needs it: `error: pairings not
+  checked`, exit 1 unless something else exits 5.
+- `--staging` skips pairings, as it skips everything else.
+- An archive without `pairings/`, or a `--repo` model with no
+  pairings, prints nothing here. The checks only read: no fetch, no
+  write.
+
 ### Abandoned downloads (`--staging`)
 
 A pull stages into `.staging/<owner>/<repo>/`, and only after every
@@ -2242,11 +2624,11 @@ parsing:
 
 | Code | Meaning |
 | --- | --- |
-| 0 | clean — every checked model valid or complete; unhashed/unrecorded findings, undeclared source directories, abandoned-download (`.staging/`) notes, and manifest-refresh warnings are informational and do not change the code. An empty archive also exits 0, saying so explicitly. `--staging` always exits 0 (or 1/2 for a bad path/`--repo`) |
-| 1 | archive/usage — path is not an archive; a marker whose `min_reader_version` is newer than the tool; malformed `--repo` syntax; a directory whose layout is `unmigrated` (ADR 0003); `sources/sources.json` unreadable, invalid, or newer than the tool |
+| 0 | clean — every checked model valid or complete; unhashed/unrecorded findings, undeclared source directories, `closure incomplete` and superseded-copy notes on pairings, abandoned-download (`.staging/`) notes, and manifest-refresh warnings are informational and do not change the code. An empty archive also exits 0, saying so explicitly. `--staging` always exits 0 (or 1/2 for a bad path/`--repo`) |
+| 1 | archive/usage — path is not an archive; a marker whose `min_reader_version` is newer than the tool; malformed `--repo` syntax; a directory whose layout is `unmigrated` (ADR 0003); `sources/sources.json` unreadable, invalid, or newer than the tool; a `pairing.json` newer than the tool, or a `pairings/` that is a symlink |
 | 2 | user input — `--repo` names no archived model (the error lists the archive's model ids so a typo self-corrects). The CLI framework's own usage errors — a missing path with no `LLM_PRESERVER_ARCHIVE` set, an unknown flag — also exit 2, so treat 2 as "fix the invocation", not specifically "unknown model" |
-| 3 | local environment — the archive has `sources/` but a repo could not be checked: `git` is missing or older than 2.32, or a `git fsck` timed out. Each such repo is named, and the others are still checked |
-| 5 | integrity — drift found: any model incomplete, invalid, missing its record, or with an unreadable record or payload file; or any engine-source problem (a missing bare repo, an altered config, a failed `git fsck`, a missing or wrong pin, a pin ref on a tag object). 5 outranks 1 and 3 |
+| 3 | local environment — a source repo or a pairing's commit could not be checked: `git` is missing or older than 2.32, or a git call timed out. Each such repo or pairing is named, and the others are still checked |
+| 5 | integrity — drift found: any model incomplete, invalid, missing its record, or with an unreadable record or payload file; any engine-source problem (a missing bare repo, an altered config, a failed `git fsck`, a missing or wrong pin, a pin ref on a tag object); or any pairing problem (an unparseable `pairing.json`, a commit no longer in `sources/`, a file no longer recorded with the pinned SHA-256 or not on disk at its size). 5 outranks 1 and 3 |
 | 130 | interrupted — Ctrl-C; the in-progress model's sidecar is untouched |
 
 A full run re-reads every archived byte, so it is disk-bound: figure
@@ -2290,9 +2672,10 @@ uv run llm-preserver migrate ~/models
 - `--to ROOT` — write a converted **copy** at `ROOT` and leave the
   source untouched. The reversible mode; combine with `--repo` to
   rehearse on one model. Bytes are copied, never hardlinked. The copy
-  holds `models/` only: `sources/` (engine source repos) is **not**
-  copied, and a new destination archive gets marker `schema_version`
-  2, not 3. Copy `sources/` by other means if the copy needs it.
+  holds `models/` only: `sources/` (engine source repos) and
+  `pairings/` are **not** copied, and a new destination archive gets
+  marker `schema_version` 2, not 3. Copy them by other means if the
+  copy needs them.
 - `--view-dest PATH` — a runtime-view destination to name in the
   refresh hint; repeatable. The path is composed into printed text and
   **never opened** — migrate does not touch a view tree, it only tells
@@ -2436,14 +2819,28 @@ Behavior worth knowing:
   `removing <file>` line per file on stderr (removal over a slow mount
   should not look hung). Piped or cron runs get none of it: stdout
   stays byte-identical to a progress-free run.
+- **Paired files are never removed** (spec 0033). Before the preview,
+  `remove` reads `pairings/`. If any pairing references a file the run
+  would delete, the whole run is refused at exit 2, naming each
+  pairing, and nothing is deleted, whole-model or pattern alike. A
+  file counts as referenced by its path, or by its SHA-256: after
+  `pull --replace`, the superseded copy that still holds the bytes a
+  pairing pins is protected too. There is no `--force`; a paired file
+  stays until a later spec adds pairing retirement. `pair list` shows
+  which pairings name the model.
+- **Fail closed on an unreadable pairing.** If any `pairing.json` cannot
+  be read, or is newer than the tool, `remove` cannot prove a file is
+  unreferenced, so it refuses at exit 1, naming each such pairing, and
+  deletes nothing. A `pairings/` that is a symlink is refused the same
+  way.
 
 Exit codes match the rest of the tool:
 
 | Code | Domain | Cause |
 | --- | --- | --- |
 | 0 | success | model or files removed; also a declined confirmation ("nothing removed") |
-| 1 | archive/usage | path is not an archive; malformed `<owner>/<repo>`; a symlinked model directory (refused, never followed); pattern removal against a model with no readable record |
-| 2 | user input | unknown model (the archive's model ids are listed so a typo self-corrects); a pattern matching nothing; any non-interactive run (no terminal on stdin) without `--yes` |
+| 1 | archive/usage | path is not an archive; malformed `<owner>/<repo>`; a symlinked model directory (refused, never followed); pattern removal against a model with no readable record; a `pairing.json` that cannot be read or is newer than the tool, or a symlinked `pairings/` (nothing removed) |
+| 2 | user input | unknown model (the archive's model ids are listed so a typo self-corrects); a pattern matching nothing; any non-interactive run (no terminal on stdin) without `--yes`; a planned file that a pairing references (nothing removed) |
 | 130 | interrupted | Ctrl-C during deletion — paste the re-run command (printed as the last line) to finish |
 
 Removing whole models or pattern subsets is the only deletion the tool

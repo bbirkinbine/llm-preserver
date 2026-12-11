@@ -206,9 +206,10 @@ structure versioned, every cross-link pinned).
 - [ ] **Pairings** — now spec 0033
   ([`docs/specs/0033-pairings.md`](docs/specs/0033-pairings.md), shipping
   2026-12-11). ADR 0004 follow-on 2: `pair add` with every model
-  file and its role, patch, verbatim launch line, copied template
-  files, the secret scan, and the pre-store check; `status` / `show`
-  marks for unpaired models and unproven pairings.
+  file and its role, the verbatim launch line and note, a secret scan
+  of those, and the pre-store check; `status` / `show` marks for
+  unpaired models and engines; the `remove` guard and `verify`
+  coverage. Patches and copied files are deferred (item above).
 - [ ] **Offline load test** (ADR 0004 follow-on 3): `pair test`, run
   once with the network denied, result recorded, `proven` derived.
   Supersedes the smoke-test item below.
@@ -710,6 +711,17 @@ queue entry did **not** make the spec and stay open here:
 
 ## Smaller items (from live use)
 
+- [ ] **verify skips pairings on an empty archive** (spec 0033 docs
+  sweep, 2026-12-11): with no models and no `sources/`, verify prints
+  "archive is empty" and returns before the pairing checks, so
+  pairings left after every model was deleted by hand go unchecked.
+- [ ] **Keep source repos packed** (spec 0033 review, 2026-12-11):
+  source repos run with `gc.auto=0` and fetch with
+  `--no-auto-maintenance`, so fetches under git's `fetch.unpackLimit`
+  (100 objects) leave loose objects that are never repacked, and
+  `status`'s engine-section size walk grows with them on a NAS.
+  Candidate: `fetch.unpackLimit=1` in the tool's repo config (needs
+  the repo-config allowlist and a re-apply for existing repos).
 - [ ] **`pull --replace` of a paired file** (spec 0033, 2026-12-11):
   the old bytes survive as a superseded copy, which keeps the pairing
   verifiable, but nothing tells the user the replace moved a paired

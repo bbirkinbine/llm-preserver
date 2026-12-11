@@ -157,6 +157,14 @@ dependency.
   still held by a superseded copy in the record is intact, and verify
   names that copy, since the paired bytes are still archived. A
   `pull --replace` guard for paired files is queued in TODO.md.
+- Pass 3b review, resolved overnight with the recommendation: a model
+  with an unreadable pairing filed under it shows `unknown`, not
+  `unpaired`, and one with a newer-schema pairing shows `newer
+  pairing` (the tool cannot tell which is latest); a model paired only
+  as a companion names the owning pairing as `<owner>/<repo>/<id>`; a
+  declared source whose bare repo is missing or unreadable shows
+  `missing`, not `0 B`. The engine section's size walk stays (8a); the
+  loose-object growth that slows it on a NAS is queued in TODO.md.
 
 ## Non-goals
 

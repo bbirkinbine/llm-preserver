@@ -67,7 +67,7 @@ archive marker bump from 2 to 3. Product direction:
    fetches only what is missing, and is `ok: true` only when the
    closure is complete. SHAs are accepted in either case and stored
    lowercase. Pairings
-   (spec 0032 (number later taken by spec 0032; pairings is now unnumbered, see TODO.md)) will call the same function. A standalone `pin` exists
+   (spec 0033) will call the same function. A standalone `pin` exists
    before pairings so pinning and submodule closure ship and are tested
    first, and so the owner can hold a known-good commit with no model
    attached (decided 2026-12-10; ADR 0004 otherwise creates pins only
@@ -205,8 +205,8 @@ archive marker bump from 2 to 3. Product direction:
 - **Keeping branch heads a force-push moved.** Only pinned commits are
   guaranteed. An unpinned commit that upstream rewrites away may be
   lost locally, which is acceptable because nothing depended on it.
-- **Pairings, coverage marks, and the offline load test** (specs 0032
-  and 0033 (number later taken by spec 0032; pairings is now unnumbered, see TODO.md)).
+- **Pairings, coverage marks, and the offline load test** (specs 0033
+  and 0034).
 - **Removing a source or a pin.** There is no `sources remove` and no
   unpin. If one is ever needed, it gets its own spec held to the
   `remove` command's safety bar.
@@ -226,12 +226,12 @@ archive marker bump from 2 to 3. Product direction:
 - **`migrate --to` copying `sources/`.** Documented as a limit (criterion
   10); copying is separate work.
 - **`status` and `show` reporting sources.** Coverage marks are spec
-  0032 (number later taken by spec 0032; pairings is now unnumbered, see TODO.md).
+  0033.
 - **`--json` for existing commands.** `verify` gains source checks in
   its current human output only; its envelope is the queued `--json`
   retrofit (TODO.md).
 - **`llm-preserver schema <name>`** (ADR 0005 rule 7). Nothing here
-  takes a structured input file; pairings will add it.
+  takes a structured input file.
 
 ## Notes
 

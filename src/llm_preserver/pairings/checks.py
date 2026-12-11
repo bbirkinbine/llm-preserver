@@ -94,7 +94,12 @@ def _check_primary(
 
 def _check_on_disk(found: ResolvedFile, findings: Findings) -> None:
     if found.entry.sha256 is None:
-        findings.add(2, found.text, "its record holds no SHA-256; run verify on the model first")
+        findings.add(
+            2,
+            found.text,
+            "its record holds no SHA-256, so a pairing could not pin it; "
+            "pair a file the record hashes (`show MODEL_ID` lists them)",
+        )
         return
     path = found.model_dir / found.path
     try:
