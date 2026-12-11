@@ -32,6 +32,7 @@ from .schema import (
     Provenance,
     Role,
     Transport,
+    is_local_derivative,
 )
 
 __all__ = [
@@ -53,6 +54,7 @@ __all__ = [
     "Role",
     "Transport",
     "derive_artifact_provenance",
+    "is_local_derivative",
     "load_record",
     "peek_record_schema_version",
     "save_record",

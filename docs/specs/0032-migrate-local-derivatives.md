@@ -64,8 +64,8 @@ records under `@<namespace>/`.
   `local_derivative`; it stays a hand-written field the tool reads.
 - No re-homing under `@<namespace>/` (ADR 0006's produced-artifacts
   spec).
-- No change to how `pull`, `verify`, `status`, or `remove` treat these
-  records.
+- No change to how `verify`, `status`, or `remove` treat these records.
+  (`pull` changes in one narrow way: review decision B below.)
 - Running `migrate` on the owner's real archive: that is a separate,
   explicitly approved step after merge.
 
@@ -76,6 +76,23 @@ records under `@<namespace>/`.
   quant, two LoRAs) each hold one `hf-snapshot` artifact with
   `source_repo: null` and `local_derivative: true`, each in its own
   top-level directory.
+
+## Review decisions (approved by Brian 2026-12-10)
+
+- **A. A flagged artifact that also records a `source_repo` refuses
+  the run**, naming the directory and saying how to fix the record.
+  Without this, `migrate` moved the files into the upstream's
+  directory, merged them into its record, and dropped the flag and the
+  hand-written provenance fields.
+- **B. `pull` never adopts a flagged entry.** Its v1-era rule (a
+  same-format artifact with no `source_repo` is this pull's own
+  history) skips an entry with `local_derivative: true`, so a later
+  pull of a hub repo whose record also lists a kept derivative adds a
+  separate artifact instead of folding hub files into the derivative.
+- Also from review: a stale-marker raise is refused, naming the
+  directories, when any still read as unmigrated, and the marker is
+  re-read after writing so a failed write exits 1 instead of claiming
+  success.
 
 ## Standing decisions
 

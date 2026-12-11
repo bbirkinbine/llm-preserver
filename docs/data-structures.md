@@ -433,7 +433,9 @@ Two more schema-evolution guards in the record layer:
   `local_derivative: true` (a JSON boolean, written by hand, never by
   the tool) marks something the owner made, with no hub repo. With
   `source_repo: null`, it tells `migrate` the files belong to the
-  record that lists them (spec 0032). Other hand-written provenance
+  record that lists them (spec 0032); with a non-null `source_repo`
+  the flag makes `migrate` refuse, and `pull` never merges hub files
+  into a flagged entry. Other hand-written provenance
   fields beside it (for example `conversion_source_repo`,
   `converter_revision`) are kept as written.
 - **Strict vocabularies degrade visibly**: an unknown `role` or

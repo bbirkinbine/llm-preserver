@@ -2295,8 +2295,12 @@ If its entry in `model-record.json` also says `"local_derivative":
 true` (the JSON boolean; `"true"` or `1` do not count), `migrate`
 treats the record's own id as its home and never moves its files.
 Other artifacts in the same record still migrate as usual. Without the
-flag, a missing `source_repo` refuses the run as before. The tool never
-writes this field; add it by hand to a record you produced.
+flag, a missing `source_repo` refuses the run as before. A flagged
+artifact that *also* records a `source_repo` is refused too, naming the
+directory: put an upstream URL in a field such as
+`conversion_source_repo` instead. The tool never writes this field;
+add it by hand to a record you produced. A later `pull` into the same
+record never merges hub files into a flagged entry; it adds its own.
 
 **An archive that is already converted but still says marker 1** (its
 directories need nothing, but the marker was never raised) is not a
