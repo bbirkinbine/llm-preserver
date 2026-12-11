@@ -12,7 +12,7 @@ import shlex
 import sys
 from collections import defaultdict
 from pathlib import Path
-from typing import Annotated, TextIO
+from typing import Annotated, NoReturn, TextIO
 
 import typer
 
@@ -29,6 +29,7 @@ from llm_preserver.remove import (
     execute_removal,
     plan_removal,
 )
+from llm_preserver.remove.pairing_guard import PairedFilesError
 from llm_preserver.render import clean_text
 
 
@@ -125,6 +126,23 @@ def _result_line(plan: RemovePlan) -> str:
     return f"removed {plan.model_id} ({len(plan.files)} {noun}, {human_size(plan.total_size)})"
 
 
+def _refuse_paired(exc: PairedFilesError) -> NoReturn:
+    """Refuse a removal of paired files (exit 2), one pairing per line."""
+    _echo_err(f"error: refusing to remove: pairings reference files of {exc.model_id}")
+    for owner_repo, pairing_id in exc.pairings:
+        _echo_err(f"  pairing {owner_repo} {pairing_id}")
+    _echo_err(
+        "nothing was removed; a paired file stays until pairing retirement exists "
+        "(see 'pair list'), so remove only files no pairing names"
+    )
+    raise typer.Exit(code=2) from exc
+
+
+def _echo_err(line: str) -> None:
+    """Print one scrubbed line to stderr."""
+    typer.echo(clean_text(line, single_line=True), err=True)
+
+
 def _rerun_command(model_id: str, archive_path: Path, include: list[str]) -> str:
     """The paste-ready command that re-runs an interrupted removal.
 
@@ -162,6 +180,8 @@ def remove(
         plan = plan_removal(path, model_id, patterns or None)
     except ModelNotFound:
         raise reject_unknown_model(path, model_id) from None
+    except PairedFilesError as exc:
+        _refuse_paired(exc)
     except (RemoveUserError, UnmigratedArchiveError) as exc:
         typer.echo(f"error: {clean_text(str(exc), single_line=True)}", err=True)
         raise typer.Exit(code=2) from exc

@@ -710,6 +710,10 @@ queue entry did **not** make the spec and stay open here:
 
 ## Smaller items (from live use)
 
+- [ ] **`pull --replace` of a paired file** (spec 0033, 2026-12-11):
+  the old bytes survive as a superseded copy, which keeps the pairing
+  verifiable, but nothing tells the user the replace moved a paired
+  path. Decide whether `pull --replace` should warn or refuse.
 - [ ] **Pairing patches and copied files** (`--patch`, `--dirty`,
   `--copy`; cut from spec 0033, 2026-12-11): record a build from
   hand-edited engine source, and store chat templates beside the

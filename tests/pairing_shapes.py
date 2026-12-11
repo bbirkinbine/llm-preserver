@@ -23,6 +23,7 @@ on_event) -> PairResult``; a refusal raises
 ``SourceError``) carrying every ``Problem(code, input, detail)``.
 """
 
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -140,3 +141,66 @@ def set_record_file(model_dir: Path, rel: str, **fields: object) -> None:
             if entry["path"] == rel:
                 entry.update(fields)
     path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+
+
+SUPERSEDED_ON = "2026-11-20"
+
+
+def write_pairing(directory: Path, content: dict) -> Path:
+    """Write ``content`` as ``directory/pairing.json``, creating ``directory``.
+
+    For hand-built pairings an ``add_pairing`` run cannot produce: an
+    older date, a newer ``schema_version``.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "pairing.json").write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
+    return directory
+
+
+def supersede(root: Path, model_id: str, rel: str, content: bytes) -> str:
+    """Replace one recorded file the way ``pull --replace`` does (spec 0027).
+
+    The old copy moves aside to ``<rel>.superseded-<date>`` and keeps
+    its record entry (and SHA-256) under that path, with
+    ``superseded_from``/``superseded_on``; ``rel`` then holds
+    ``content`` and its entry the new SHA-256 and size. Returns the
+    dated path.
+    """
+    model_dir = root / "models" / model_id
+    dated = f"{rel}.superseded-{SUPERSEDED_ON}"
+    (model_dir / rel).rename(model_dir / dated)
+    (model_dir / rel).write_bytes(content)
+    path = model_dir / "model-record.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    for artifact in record["artifacts"]:
+        for entry in list(artifact["files"]):
+            if entry["path"] == rel:
+                moved = {**entry, "path": dated, "superseded_from": rel}
+                artifact["files"].append({**moved, "superseded_on": SUPERSEDED_ON})
+                entry.update(sha256=hashlib.sha256(content).hexdigest(), size=len(content))
+    path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    return dated
+
+
+def partial_engine(tmp_path: Path, root: Path) -> tuple[str, str]:
+    """Declare an engine whose pinned commit has an unresolvable submodule link.
+
+    A pairing on it is ``closure incomplete``. Returns ``(url, sha)``.
+    """
+    from git_shapes import gitmodules
+
+    engine = make_upstream(tmp_path, owner="turboderp-org", repo="exllamav3", with_history=False)
+    sha = engine.commit(
+        files={
+            "README.md": b"engine\n",
+            ".gitmodules": gitmodules({"legacy": "http://example.test/acme/legacy"}),
+        },
+        gitlinks={"legacy": "cd" * 20},
+    )
+    add_upstream(root, engine.url)
+    return engine.url, sha
+
+
+def corrupt_sources_json(root: Path) -> None:
+    """Make ``sources/sources.json`` unreadable (not JSON)."""
+    (root / "sources" / "sources.json").write_text("{not json", encoding="utf-8")

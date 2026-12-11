@@ -33,8 +33,12 @@ from pairing_shapes import (
     LAUNCH,
     MODEL_ID,
     Shelf,
+    corrupt_sources_json,
     model_pairings,
+    pair,
+    partial_engine,
     read_pairing,
+    request,
     shelf,
 )
 from secret_shapes import leaked, tokens
@@ -205,3 +209,34 @@ def test_pair_add_refuses_a_secret_in_the_launch_line_without_echoing_it(
     for result in (as_json, as_text):
         assert leaked(result.output + result.stderr, value) == []
     assert not (arch.root / "pairings").exists()
+
+
+def test_pair_list_json_gives_each_pairing_its_closure_state(
+    cli: Callable[..., Result], arch: Shelf, tmp_path: Path
+) -> None:
+    whole = pair(arch.root, request(arch))
+    url, sha = partial_engine(tmp_path, arch.root)
+    partial = pair(arch.root, request(arch, engine=url, commit=sha))
+
+    listed = envelope(cli("list", MODEL_ID, str(arch.root), "--json"))
+    corrupt_sources_json(arch.root)
+    unknown = cli("list", MODEL_ID, str(arch.root), "--json")
+
+    states = {e["id"]: e["closure_incomplete"] for e in listed["data"]["pairings"]}
+    assert states == {whole.id: False, partial.id: True}  # type: ignore[attr-defined]
+    assert unknown.exit_code == 0, unknown.output
+    assert {e["closure_incomplete"] for e in envelope(unknown)["data"]["pairings"]} == {None}
+
+
+def test_pair_list_marks_an_incomplete_closure_on_the_pairings_head_line(
+    cli: Callable[..., Result], arch: Shelf, tmp_path: Path
+) -> None:
+    whole = pair(arch.root, request(arch))
+    url, sha = partial_engine(tmp_path, arch.root)
+    partial = pair(arch.root, request(arch, engine=url, commit=sha))
+
+    text = click.unstyle(cli("list", MODEL_ID, str(arch.root)).output)
+
+    heads = {line.split()[1]: line for line in text.splitlines() if line.startswith(MODEL_ID)}
+    assert heads[partial.id].endswith("closure incomplete"), text  # type: ignore[attr-defined]
+    assert "closure" not in heads[whole.id], text  # type: ignore[attr-defined]

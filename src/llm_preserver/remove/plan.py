@@ -30,6 +30,7 @@ from llm_preserver.remove.models import (
     escapes_model_dir,
     reached_through_symlink,
 )
+from llm_preserver.remove.pairing_guard import refuse_paired_files
 
 
 def _try_load(model_dir: Path) -> ModelRecord | None:
@@ -63,12 +64,15 @@ def plan_removal(root: Path, model_id: str, include: Sequence[str] | None) -> Re
         UnmigratedArchiveError: If the archive still holds pre-ADR-0003
             directories; it must be converted first.
         RemoveError: If the model directory is reached through a
-            symlink, or pattern removal targets a model with no readable
-            record.
+            symlink, pattern removal targets a model with no readable
+            record, or a pairing cannot be read or is newer than this
+            tool (no file can then be proven unreferenced, spec 0033).
         RemoveUserError: If a pattern matches nothing, or matches every
             archived file.
         ModelNotFound: If neither a model directory nor staging
             leftovers exist for ``model_id``.
+        PairedFilesError: If a pairing references a planned file
+            (spec 0033 criterion 9); a ``RemoveUserError``.
     """
     require_archive(root)
     # remove relocates content too: it rewrites the very source_repo
@@ -109,8 +113,16 @@ def plan_removal(root: Path, model_id: str, include: Sequence[str] | None) -> Re
                 f"{model_id} has no archived model directory; "
                 f"pattern removal needs a readable record"
             )
-        return _plan_pattern(model_id, model_dir, patterns)
-    return _plan_whole(model_id, model_dir if model_present else None, staging_dir, staging_present)
+        plan = _plan_pattern(model_id, model_dir, patterns)
+    else:
+        plan = _plan_whole(
+            model_id, model_dir if model_present else None, staging_dir, staging_present
+        )
+    # Spec 0033 criterion 9: a file any pairing references is never
+    # deleted, by either granularity.
+    record = plan.record if plan.record is not None else _try_load(model_dir)
+    refuse_paired_files(root, model_id, plan.files, record)
+    return plan
 
 
 def _plan_whole(

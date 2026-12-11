@@ -150,6 +150,13 @@ dependency.
   with the recommended option and logged here; each finished pass is
   committed on `spec-0033-pairings`. No push, PR, or archive writes
   without Brian.
+- Pass 3a review, resolved overnight with the recommendation: (1)
+  `verify` also confirms each referenced file is on disk with its
+  recorded size (cheap, no hash, kept under `--quick`); (2) after
+  `pull --replace` of a paired file, a pairing whose pinned SHA-256 is
+  still held by a superseded copy in the record is intact, and verify
+  names that copy, since the paired bytes are still archived. A
+  `pull --replace` guard for paired files is queued in TODO.md.
 
 ## Non-goals
 

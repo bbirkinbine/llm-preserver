@@ -152,6 +152,22 @@ def find_file_entry(record: ModelRecord, path: str) -> FileEntry | None:
     return None
 
 
+def recorded_sha256s(record: ModelRecord) -> dict[str, str]:
+    """Each recorded path's SHA-256, lowercased, for the paths that have one.
+
+    The one SHA lookup pairings use: ``remove``'s guard protects a file
+    a pairing pins by these hashes, and ``verify`` finds a superseded
+    copy holding a pinned SHA-256 through them. A record may store hex
+    in either case; pins are lowercase.
+    """
+    return {
+        entry.path: entry.sha256.lower()
+        for artifact in record.artifacts
+        for entry in artifact.files
+        if entry.sha256 is not None
+    }
+
+
 def resolve_file(text: str, path: str, role: Role, own_id: str, book: RecordBook) -> ResolvedFile:
     """Resolve one ``--file`` path to an archived file.
 
