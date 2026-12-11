@@ -17,6 +17,10 @@ The ``file://`` seam ``llm_preserver.cli.sources_cmd.URL_POLICY`` is
 patched as in ``test_cli_pair.py``: these upstreams are ``file://``
 URLs. Output is ``click.unstyle``d before substring asserts.
 
+Spec 0034 criterion 3: ``show URL`` prints ``last sync failed: <date>:
+<error>`` whenever the source has a recorded sync failure, even one a
+later success followed.
+
 Expected red (test-first): ``show`` reads no pairings and takes no URL
 yet (behavior-level AssertionError; a URL is refused as a model id).
 """
@@ -38,7 +42,7 @@ from pairing_shapes import (
     request,
     shelf,
 )
-from sources_shapes import file_policy, pin
+from sources_shapes import file_policy, pin, plant_sync_failure
 from typer.testing import CliRunner, Result
 
 from llm_preserver.cli import app
@@ -147,3 +151,26 @@ def test_show_url_not_declared_exits_one_naming_it(arch: Shelf) -> None:
     assert url in out, out
     assert "not declared" in out, out
     assert "model id must look like" not in out, out
+
+
+def test_show_url_prints_the_recorded_sync_failure_with_its_date_and_error(arch: Shelf) -> None:
+    error = "fetching the engine failed: fatal: could not read from remote repository"
+    # A later sync succeeded: show prints the field whenever it is set.
+    plant_sync_failure(
+        arch.root,
+        arch.engine.url,
+        at="2026-12-01T10:00:00Z",
+        error=error,
+        synced_at="2026-12-02T09:00:00Z",
+    )
+
+    failed, failed_out = show(arch.root, arch.engine.url)
+    clean, clean_out = show(arch.root, arch.dep.url)
+
+    assert failed.exit_code == clean.exit_code == 0, failed_out
+    lines = failed_out.splitlines()
+    assert f"last sync failed: 2026-12-01: {error}" in lines, failed_out
+    assert lines.index("last synced: 2026-12-02") < lines.index(
+        f"last sync failed: 2026-12-01: {error}"
+    ), failed_out
+    assert "last sync failed" not in clean_out, clean_out

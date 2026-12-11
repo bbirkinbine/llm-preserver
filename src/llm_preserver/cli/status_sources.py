@@ -2,7 +2,7 @@
 
 The pairing cell answers "which of my models could I not run": a model
 no pairing references reads ``unpaired``; a paired one shows its latest
-pairing's id and state (``recorded`` until spec 0034), plus ``closure
+pairing's id and state (``recorded`` until spec 0035), plus ``closure
 incomplete`` when that pairing's engine or dependency pin lacks its
 submodule closure. The id is bare for a pairing filed under the model
 itself and ``<owner>/<repo>/<id>`` for one filed under another model
@@ -13,7 +13,8 @@ pairing``: either may be the latest, which this tool cannot tell.
 The engine section answers the other direction, "which engines am I
 keeping that nothing needs": one line per declared source with its
 size (``missing`` when the bare repo is gone or unreadable), last sync
-date (or ``never``), pin count, and how many pairings use it
+date (or ``never``; ``sync failed <date>`` when a recorded sync failure
+is newer than the last success, spec 0034 criterion 3), pin count, and how many pairings use it
 (``unpaired`` when none). It is printed only when the archive has
 ``sources/``; a ``sources/`` or ``sources.json`` this tool cannot read
 becomes one error line in the section, never a failed ``status``.
@@ -162,14 +163,21 @@ def engine_section(root: Path, index: PairingIndex | None) -> list[str]:
 
 
 def _source_row(source: ListedSource, index: PairingIndex | None) -> tuple[str, ...]:
-    synced = source.last_synced_at
     return (
         clean_text(source.url, single_line=True),
         size_cell(source),
-        f"synced {synced[:10]}" if synced else "never synced",
+        _sync_cell(source),
         _count(len(source.pins), "pin"),
         _pairings_cell(source.url, index),
     )
+
+
+def _sync_cell(source: ListedSource) -> str:
+    """``sync failed <date>`` when the last sync failed, else ``synced <date>``."""
+    if source.sync_failed_at is not None:
+        return f"sync failed {source.sync_failed_at[:10]}"
+    synced = source.last_synced_at
+    return f"synced {synced[:10]}" if synced else "never synced"
 
 
 def _pairings_cell(url: str, index: PairingIndex | None) -> str:

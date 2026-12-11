@@ -8,6 +8,11 @@ failing repo's. A repo whose config fails the allowlist is refused at
 exit 5 before git touches it (:mod:`llm_preserver.sources.repo_config`).
 When the fetch succeeded but its ``last_synced_at`` could not be
 written, the repo keeps its ``moved`` list and reports ``stamp_error``.
+A failure of a well-formed entry (spec 0034 criterion 1: a missing bare
+repo, the repo-config check, a fetch error or timeout; never a repo
+another run holds) is recorded as its ``last_sync_failure``
+(:mod:`llm_preserver.sources.sync_record`); one that cannot be written
+keeps its exit code and sets ``record_error``.
 An undeclared ``--url`` is refused at exit 2 before anything is fetched.
 
 ``--plan`` compares the local refs with ``git ls-remote`` (no objects
@@ -26,8 +31,13 @@ from llm_preserver.sources.add import (
     raise_marker,
     require_write_gate,
 )
-from llm_preserver.sources.errors import SourceArchiveError, SourceError, SourceUserError
-from llm_preserver.sources.models import SourceEntry, SourcesFile, utc_now
+from llm_preserver.sources.errors import (
+    SourceArchiveError,
+    SourceClaimHeldError,
+    SourceError,
+    SourceUserError,
+)
+from llm_preserver.sources.models import SourceEntry, SourcesFile
 from llm_preserver.sources.refs import (
     MovedRef,
     diff_refs,
@@ -38,12 +48,8 @@ from llm_preserver.sources.refs import (
     snapshot_refs,
 )
 from llm_preserver.sources.repo_config import require_tool_config
-from llm_preserver.sources.store import (
-    hold_claim,
-    load_sources,
-    require_real_dirs,
-    update_sources,
-)
+from llm_preserver.sources.store import hold_claim, load_sources, require_real_dirs
+from llm_preserver.sources.sync_record import record_sync, record_sync_failure
 from llm_preserver.sources.urls import (
     UrlPolicy,
     key_from_layout_path,
@@ -67,8 +73,11 @@ class SyncedRepo:
             would).
         error: Why this repo failed, or None.
         stamp_error: Why the fetch's ``last_synced_at`` could not be
-            recorded, or None. The fetch itself succeeded and ``moved``
-            stands (criterion 9c).
+            recorded, or None. Set only on success: the fetch itself
+            succeeded and ``moved`` stands (criterion 9c).
+        record_error: Why the failure's ``last_sync_failure`` could not
+            be recorded, or None. Set only alongside ``error``; the
+            failure keeps its own exit code (spec 0034).
         exit_code: The failure's exit code; 0 on success. Not part of
             the envelope's per-repo data: the run's ``exit_code`` is.
     """
@@ -78,16 +87,18 @@ class SyncedRepo:
     moved: list[MovedRef] = field(default_factory=list)
     error: str | None = None
     stamp_error: str | None = None
+    record_error: str | None = None
     exit_code: int = 0
 
     def to_dict(self) -> dict[str, object]:
-        """``{url, path, moved, error, stamp_error}`` for the envelope."""
+        """``{url, path, moved, error, stamp_error, record_error}`` for the envelope."""
         return {
             "url": self.url,
             "path": self.path,
             "moved": [move.to_dict() for move in self.moved],
             "error": self.error,
             "stamp_error": self.stamp_error,
+            "record_error": self.record_error,
         }
 
 
@@ -194,11 +205,11 @@ def _sync_one(
         outcome.error = str(exc)
         outcome.exit_code = 1  # a hand-edited or tampered archive: archive-usage
         return outcome
-    if not is_bare_repo(repo):
-        outcome.error = f"the bare repo at {repo} is missing; re-run 'sources add' for {url}"
-        outcome.exit_code = 1
-        return outcome
     try:
+        if not is_bare_repo(repo):
+            raise SourceArchiveError(
+                f"the bare repo at {repo} is missing; re-run 'sources add' for {url}"
+            )
         require_tool_config(repo, policy)
         if plan:
             outcome.moved = _planned(repo, url, policy)
@@ -207,19 +218,18 @@ def _sync_one(
     except SourceError as exc:
         outcome.error = str(exc)
         outcome.exit_code = exc.exit_code
+        # A held claim says nothing about the upstream, so it is not a
+        # sync failure; the failure keeps its own exit code either way.
+        if not plan and not isinstance(exc, SourceClaimHeldError):
+            unrecorded = record_sync_failure(root, key, outcome.error, outcome.exit_code)
+            outcome.record_error = None if unrecorded is None else str(unrecorded)
         return outcome
     if not plan:
-        _record_sync(root, key, outcome)
+        stamp = record_sync(root, key)
+        if stamp is not None:  # the fetch stands; ``moved`` is kept
+            outcome.stamp_error = str(stamp)
+            outcome.exit_code = stamp.exit_code
     return outcome
-
-
-def _record_sync(root: Path, key: str, outcome: SyncedRepo) -> None:
-    """Stamp ``last_synced_at``; a failure keeps ``moved`` and is reported apart."""
-    try:
-        update_sources(root, lambda current: _stamp(current, key))
-    except SourceError as exc:
-        outcome.stamp_error = str(exc)
-        outcome.exit_code = exc.exit_code
 
 
 def _checked_url(entry: SourceEntry, key: str, policy: UrlPolicy | None) -> str:
@@ -267,9 +277,3 @@ def _fetched(
 def _planned(repo: Path, url: str, policy: UrlPolicy | None) -> list[MovedRef]:
     remote = parse_ls_remote(ls_remote(url, policy, repo))
     return planned_moves(snapshot_refs(repo, policy), remote)
-
-
-def _stamp(current: SourcesFile, key: str) -> None:
-    entry = find_entry(current, key)
-    if entry is not None:
-        entry.last_synced_at = utc_now()

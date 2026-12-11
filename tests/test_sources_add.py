@@ -76,13 +76,16 @@ def test_add_writes_its_entry_with_a_relative_path(archive: Path, tmp_path: Path
     add_upstream(archive, upstream.url)
 
     data = sources_json(archive)
-    assert data["schema_version"] == 1
+    # Spec 0034 criterion 2: every save writes schema 2, min reader 1.
+    assert (data.get("schema_version"), data.get("min_reader_version")) == (2, 1)
     (entry,) = data["sources"]  # type: ignore[misc]
     assert set(entry) >= {"url", "path", "added_at", "last_synced_at", "pins"}
     assert entry["url"] == upstream.url
     # Relative to the archive root, so a moved mount still resolves.
     assert entry["path"] == f"sources/{upstream.key}.git"
     assert entry["pins"] == []
+    assert "last_sync_failure" in entry
+    assert entry["last_sync_failure"] is None
     assert is_iso_utc(entry["added_at"])
     assert is_iso_utc(entry["last_synced_at"])  # a successful add is a sync
 

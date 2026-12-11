@@ -1,6 +1,8 @@
 """``sources list [ARCHIVE]``: declared repos, sizes and pins, offline (spec 0031 4).
 
-The human text shows each pin with its submodule closure as stored:
+The human text appends ``sync failed: <at>`` to a source's dates when
+its recorded sync failure is newer than its last success (spec 0034
+criterion 3). It shows each pin with its submodule closure as stored:
 the pin's direct links (``url @ sha``; each linked repo lists its own
 pin, so the full closure is read by following them) and the links it
 could not follow, with why.
@@ -38,11 +40,13 @@ def _message(result: ListResult) -> str:
 def _lines(result: ListResult) -> list[str]:
     lines: list[str] = []
     for source in result.sources:
-        synced = source.last_synced_at or "never"
+        dates = f"  added: {source.added_at}  last synced: {source.last_synced_at or 'never'}"
+        if source.sync_failed_at is not None:
+            dates += f"  sync failed: {source.sync_failed_at}"
         lines += [
             source.url,
             f"  path: {source.path}",
-            f"  added: {source.added_at}  last synced: {synced}",
+            dates,
             f"  size: {human_size(source.size_bytes)} ({source.size_bytes} bytes)",
             f"  pins: {len(source.pins)}",
         ]

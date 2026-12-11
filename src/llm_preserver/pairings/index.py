@@ -5,8 +5,9 @@ reads every ``pairing.json`` under ``pairings/`` once and answers every
 "which pairings ..." question from that one scan. ``status``, ``show``,
 ``pair list``, ``remove`` and ``verify`` all read pairings through it.
 
-A pairing this tool cannot read (not a valid schema-1 file, or a newer
-``schema_version``) is listed apart in ``unreadable`` or ``newer``,
+A pairing this tool cannot read (not a valid file, or one that needs a
+newer reader: spec 0034 criterion 7) is listed apart in ``unreadable``
+or ``newer``,
 never in ``pairings``, and never stops the scan: a caller that must
 prove a file unreferenced (``remove``) fails closed on either list.
 
@@ -23,7 +24,7 @@ from pathlib import Path
 from llm_preserver.references import split_model_file_target
 from llm_preserver.sources.errors import SourceArchiveError
 from llm_preserver.sources.models import SourcesFile
-from llm_preserver.sources.store import load_sources
+from llm_preserver.sources.store import read_sources
 
 from .closure import closure_incomplete, same_source
 from .models import PairingFile, PairingNewerError, PairingReadError, load_pairing
@@ -71,7 +72,7 @@ class UnreadablePairing:
         id: Its directory name.
         path: Its directory.
         error: Why it could not be read.
-        newer: True when its ``schema_version`` is newer than this tool's.
+        newer: True when it needs a newer reader than this tool.
     """
 
     model_id: str
@@ -88,7 +89,7 @@ class PairingIndex:
     Attributes:
         pairings: The readable pairings, in walk order.
         unreadable: Pairings whose ``pairing.json`` is not a valid file.
-        newer: Pairings whose ``schema_version`` is newer than this tool's.
+        newer: Pairings that need a newer reader than this tool.
         scanned: Every pairing directory, readable or not, in walk order
             (by owner, repo, then directory name).
     """
@@ -220,7 +221,7 @@ def _declared_sources(root: Path) -> SourcesFile | None:
     the same unknown: the pairings themselves can still be read.
     """
     try:
-        return load_sources(root)
+        return read_sources(root)
     except (SourceArchiveError, OSError) as exc:
         logger.debug("closure state of pairings unknown: %s", exc)
         return None

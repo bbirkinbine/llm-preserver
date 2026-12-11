@@ -13,10 +13,16 @@ Each damaged pairing is one only the pairing check can see (a
 ``pairing.json`` that does not parse), so the model and source audits
 stay clean and the exit code is the pairing check's alone.
 
+Spec 0034 criterion 6: an archive with no models and no ``sources/``
+but with pairings is not "empty": ``verify`` reports the pairings
+(every referenced file and commit is now missing) under a ``no models
+(pairings only)`` line and exits as the pairing checks decide.
+
 Expected red (test-first): ``verify`` does not check pairings yet
 (behavior-level AssertionError on the exit code or the output).
 """
 
+import shutil
 from pathlib import Path
 
 import click
@@ -208,3 +214,22 @@ def test_a_symlinked_pairings_directory_exits_one(arch: Shelf, tmp_path: Path) -
 
     assert result.exit_code == 1, out
     assert "symlink" in out
+
+
+# --- Spec 0034 criterion 6: an archive holding only pairings. ---
+
+
+def test_an_archive_with_only_pairings_reports_them_and_exits_five(arch: Shelf) -> None:
+    for owner in (arch.root / "models").iterdir():
+        shutil.rmtree(owner)
+    shutil.rmtree(arch.root / "sources")
+    paired = only_pairing_id(arch)
+
+    result, out = verify(arch)
+
+    assert result.exit_code == 5, out
+    assert "archive is empty" not in out, out
+    assert "no models (pairings only)" in out.splitlines(), out
+    (line,) = lines_naming(out, paired)
+    assert "problem" in line, out
+    assert Q4_REL in out, out

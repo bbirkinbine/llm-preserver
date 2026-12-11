@@ -36,7 +36,7 @@ from llm_preserver.sources.listing import undeclared_repo_dirs
 from llm_preserver.sources.models import SourceEntry
 from llm_preserver.sources.pin_refs import has_commit, pinned_refs
 from llm_preserver.sources.repo_config import require_tool_config
-from llm_preserver.sources.store import load_sources, require_real_dirs, sources_root
+from llm_preserver.sources.store import read_sources, require_real_dirs, sources_root
 from llm_preserver.sources.urls import key_from_layout_path
 
 FSCK_TIMEOUT = 6 * 3600.0
@@ -136,8 +136,8 @@ def verify_sources(
 
     Raises:
         SourceArchiveError: The archive fails the read gate, or
-            ``sources.json`` is unreadable, invalid, or newer than this
-            tool (exit 1, never 5).
+            ``sources.json`` is unreadable, invalid, or needs a newer
+            reader than this tool (exit 1, never 5).
     """
     root = root.absolute()  # git runs from '/', so every path it gets is absolute
     try:
@@ -147,7 +147,7 @@ def verify_sources(
     report = SourcesReport(present=os.path.lexists(sources_root(root)), quick=quick)
     if not report.present:
         return report
-    entries = load_sources(root).sources
+    entries = read_sources(root).sources
     for entry in entries:
         try:
             check = _check_repo(root, entry, quick)

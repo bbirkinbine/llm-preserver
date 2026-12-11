@@ -22,6 +22,18 @@ Check items off as they ship; update when priorities shift.
 
 ## Hardening (independent of any spec)
 
+- [ ] **Spec 0034 review notes (archive trusted, so deferred).** A
+  hand-edited `last_sync_failure.at` without a timezone makes the
+  `failed_since_success` comparison raise `TypeError`, and `status`
+  stops after its first line instead of printing an error line in the
+  engine section. `failure_text` redacts userinfo and collapses
+  whitespace but strips no other control characters; every current
+  error source already runs `clean_text`, so this only matters if a
+  future one does not. The `min_reader_version` writer rule (raise it
+  for a field that adds references) is prose only; a test that fails
+  when a new reference-bearing pairing field ships without a raise
+  would enforce it.
+
 - [ ] **Engine-source tamper resistance** (found 2026-12-10 by the spec
   0031 pass 1 adversarial reviews; out of scope by decision, since the
   archive is trusted). An attacker with write access to `sources/` can:
@@ -191,7 +203,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0034) — pick one
+## Next spec (0035) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -203,7 +215,8 @@ structure versioned, every cross-link pinned).
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
   existing CLI, not a hand-built forge API client.
-- [ ] **Offline load test** (ADR 0004 follow-on 3): `pair test`, run
+- [ ] **Offline load test** (ADR 0004 follow-on 3; spec 0035 when
+  started): `pair test`, run
   once with the network denied, result recorded, `proven` derived.
   Supersedes the smoke-test item below.
 - [ ] **Produced artifacts** (ADR 0006): the `@<namespace>/<name>` id
@@ -716,6 +729,19 @@ queue entry did **not** make the spec and stay open here:
   `hf_xet`'s lazy import — the ordering the whole flag rests on.
 
 ## Smaller items (from live use)
+
+- [ ] **`show` has no `--json`** (first real pairings, 2026-12-11): an
+  agent recording a 40-file pairing had to parse `show`'s Markdown file
+  table to list the record's paths and hashes. ADR 0005 asks every
+  command for one `--json` envelope; `show` predates it.
+- [ ] **`pair add` with many files** (same run): a 40-file EXL3 pairing
+  took 40 `--file PATH:ROLE` flags. Candidate: `--files-from FILE`, one
+  `PATH:ROLE` per line, checked exactly like `--file`.
+- [ ] **Consolidate source packs** (spec 0034 non-goal): with
+  `fetch.unpackLimit=1` every fetch that brings objects adds one pack,
+  and the tool never repacks. Only if the pack count proves to slow
+  `status` or git: `git repack -a -d --keep-unreachable` (or
+  `--geometric`) under the repo claim, never dropping an object.
 
 - [ ] **verify skips pairings on an empty archive** (spec 0033 docs
   sweep, 2026-12-11): with no models and no `sources/`, verify prints

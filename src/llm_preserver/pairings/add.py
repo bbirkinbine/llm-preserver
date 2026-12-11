@@ -135,7 +135,11 @@ def add_pairing(
 def find_identical(home: Path, candidate: PairingFile) -> tuple[Path, PairingFile] | None:
     """An existing pairing of the model whose content matches ``candidate``.
 
-    A pairing this tool cannot read is skipped (``verify`` reports it).
+    A pairing this tool cannot read is skipped (``verify`` reports it),
+    and so is one a newer tool wrote: it may differ in fields this tool
+    does not know, so matching it could wrongly answer "already
+    recorded" (spec 0034 review decision). A near-duplicate in its own
+    dated directory loses nothing.
     """
     wanted = candidate.content_key()
     for directory in pairing_dirs(home):
@@ -143,6 +147,8 @@ def find_identical(home: Path, candidate: PairingFile) -> tuple[Path, PairingFil
             existing = load_pairing(directory)
         except PairingReadError as exc:
             logger.warning("skipping an unreadable pairing while matching: %s", exc)
+            continue
+        if existing.schema_version > PAIRING_SCHEMA_VERSION:
             continue
         if existing.content_key() == wanted:
             return directory, existing

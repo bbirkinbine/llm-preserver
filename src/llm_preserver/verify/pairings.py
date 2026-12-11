@@ -1,13 +1,13 @@
 """The pairings half of ``verify`` (spec 0033 criteria 8, 10).
 
-For every pairing directory: ``pairing.json`` must parse (a newer
-``schema_version`` is reported as newer and not checked, never as a
-problem); each pinned engine and dependency commit must still resolve
+For every pairing directory: ``pairing.json`` must parse (one that
+needs a newer reader is reported as newer and not checked, never as a
+problem; spec 0034 criterion 7); each pinned engine and dependency commit must still resolve
 in its declared bare repo under ``sources/``; each referenced model
 file must still be in its model's record with the SHA-256 the pairing
 pins (compared ignoring case), and on disk at its path with the
 recorded size (``lstat``: a symlink is not the file). Only
-``pairing.json`` is read, so a ``tests/`` subdirectory (spec 0034) is
+``pairing.json`` is read, so a ``tests/`` subdirectory (spec 0035) is
 ignored. A pairing whose pin closure is incomplete is marked, never
 failed.
 
@@ -38,7 +38,7 @@ from llm_preserver.sources.errors import SourceEnvError, SourceError
 from llm_preserver.sources.models import SourcesFile
 from llm_preserver.sources.pin_refs import has_commit
 from llm_preserver.sources.repo_config import require_tool_config
-from llm_preserver.sources.store import load_sources, require_real_dirs
+from llm_preserver.sources.store import read_sources, require_real_dirs
 
 
 @dataclass
@@ -51,8 +51,8 @@ class PairingCheck:
         path: Its directory.
         problems: What failed, each naming the commit or file; empty
             when intact.
-        newer: True when its ``schema_version`` is newer than this
-            tool's (reported, not checked).
+        newer: True when it needs a newer reader than this tool
+            (reported, not checked).
         closure_incomplete: True when an engine or dependency pin lacks
             its complete submodule closure (information, not a problem).
         unchecked: Why a commit could not be checked (git missing or
@@ -94,7 +94,8 @@ def verify_pairings(root: Path, *, model_id: str | None = None) -> PairingsRepor
 
     Raises:
         SourceArchiveError: ``pairings/`` is a symlink, or
-            ``sources.json`` cannot be read or is newer (exit 1).
+            ``sources.json`` cannot be read or needs a newer reader
+            (exit 1).
     """
     root = root.absolute()  # git runs from '/', so every path it gets is absolute
     wanted = None if model_id is None else model_id.casefold()
@@ -107,7 +108,7 @@ def verify_pairings(root: Path, *, model_id: str | None = None) -> PairingsRepor
     if not in_scope:
         return report
     readable = any(isinstance(entry, IndexedPairing) for entry in in_scope)
-    declared = load_sources(root) if readable else SourcesFile()
+    declared = read_sources(root) if readable else SourcesFile()
     book = RecordBook(root)
     for entry in in_scope:
         if isinstance(entry, UnreadablePairing):

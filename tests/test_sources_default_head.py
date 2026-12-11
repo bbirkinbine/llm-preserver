@@ -105,7 +105,7 @@ def test_a_default_branch_that_did_not_arrive_leaves_head_alone(
 )
 def test_only_a_plain_branch_symref_is_accepted(stdout: str, expected: str | None) -> None:
     # The symref text comes from the upstream server, which is untrusted.
-    from llm_preserver.sources.refs import _symref_target
+    from llm_preserver.sources.default_head import _symref_target
 
     assert _symref_target(stdout) == expected
 

@@ -28,6 +28,7 @@ from pairing_shapes import (
     MODEL_ID,
     Shelf,
     model_pairings,
+    newer_readable_pairing,
     pair,
     read_pairing,
     request,
@@ -65,6 +66,8 @@ def test_a_pairing_is_filed_by_model_utc_date_and_engine_repo_name(arch: Shelf) 
 
 
 def test_pairing_json_holds_the_engine_and_dependency_as_commit_references(arch: Shelf) -> None:
+    from llm_preserver.sources.models import SOURCES_SCHEMA_VERSION
+
     pair(
         arch.root,
         request(arch, commit=arch.engine_sha.upper(), depends=[f"{arch.dep.url}@{arch.dep_sha}"]),
@@ -76,7 +79,7 @@ def test_pairing_json_holds_the_engine_and_dependency_as_commit_references(arch:
         "kind": "commit",
         "target": arch.engine.url,
         "pin": arch.engine_sha,
-        "target_schema_version": 1,
+        "target_schema_version": SOURCES_SCHEMA_VERSION,
     }
     assert [(d["kind"], d["target"], d["pin"]) for d in stored["depends"]] == [
         ("commit", arch.dep.url, arch.dep_sha)
@@ -256,3 +259,22 @@ def test_a_name_taken_between_choosing_and_renaming_moves_to_the_next_number(
 
     assert Path(result.path).name == f"{first.name}-2"  # type: ignore[attr-defined]
     assert sorted(p.name for p in model_pairings(arch.root)) == [first.name, f"{first.name}-2"]
+
+
+def test_a_pairing_a_newer_tool_wrote_is_never_matched_as_already_recorded(
+    arch: Shelf,
+) -> None:
+    """It may differ in fields this tool cannot see (spec 0034 review decision)."""
+    import json
+
+    req = request(arch, note="2x 24GB GPUs")
+    first = pair(arch.root, req)
+    stored = model_pairings(arch.root)[0] / "pairing.json"
+    rewritten = newer_readable_pairing(read_pairing(model_pairings(arch.root)[0]))
+    stored.write_text(json.dumps(rewritten), encoding="utf-8")
+
+    again = pair(arch.root, request(arch, note="2x 24GB GPUs"))
+
+    assert again.already_recorded is False  # type: ignore[attr-defined]
+    assert again.id != first.id  # type: ignore[attr-defined]
+    assert len(model_pairings(arch.root)) == 2

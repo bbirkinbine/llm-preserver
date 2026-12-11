@@ -2,7 +2,8 @@
 
 API pinned here: ``list_sources(root)`` returns a result whose
 ``sources`` hold, per declared repo, ``url``, ``path`` (absolute),
-``added_at`` and ``last_synced_at`` (ISO-8601 UTC), ``size_bytes``
+``added_at`` and ``last_synced_at`` (ISO-8601 UTC), ``last_sync_failure``
+(spec 0034: ``{at, error, exit_code}`` or None), ``size_bytes``
 (regular files under the repo, symlinks not followed) and ``pins``.
 It reads ``sources.json`` and the refs and never contacts the network:
 a ``git`` wrapper on ``PATH`` logs and fails any ``fetch`` or
@@ -52,6 +53,9 @@ def test_list_reports_each_declared_repo(tmp_path: Path) -> None:
     assert is_iso_utc(listed.last_synced_at)  # type: ignore[attr-defined]
     assert listed.size_bytes == regular_file_bytes(repo) > 0  # type: ignore[attr-defined]
     assert list(listed.pins) == []  # type: ignore[attr-defined]
+    # Spec 0034 criterion 3: the field is always present, null until a sync fails.
+    assert listed.last_sync_failure is None  # type: ignore[attr-defined]
+    assert listed.to_dict()["last_sync_failure"] is None  # type: ignore[attr-defined]
 
 
 def test_list_never_fetches_or_asks_the_remote(

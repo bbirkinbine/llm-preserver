@@ -7,9 +7,13 @@ link is a :class:`~llm_preserver.references.Reference`: the engine and
 its dependencies as ``commit`` references, each model file as a
 ``model-file`` reference pinned by the SHA-256 its record holds.
 
-A ``pairing.json`` whose ``schema_version`` is newer than this tool is
-reported as newer, never as corrupt (the issue #69 precedent
-``load_sources`` follows).
+A ``pairing.json`` may carry ``min_reader_version`` (spec 0034
+criterion 7; absent, it equals ``schema_version``). A newer file whose
+``min_reader_version`` this tool meets is read, ignoring the fields this
+tool does not know at every nesting level; any other newer file, or a
+readable one that still fails validation, is reported as newer, never as
+corrupt (the issue #69 precedent ``load_sources`` follows). No tool
+rewrites a ``pairing.json``, so reading a newer one is always safe.
 """
 
 import json
@@ -19,6 +23,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from llm_preserver.file_versions import reader_verdict
 from llm_preserver.records import MAX_METADATA_BYTES
 from llm_preserver.references import Reference
 
@@ -39,7 +44,7 @@ class PairingReadError(Exception):
 
 
 class PairingNewerError(PairingReadError):
-    """A ``pairing.json`` whose ``schema_version`` is newer than this tool."""
+    """A ``pairing.json`` that needs a newer reader than this tool."""
 
 
 class PairedFile(BaseModel):
@@ -66,7 +71,8 @@ class PairingFile(BaseModel):
     """The whole ``pairing.json``.
 
     Attributes:
-        schema_version: This file's format version (1).
+        schema_version: This file's format version (1 when this tool
+            wrote it; higher for a newer-readable file).
         id: The pairing directory's name, ``<YYYY-MM-DD>-<engine>[-N]``.
         model_id: The primary file's model id; the pairing is filed
             under ``pairings/<model_id>/``.
@@ -80,7 +86,8 @@ class PairingFile(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: int
+    # Strict: lax mode would read "2" as 2 (spec 0034 review).
+    schema_version: int = Field(strict=True)
     id: str
     model_id: str
     created_at: datetime
@@ -92,8 +99,9 @@ class PairingFile(BaseModel):
 
     @model_validator(mode="after")
     def _consistent(self) -> "PairingFile":
-        if self.schema_version != PAIRING_SCHEMA_VERSION:
-            raise ValueError(f"schema_version must be {PAIRING_SCHEMA_VERSION}")
+        # The loader gates newer files (spec 0034 criterion 7).
+        if self.schema_version < 1:
+            raise ValueError("schema_version must be at least 1")
         for reference in [self.engine, *self.depends]:
             if reference.kind != "commit":
                 raise ValueError(f"engine and depends need commit references, not {reference.kind}")
@@ -129,11 +137,14 @@ class PairingFile(BaseModel):
 def load_pairing(directory: Path) -> PairingFile:
     """Read and validate ``<directory>/pairing.json``.
 
+    ``min_reader_version`` is not a model field: it is checked, then
+    dropped before validation.
+
     Raises:
-        PairingNewerError: Its ``schema_version`` is newer than this
-            tool's; the file may be valid for a newer tool.
+        PairingNewerError: It needs a newer reader than this tool (spec
+            0034 criterion 7); the file may be valid for a newer tool.
         PairingReadError: It is missing, a symlink, implausibly large,
-            not JSON, or not a valid schema-1 pairing.
+            not JSON, or not a valid pairing.
     """
     path = directory / PAIRING_FILENAME
     try:
@@ -144,18 +155,29 @@ def load_pairing(directory: Path) -> PairingFile:
         loaded: object = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise PairingReadError(f"cannot read {path}: {exc}") from exc
-    claimed = loaded.get("schema_version") if isinstance(loaded, dict) else None
-    is_int = isinstance(claimed, int) and not isinstance(claimed, bool)
-    if is_int and isinstance(claimed, int) and claimed > PAIRING_SCHEMA_VERSION:
-        raise PairingNewerError(
-            f"{path} has schema_version {claimed}, newer than this tool's "
-            f"{PAIRING_SCHEMA_VERSION}; upgrade llm-preserver to read it"
-        )
+    verdict = reader_verdict(loaded, PAIRING_SCHEMA_VERSION)
+    if verdict == "newer":
+        raise _newer_error(path, loaded)
+    if isinstance(loaded, dict):
+        loaded = {key: value for key, value in loaded.items() if key != "min_reader_version"}
     try:
+        if verdict == "readable":
+            return PairingFile.model_validate(loaded, extra="ignore")
         return PairingFile.model_validate(loaded)
     except ValidationError as exc:
+        if verdict == "readable":
+            raise _newer_error(path, loaded) from exc
         errors = exc.errors(include_input=False, include_url=False)
         where = ".".join(str(part) for part in errors[0]["loc"]) if errors else "<root>"
         raise PairingReadError(
             f"{path} is not a valid pairing.json ({len(errors)} problem(s); first at {where})"
         ) from exc
+
+
+def _newer_error(path: Path, loaded: object) -> PairingNewerError:
+    """The "newer than this tool, upgrade" report for ``path``."""
+    claimed = loaded.get("schema_version") if isinstance(loaded, dict) else None
+    return PairingNewerError(
+        f"{path} has schema_version {claimed}, newer than this tool's "
+        f"{PAIRING_SCHEMA_VERSION}; upgrade llm-preserver to read it"
+    )

@@ -3,8 +3,12 @@
 Spec 0031 criteria 7 and 9c. A ``schema_version`` newer than this tool
 is reported as newer at exit 1 ("upgrade"), never as corrupt, even when
 the rest of the file is a shape this tool cannot parse (the issue #69
-precedent). A save is atomic (tmp file, fsync, rename), so a failure
-mid-save leaves the previous file whole.
+precedent). Spec 0034 criterion 7 splits reading in two: writers load
+through the strict :func:`load_sources`, which refuses every newer file;
+read-only callers use :func:`read_sources`, which also reads a newer
+file whose ``min_reader_version`` this tool meets. A save is atomic
+(tmp file, fsync, rename), so a failure mid-save leaves the previous
+file whole.
 
 Every read-modify-write holds a short claim on ``sources/`` (spec
 0025's marker, ``sources/.llm-preserver-pull.json``), so concurrent
@@ -24,13 +28,18 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from llm_preserver.file_versions import reader_verdict
 from llm_preserver.hub import PullEnvError
 from llm_preserver.pull_claim import claim_pull
 from llm_preserver.pull_marker import PullInProgressError
 from llm_preserver.records import MAX_METADATA_BYTES
 from llm_preserver.render import clean_text
-from llm_preserver.sources.errors import SourceArchiveError, SourceEnvError
-from llm_preserver.sources.models import SOURCES_SCHEMA_VERSION, SourcesFile
+from llm_preserver.sources.errors import SourceArchiveError, SourceClaimHeldError, SourceEnvError
+from llm_preserver.sources.models import (
+    SOURCES_MIN_READER_VERSION,
+    SOURCES_SCHEMA_VERSION,
+    SourcesFile,
+)
 from llm_preserver.sources.urls import SOURCES_DIRNAME
 
 SOURCES_FILENAME = "sources.json"
@@ -87,49 +96,110 @@ def require_real_dirs(root: Path, repo: Path) -> None:
 def hold_claim(leaf: Path, claim_id: str, activity: str) -> Iterator[None]:
     """Hold the spec 0025 claim on ``leaf`` for the body of the ``with``.
 
-    A held or unjudgeable claim becomes :class:`SourceEnvError` (exit
-    3) with the claim's own message, which names ``activity``.
+    A held claim becomes :class:`SourceClaimHeldError`, an unjudgeable
+    one :class:`SourceEnvError` (both exit 3), with the claim's own
+    message, which names ``activity``.
 
     Raises:
-        SourceEnvError: Another run holds the claim, or it could not be
-            created.
+        SourceClaimHeldError: Another run holds the claim.
+        SourceEnvError: The claim could not be created or judged.
     """
     with contextlib.ExitStack() as stack:
         try:
             stack.enter_context(claim_pull(leaf, claim_id, activity=activity))
+        except PullInProgressError as exc:
+            raise SourceClaimHeldError(clean_text(str(exc), single_line=True)) from exc
         except PullEnvError as exc:
             raise SourceEnvError(clean_text(str(exc), single_line=True)) from exc
         yield
 
 
 def load_sources(root: Path) -> SourcesFile:
-    """Read ``sources.json``; an archive without one has no sources.
+    """Read ``sources.json`` for a writer; an archive without one has no sources.
 
-    Never creates anything.
+    Strict: a file newer than this tool is refused even when its
+    ``min_reader_version`` would let :func:`read_sources` read it,
+    because a rewrite would drop the fields this tool does not know
+    (spec 0034 criterion 7). Never creates anything.
 
     Raises:
         SourceArchiveError: The file (or ``sources/``) is a symlink,
             unreadable, newer than this tool, or not a valid
             ``sources.json`` (exit 1).
     """
+    raw = _read_raw(root)
+    if raw is None:
+        return SourcesFile()
+    path, loaded = raw
+    if reader_verdict(loaded, SOURCES_SCHEMA_VERSION) != "current":
+        raise _newer_error(path, loaded)
+    return _validated(path, loaded)
+
+
+def read_sources(root: Path) -> SourcesFile:
+    """Read ``sources.json`` for a read-only caller (spec 0034 criterion 7).
+
+    A newer file whose ``min_reader_version`` this tool meets is read,
+    its unknown fields ignored at every nesting level; a newer one this
+    tool still cannot validate is reported as newer, never as invalid.
+    The result must never be saved: writers use :func:`load_sources`.
+
+    Raises:
+        SourceArchiveError: The file (or ``sources/``) is a symlink,
+            unreadable, needs a newer reader, or (when current) is not
+            a valid ``sources.json`` (exit 1).
+    """
+    raw = _read_raw(root)
+    if raw is None:
+        return SourcesFile()
+    path, loaded = raw
+    verdict = reader_verdict(loaded, SOURCES_SCHEMA_VERSION)
+    if verdict == "newer":
+        raise _newer_error(path, loaded)
+    if verdict == "readable":
+        try:
+            return SourcesFile.model_validate(loaded, extra="ignore")
+        except ValidationError as exc:
+            raise _newer_error(path, loaded) from exc
+    return _validated(path, loaded)
+
+
+def _read_raw(root: Path) -> tuple[Path, object] | None:
+    """``(path, parsed JSON)`` of ``sources.json``, or None when there is none.
+
+    Raises:
+        SourceArchiveError: A symlink, an implausible size, or a file
+            that cannot be read or parsed.
+    """
     path = sources_file(root)
     if sources_root(root).is_symlink() or path.is_symlink():
         raise SourceArchiveError(f"{path} (or its directory) is a symlink; refusing to read it")
     if not path.exists():
-        return SourcesFile()
+        return None
     try:
         if path.stat().st_size > MAX_METADATA_BYTES:
             raise SourceArchiveError(f"{path} is implausibly large; refusing to read it")
-        loaded = json.loads(path.read_text(encoding="utf-8"))
+        loaded: object = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         raise SourceArchiveError(f"cannot read {path}: {exc}") from exc
-    claimed: object = loaded.get("schema_version") if isinstance(loaded, dict) else None
-    is_int = isinstance(claimed, int) and not isinstance(claimed, bool)
-    if is_int and isinstance(claimed, int) and claimed > SOURCES_SCHEMA_VERSION:
-        raise SourceArchiveError(
-            f"{path} has schema_version {claimed}, newer than this tool's "
-            f"{SOURCES_SCHEMA_VERSION}; upgrade llm-preserver to use it"
-        )
+    return path, loaded
+
+
+def _newer_error(path: Path, loaded: object) -> SourceArchiveError:
+    """The "newer than this tool, upgrade" refusal (exit 1)."""
+    claimed = loaded.get("schema_version") if isinstance(loaded, dict) else None
+    return SourceArchiveError(
+        f"{path} has schema_version {claimed}, newer than this tool's "
+        f"{SOURCES_SCHEMA_VERSION}; upgrade llm-preserver to use it"
+    )
+
+
+def _validated(path: Path, loaded: object) -> SourcesFile:
+    """``loaded`` as a strict :class:`SourcesFile`.
+
+    Raises:
+        SourceArchiveError: Not a valid ``sources.json`` (exit 1).
+    """
     try:
         return SourcesFile.model_validate(loaded)
     except ValidationError as exc:
@@ -144,14 +214,24 @@ def save_sources(root: Path, sources: SourcesFile) -> None:
     """Atomically replace ``sources.json`` with ``sources``.
 
     The caller holds the ``sources/`` claim (see :func:`update_sources`).
+    Every save writes this tool's ``schema_version`` and
+    ``min_reader_version`` (spec 0034 criterion 2).
 
     Raises:
+        SourceArchiveError: ``sources`` claims a schema newer than this
+            tool (exit 1); nothing is written.
         SourceEnvError: The file could not be written (exit 3); the
             previous file is left whole.
     """
     path = sources_file(root)
+    if sources.schema_version > SOURCES_SCHEMA_VERSION:
+        raise _newer_error(path, {"schema_version": sources.schema_version})
+    dumped = sources.model_dump(mode="json")
+    dumped.update(
+        schema_version=SOURCES_SCHEMA_VERSION, min_reader_version=SOURCES_MIN_READER_VERSION
+    )
     tmp = path.with_name(f".{SOURCES_FILENAME}.{os.getpid()}.tmp")
-    text = json.dumps(sources.model_dump(mode="json"), indent=2) + "\n"
+    text = json.dumps(dumped, indent=2) + "\n"
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with tmp.open("w", encoding="utf-8") as handle:
