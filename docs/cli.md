@@ -1775,6 +1775,41 @@ Any `sources/<host>/<owner>/<repo>.git` directory that `sources.json`
 does not declare is listed as `undeclared` (an interrupted `add`
 leaves one) and never deleted.
 
+### Using an archived source
+
+Each source is a **bare** repo: git's complete history and objects,
+with no checked-out files. `git status` inside one says it needs a work
+tree; that is expected. Its `HEAD` names the upstream's default branch
+(set on every `add` and `sync`, so a repo added before this was fixed
+is repaired by its next `sync`), so plain `git log` works there.
+
+Reading in place is always safe:
+
+```bash
+cd <archive>/sources/github.com/Zagitta/gpu-unlock.git
+git log --oneline                           # the default branch
+git branch -a; git tag                      # everything fetched
+git for-each-ref refs/llm-preserver/pinned  # your pins
+git show af28cbb:README.md                  # a file at a commit, no checkout
+```
+
+To build or run a version, **clone it out** of the archive. No network
+is needed. Pins are not on any branch, so fetch them by name:
+
+```bash
+git clone --no-checkout <archive>/sources/github.com/Zagitta/gpu-unlock.git ~/src/gpu-unlock
+cd ~/src/gpu-unlock
+git fetch origin 'refs/llm-preserver/pinned/*:refs/pinned/*'
+git checkout af28cbbfd3d922a659227ecfb7369adfd924cf03
+```
+
+The clone is an ordinary repo whose `origin` is the archive.
+
+Do not write inside an archived repo: `git config`, `git remote add`,
+`git worktree add`, or `git fetch` there either add config, which makes
+the tool refuse that repo (see the repo-config check below), or write
+files into the archive. Clone out instead.
+
 ### `--json`, `--plan`, and agents
 
 Every `sources` command takes `--json` (ADR 0005). It then writes
