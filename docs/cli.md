@@ -2180,6 +2180,18 @@ and pairing. The fast answer to "what is on the shelf." Exact byte
 counts live in `show`. When the archive has `sources/`, an engine
 sources section follows the table ([below](#pairing-marks-and-engine-sources)).
 
+Narrow the view with `--models` (the model table only) or `--engines`
+(the engine section only); both flags, like neither, show everything.
+`--models` also skips the engine section's size walk over every
+source repo, which is the slow part of `status` on a network mount.
+`--engines` on an archive without `sources/` prints `no engine
+sources` and exits 0.
+
+```bash
+uv run llm-preserver status --models ~/models
+uv run llm-preserver status --engines ~/models
+```
+
 ### Lineage grouping
 
 Rows are grouped by declared lineage (ADR 0003). A model whose record

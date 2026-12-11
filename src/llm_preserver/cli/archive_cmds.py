@@ -8,6 +8,7 @@ table's pairing column and engine-sources section live in
 """
 
 import os
+from typing import Annotated
 
 import typer
 
@@ -70,27 +71,52 @@ def _completeness(summary: ModelSummary) -> str:
     return ", ".join(problems) if problems else "ok"
 
 
+ModelsOnly = Annotated[
+    bool,
+    typer.Option(
+        "--models",
+        help="Show only the model table (skips the engine section and its size walk).",
+    ),
+]
+EnginesOnly = Annotated[
+    bool,
+    typer.Option("--engines", help="Show only the engine-sources section."),
+]
+
+
 @app.command()
-def status(path: ArchivePath) -> None:
-    """Print an inventory table of every model in the archive, then its engine sources."""
+def status(path: ArchivePath, models: ModelsOnly = False, engines: EnginesOnly = False) -> None:
+    """Print an inventory table of every model in the archive, then its engine sources.
+
+    ``--models`` or ``--engines`` narrows the view to one half; both, like
+    neither, show everything.
+    """
+    show_models = models or not engines
+    show_engines = engines or not models
     try:
         require_readable_archive(path)
-        summaries = inventory(path)
+        summaries = inventory(path) if show_models else []
     except ArchiveError as exc:
         raise fail(str(exc)) from exc
     index, note = read_pairings(path)
-    if summaries:
-        for line in _model_table(summaries, index):
-            typer.echo(line)
-    else:
-        typer.echo("archive is empty (no models)")
-    if note:
-        typer.echo(note)
+    if show_models:
+        if summaries:
+            for line in _model_table(summaries, index):
+                typer.echo(line)
+        else:
+            typer.echo("archive is empty (no models)")
+        if note:
+            typer.echo(note)
+    if not show_engines:
+        return
     section = engine_section(path, index)
     if section:
-        typer.echo("")
+        if show_models:
+            typer.echo("")
         for line in section:
             typer.echo(line)
+    elif not show_models:
+        typer.echo("no engine sources (this archive has no sources/)")
 
 
 def _model_table(summaries: list[ModelSummary], index: PairingIndex | None) -> list[str]:

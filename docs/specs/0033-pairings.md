@@ -123,7 +123,11 @@ dependency.
    my models could I not run, and which engines am I keeping that
    nothing needs". `show` also takes a source URL and lists its pins
    and the pairings that use each. An archive without `sources/`
-   prints no section (confirmed by Brian 2026-12-11).
+   prints no section (confirmed by Brian 2026-12-11). `status --models`
+   shows only the model table (and skips the section's size walk);
+   `status --engines` shows only the engine section; both flags, like
+   neither, show everything (Brian, 2026-12-11, after the live check
+   showed the size walk doubling `status` time on a network mount).
 9. **`remove` respects pairings.** `remove` refuses to delete a model
    file any pairing references, naming the pairings; nothing is
    deleted in that run. There is no `--force`; a referenced file stays
