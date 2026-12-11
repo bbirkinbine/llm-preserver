@@ -85,7 +85,6 @@ def test_pairing_json_holds_the_engine_and_dependency_as_commit_references(arch:
     assert primary["ref"]["pin"] == sha256_hex(
         (arch.root / "models" / MODEL_ID / Q4_REL).read_bytes()
     )
-    assert stored["dirty"] is False
 
 
 def test_the_engine_and_every_dependency_are_pinned(arch: Shelf) -> None:

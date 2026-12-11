@@ -1,4 +1,4 @@
-"""Checked before stored, all at once (spec 0033 criteria 2, 3, 4, 6).
+"""Checked before stored, all at once (spec 0033 criteria 2-6).
 
 Every check here collects :class:`Problem`\\ s instead of raising on
 the first one, so a single refused run lists everything wrong with the
@@ -12,98 +12,29 @@ once with their own exit codes, as ``sources pin`` does.
 """
 
 import stat
-from collections.abc import Iterable
-from dataclasses import dataclass, field
 from pathlib import Path
 
-from llm_preserver.envelope import NextCommand, redact_userinfo
-from llm_preserver.references import normalize_full_sha
-from llm_preserver.render import clean_text
-from llm_preserver.sources.add import find_entry, is_bare_repo
-from llm_preserver.sources.errors import SourceArchiveError, SourceError, SourceUserError
-from llm_preserver.sources.models import SourcesFile
-from llm_preserver.sources.pin_refs import has_commit, tag_refusal
-from llm_preserver.sources.repo_config import require_tool_config
-from llm_preserver.sources.store import require_real_dirs
-from llm_preserver.sources.urls import UrlPolicy, layout_path, parse_source_url
+from llm_preserver.envelope import redact_userinfo
 
+from .commits import CheckedCommit, check_commits
 from .inputs import RecordBook, ResolvedFile, resolve_file, split_file_arg
+from .problems import Findings, PairingRefusedError, Problem
+from .secret_scan import scan_text
+
+__all__ = [
+    "MAX_LAUNCH_FILE_BYTES",
+    "CheckedCommit",
+    "Findings",
+    "PairingRefusedError",
+    "Problem",
+    "check_commits",
+    "check_files",
+    "check_secrets",
+    "read_launch",
+]
 
 MAX_LAUNCH_FILE_BYTES = 1024 * 1024
 """A launch line longer than this is not a launch line."""
-
-
-@dataclass(frozen=True)
-class Problem:
-    """One thing wrong with a ``pair add`` request.
-
-    Attributes:
-        code: 2 for an input problem, 5 for an archived file whose
-            on-disk state disagrees with its record.
-        input: The argument it concerns (a path, URL or SHA).
-        detail: What is wrong, in one line.
-    """
-
-    code: int
-    input: str
-    detail: str
-
-    def to_dict(self) -> dict[str, object]:
-        """``{code, input, detail}`` for the envelope."""
-        return {"code": self.code, "input": self.input, "detail": self.detail}
-
-
-class PairingRefusedError(SourceError):
-    """``pair add`` refused the request; nothing was written.
-
-    Attributes:
-        problems: Every problem found, in the order checked.
-    """
-
-    def __init__(self, problems: list[Problem], *, next_steps: list[NextCommand]) -> None:
-        """Refuse with every problem found.
-
-        Args:
-            problems: The problems, at least one.
-            next_steps: Recovery commands for the envelope's ``next``.
-        """
-        listed = "; ".join(f"{problem.input}: {problem.detail}" for problem in problems)
-        super().__init__(
-            f"refusing the pairing: {len(problems)} problem(s): {listed}", next_steps=next_steps
-        )
-        self.problems = list(problems)
-        self.exit_code = 5 if any(problem.code == 5 for problem in problems) else 2
-
-
-@dataclass
-class Findings:
-    """Problems and recovery steps collected by the checks."""
-
-    problems: list[Problem] = field(default_factory=list)
-    next_steps: list[NextCommand] = field(default_factory=list)
-
-    def add(self, code: int, text: str, detail: str) -> None:
-        """Record one problem; ``text`` is scrubbed of control characters.
-
-        Callers redact URL userinfo in ``text`` themselves, because a
-        blanket redaction would also eat ``URL@SHA`` arguments whole.
-        """
-        self.problems.append(Problem(code, clean_text(text, single_line=True), detail))
-
-
-@dataclass(frozen=True)
-class CheckedCommit:
-    """An engine or dependency commit that passed every check.
-
-    Attributes:
-        url: The declared URL (as ``sources.json`` holds it).
-        key: The source's layout key.
-        sha: The full lowercase commit SHA.
-    """
-
-    url: str
-    key: str
-    sha: str
 
 
 def check_files(
@@ -184,97 +115,31 @@ def _check_on_disk(found: ResolvedFile, findings: Findings) -> None:
         )
 
 
-def check_commits(
-    root: Path,
-    slots: Iterable[tuple[str, str, str]],
-    declared: SourcesFile,
-    policy: UrlPolicy | None,
-    findings: Findings,
-) -> list[CheckedCommit]:
-    """Check each ``(input text, url, sha)``: declared, full SHA, fetched.
+def read_launch(
+    launch: str | None, launch_file: Path | None, findings: Findings
+) -> tuple[str | None, list[tuple[str, str | None]]]:
+    """The launch line to record, and every launch text to scan for secrets.
 
-    The input text must already be free of URL userinfo.
+    The launch line is ``--launch`` verbatim, or ``--launch-file``'s text
+    with its bytes kept verbatim except one trailing newline. Given
+    both, the run is refused, but both texts are still scanned so a
+    secret in either is reported in the same run.
 
-    Raises:
-        SourceError: A fault of the archive itself: a missing or altered
-            bare repo (exit 1 or 5), git missing (exit 3).
+    Returns:
+        ``(launch line, [(input name, text), ...])``; the launch line is
+        None when none was given or it is refused.
     """
-    checked: list[CheckedCommit] = []
-    seen: set[tuple[str, str]] = set()
-    for text, url, sha in slots:
-        commit = _check_commit(root, text, url, sha, declared, policy, findings)
-        if commit is None:
-            continue
-        if (commit.key, commit.sha) in seen:
-            findings.add(2, text, "this commit is named more than once")
-            continue
-        seen.add((commit.key, commit.sha))
-        checked.append(commit)
-    return checked
-
-
-def _check_commit(
-    root: Path,
-    text: str,
-    url: str,
-    sha: str,
-    declared: SourcesFile,
-    policy: UrlPolicy | None,
-    findings: Findings,
-) -> CheckedCommit | None:
-    try:
-        parsed = parse_source_url(url, policy)
-    except SourceUserError as exc:
-        findings.add(2, text, str(exc))
-        return None
-    try:
-        full = normalize_full_sha(sha)
-    except ValueError:
-        findings.add(2, text, "a full 40-hex commit SHA is needed, not an abbreviation or a ref")
-        full = None
-    entry = find_entry(declared, parsed.key)
-    if entry is None:
-        findings.add(2, text, f"{parsed.url} is not a declared source")
-        findings.next_steps.append(
-            NextCommand(
-                argv=["llm-preserver", "sources", "add", parsed.url, str(root)],
-                why="declare and fetch it first",
-            )
-        )
-        return None
-    if full is None:
-        return None
-    repo = root / layout_path(parsed.key)
-    require_real_dirs(root, repo)
-    if not is_bare_repo(repo):
-        raise SourceArchiveError(f"the bare repo at {repo} is missing")
-    require_tool_config(repo, policy)
-    refused_tag = tag_refusal(repo, full, policy)
-    if refused_tag is not None:
-        findings.add(2, text, f"refusing {refused_tag}; pair that commit instead")
-        return None
-    if not has_commit(repo, full, policy):
-        findings.add(2, text, f"{full} is not a commit in the archived copy of {entry.url}")
-        findings.next_steps.append(
-            NextCommand(
-                argv=["llm-preserver", "sources", "sync", str(root), "--url", entry.url],
-                why="fetch upstream's latest branches and tags, then pair again",
-            )
-        )
-        return None
-    return CheckedCommit(url=entry.url, key=parsed.key, sha=full)
-
-
-def read_launch(launch: str | None, launch_file: Path | None, findings: Findings) -> str | None:
-    """The launch line: ``--launch`` verbatim, or ``--launch-file``'s text.
-
-    A launch file's bytes are kept verbatim except one trailing newline.
-    """
+    file_text = _read_launch_file(launch_file, findings) if launch_file is not None else None
+    scanned: list[tuple[str, str | None]] = [("--launch", launch)]
+    if launch_file is not None:
+        scanned.append((str(launch_file), file_text))
     if launch is not None and launch_file is not None:
         findings.add(2, "--launch-file", "give --launch or --launch-file, not both")
-        return None
-    if launch_file is None:
-        return launch
+        return None, scanned
+    return (file_text if launch_file is not None else launch), scanned
+
+
+def _read_launch_file(launch_file: Path, findings: Findings) -> str | None:
     try:
         if launch_file.stat().st_size > MAX_LAUNCH_FILE_BYTES:
             findings.add(2, str(launch_file), f"larger than {MAX_LAUNCH_FILE_BYTES} bytes")
@@ -287,3 +152,20 @@ def read_launch(launch: str | None, launch_file: Path | None, findings: Findings
         findings.add(2, str(launch_file), "not UTF-8 text")
         return None
     return text.removesuffix("\n")
+
+
+def check_secrets(inputs: list[tuple[str, str | None]], findings: Findings) -> None:
+    """Scan each ``(name, text)`` input; every hit is an exit-2 problem.
+
+    A problem names the input and the line, never the value (criterion 5).
+    """
+    for name, text in inputs:
+        if text is None:
+            continue
+        for finding in scan_text(name, text):
+            findings.add(
+                2,
+                finding.input,
+                f"line {finding.line}: looks like {finding.kind}; remove it and run again "
+                "(there is no override, and a recorded pairing can never be edited)",
+            )

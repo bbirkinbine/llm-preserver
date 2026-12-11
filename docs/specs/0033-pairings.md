@@ -29,9 +29,8 @@ dependency.
    name (`llama.cpp`, `exllamav3`); `-N` makes a second pairing on the
    same day and engine distinct. The command is
    `pair add MODEL_ID --engine URL --commit SHA --file PATH:ROLE ...
-   [--depends URL@SHA ...] [--launch TEXT] [--patch FILE] [--dirty]
-   [--copy FILE ...] [--note TEXT] [--launch-file FILE] [ARCHIVE] [--json]
-   [--plan]`. One
+   [--depends URL@SHA ...] [--launch TEXT | --launch-file FILE]
+   [--note TEXT] [ARCHIVE] [--json] [--plan]`. One
    primary model id per pairing; companion files from other models are
    named as `OWNER/REPO/PATH:ROLE` (decided 2026-12-10).
 2. **Model files.** Each `--file` names an archived file by path and
@@ -53,39 +52,39 @@ dependency.
    (spec 0031). The same rules apply: full 40-hex SHA only, an
    undeclared URL refused with `sources add` in `next`, an unfetched
    commit refused with `sources sync` in `next`.
-4. **Launch line, patch, copied files.** `--launch TEXT` is stored
+4. **Launch line.** `--launch TEXT` is stored
    verbatim and never parsed or rewritten. `--launch-file FILE` reads
    it from a file instead (its bytes stored verbatim, one trailing
    newline dropped), because real launch lines are full of quotes and
    `$VARS` that agents mangle as one argv string; giving both is
-   refused (decided 2026-12-11). `--patch FILE` (a
-   `git diff --binary` against the engine commit) is copied to
-   `patch.diff` and must apply cleanly to that commit (checked without
-   a working tree). `--dirty` declares the route ran from a modified
-   checkout and is refused without `--patch`. Each `--copy FILE` (a
-   chat template or parser config the launch line names) is copied
-   into `files/` under its base name; two copies with the same base
-   name are refused.
+   refused (decided 2026-12-11). Patches of locally edited engine
+   source and copied template files are a non-goal (decided
+   2026-12-11).
 4a. **Note.** `--note TEXT` stores free text verbatim beside the
    launch line, for what an agent rebuilding later would want and the
    tool does not record: the host's GPUs, driver, CUDA version,
    container image (for example "2x 24GB GPUs, driver 5xx, helper
    module loaded"). The tool never parses it (added 2026-12-10).
-5. **Secret scan.** The launch line, the note, the patch, and every
-   copied file are scanned before anything is written. A hit refuses the whole
-   pairing, naming the input and line number, never the matched value.
-   The scanner covers at least: Hugging Face tokens, GitHub tokens,
-   OpenAI and Anthropic API keys, AWS access key ids, PEM private key
-   blocks, `Authorization: Bearer` headers, and generic
-   `token|api_key|secret|password` assignments with a non-trivial
-   value. Adversarial tests cover each kind, including values split
-   across quoting and environment-variable syntax. There is no
-   override flag: a false positive is fixed by editing the input
-   (decided 2026-12-10).
+5. **Secret scan.** The launch line and the note are scanned before
+   anything is written. A hit refuses the whole pairing, naming the
+   input and line number, never the matched value. The scanner covers
+   high-confidence shapes only: Hugging Face, GitHub, OpenAI, Anthropic,
+   and AWS token formats; PEM private key blocks; `Authorization:
+   Bearer` headers; and a key that is a secret name (`HF_TOKEN`,
+   `API_KEY`, `--api-key`, `client_secret`, `password`, not one that
+   only contains it like `--tokenizer`) assigned a non-trivial value in
+   `KEY=VALUE`, `--flag=VALUE`, or `--flag VALUE` form, including
+   values split across quoting, line continuations, and `${VAR:-VALUE}`
+   defaults; `$VAR` references are not secrets. There is no override
+   flag: a false positive is fixed by editing the input (decided
+   2026-12-10). What the scan does not catch is documented in
+   `docs/cli.md`; it is a guard against pasting a token, not a
+   credential detector (scope cut by Brian, 2026-12-11, after two
+   adversarial rounds showed heuristic rules trading misses for false
+   positives).
 6. **Checked before stored, all at once.** `pair add` refuses unless
    every listed model file is archived and its on-disk size matches
-   the record, every commit is fetched, the patch applies, and the
-   scan is clean; the refusal lists every problem in one run (exit 2
+   the record, every commit is fetched, and the scan is clean; the refusal lists every problem in one run (exit 2
    for input problems, 5 for an archived file whose size disagrees
    with its record). `--plan` runs every check and writes nothing.
    Size, not a full re-hash, is checked at pair time; `verify` owns
@@ -93,7 +92,7 @@ dependency.
    make the command unusable (decided 2026-12-10).
 6a. **Re-running is safe.** A `pair add` whose content matches an
    existing pairing of the same model (files and roles, commits,
-   launch line, note, dirty flag, patch and copy hashes) returns that
+   launch line, note) returns that
    pairing with `already_recorded: true` and writes nothing new; `-N`
    is only for different content. A pairing whose engine or dependency
    pin closure is partial is still written, and the run exits with
@@ -102,8 +101,7 @@ dependency.
 7. **Never changed after.** A recorded pairing is immutable: there is
    no edit command, and a changed route is a new dated pairing. The
    directory holds `pairing.json` (`schema_version` 1, the source of
-   truth), a generated `PAIRING.md`, and the optional `patch.diff` and
-   `files/`. `pairing.json` records each stored file's SHA-256.
+   truth) and a generated `PAIRING.md`.
 8. **Coverage marks.** `status` marks every archived model that no
    pairing references (`unpaired`) and shows, for a paired model, its
    latest pairing and its state (`recorded` until spec 0034 adds
@@ -134,8 +132,7 @@ dependency.
     parses (a newer `schema_version` is reported as newer, not
     corrupt), each pinned commit still resolves in `sources/`, each
     referenced model file still exists in its record with the same
-    SHA-256, and `patch.diff` and every copied file match their
-    recorded hashes. Any failure exits 5 naming the pairing.
+    SHA-256. Any failure exits 5 naming the pairing.
     `--quick` keeps all of these (they are cheap); `--repo` checks only
     pairings keyed by that model.
 11. **`pair list [MODEL_ID]`** reads locally and lists pairings with
@@ -146,7 +143,23 @@ dependency.
     `docs/data-structures.md` documents `pairings/`, `pairing.json`,
     and the `model-file` Reference kind; README lists `pair`.
 
+## Standing decisions
+
+- Brian, 2026-12-11 (overnight): continue unattended using the
+  orchestrator's recommendations. `[ask-user]` findings are resolved
+  with the recommended option and logged here; each finished pass is
+  committed on `spec-0033-pairings`. No push, PR, or archive writes
+  without Brian.
+
 ## Non-goals
+
+- Patches and copied files (`--patch`, `--dirty`, `--copy`): recording
+  a build from hand-edited engine source, and storing chat templates
+  or parser configs beside the launch line. A future possibility, not
+  needed until a real pairing proves it needed; a fork or an unmerged
+  PR branch is a declared source with a pinned commit and needs no
+  patch (decided 2026-12-11). Adding them later bumps `pairing.json`'s
+  `schema_version`.
 
 - An archive marker bump: no released tool writes marker 3 yet
   (decided 2026-12-11).
@@ -171,8 +184,8 @@ dependency.
 
 - Large: split into passes at plan time. A likely order: (1)
   `pairing.json` model, `model-file` Reference, `pair add` without
-  patch, copies, or scan, plus `pair list`; (2) patch, copies, secret
-  scan; (3) `status` / `show` marks, `remove` guard, `verify`.
+  the scan, plus `pair list`; (2) the launch-line and note scan; (3)
+  `status` / `show` marks, `remove` guard, `verify`.
 - The owner's inference host has no llama.cpp checkout today, so the first llama.cpp pairing
   needs the owner to say which commit the GGUF routes run.
 - Hardware is recorded only as the free-text `--note` (criterion 4a,
@@ -183,21 +196,39 @@ dependency.
 
 ## External references
 
-To be retrieved in-session during implement; nothing has been fetched
-yet.
+Retrieved in-session 2026-12-11.
 
-- **Token formats for the secret scan:** GitHub token prefixes
-  (https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github#githubs-token-formats),
-  Hugging Face user access tokens
-  (https://huggingface.co/docs/hub/security-tokens), AWS access key id
-  format (https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_identifiers.html).
+- **GitHub token prefixes:**
+  https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-authentication-to-github
+  lists `ghp_` (classic PAT), `github_pat_` (fine-grained PAT), `gho_`
+  (OAuth), `ghu_` (GitHub App user), `ghs_` (installation), `ghr_`
+  (refresh). Since 2026-04-27 some new `ghs_` tokens use a stateless
+  `ghs_APPID_JWT` form, so no fixed body length may be assumed. No
+  license stated. Criterion 5.
+- **Hugging Face tokens:** https://huggingface.co/docs/hub/security-tokens
+  shows `hf_...` and `hf_oauth_...`; no length or alphabet is stated.
+  No license stated. Criterion 5.
+- **AWS key ids:**
+  https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_identifiers.html
+  gives `AKIA` (access key) and `ASIA` (temporary STS access key) among
+  the unique-id prefixes; no length rule is stated. No license stated.
   Criterion 5.
-- **OpenAI and Anthropic API key formats, PEM framing:** to be located
-  and cited before pass 2 (OpenAI and Anthropic API documentation;
-  RFC 7468, https://www.rfc-editor.org/rfc/rfc7468). Criterion 5.
-- **`git apply --check` and applying to an index without a working
-  tree:** https://git-scm.com/docs/git-apply . Criterion 4.
-
+- **PEM framing:** RFC 7468 section 3,
+  https://www.rfc-editor.org/rfc/rfc7468 : `preeb = "-----BEGIN " label
+  "-----"`, exactly one space and five hyphens; private-key labels
+  `PRIVATE KEY` and `ENCRYPTED PRIVATE KEY` (sections 10-11). IETF
+  Trust; code components carry the Simplified BSD License. Criterion 5.
+- **OpenAI, Anthropic, and the other body shapes:** gitleaks' default
+  rules, https://raw.githubusercontent.com/gitleaks/gitleaks/master/config/gitleaks.toml
+  (MIT, Copyright (c) 2019 Zachary Rice): `openai-api-key`
+  (`sk-proj-`/`sk-svcacct-`/`sk-admin-` with the `T3BlbkFJ` marker, and
+  legacy `sk-` + 20 + `T3BlbkFJ` + 20), `anthropic-api-key`
+  (`sk-ant-api03-`), `anthropic-admin-api-key` (`sk-ant-admin01-`),
+  `huggingface-access-token`, `huggingface-organization-api-token`
+  (`api_org_`), `github-*`, `aws-access-token`, `private-key`. The
+  scanner adapts these prefixes with minimum rather than exact body
+  lengths, since a refusal with no override must not miss a variant.
+  Criterion 5.
 ## Approved implementation plan
 
 Approved by Brian 2026-12-11 with recommendations 1-5: (1) 8a without
@@ -207,6 +238,12 @@ closure still writes the pairing and exits with `sources pin`'s
 partial code; (5) add `--launch-file`. The two [DECISION NEEDED] items
 below are resolved by (1) and (2); the planner's other defaults stand
 as written. The plan follows verbatim.
+
+**Amended 2026-12-11 (Brian):** patches, `--dirty`, and copied files
+moved to Non-goals. Pass 2 is only the launch-line and note scan;
+every plan item below about `patch.py`, `copies.py`, `git.py`
+`index_file`, `patch.diff`, `files/`, and their tests is withdrawn,
+and `pairing.json` drops its `patch`, `copies`, and `dirty` fields.
 
 ### Spec read-back
 I wrote this from the spec file alone. Spec 0033 adds `pair add`, which records that an engine commit, plus any dependency commits, ran a set of archived model files with a given launch line, patch, copied template files and free-text note. The record goes in an immutable dated directory under `pairings/<owner>/<repo>/`. Before anything is stored, the command checks that every file is archived (size, not hash), that every commit is fetched and pinned with its submodule closure, that the patch applies, and that a secret scan comes back clean. It reports every problem in one run. `pair list` reads pairings back. `status`, `show`, `remove` and `verify` learn about pairings through reverse links that are derived by scanning `pairings/` and never stored. Everything follows ADR 0005 (`--json` envelope, `--plan`, no prompts).

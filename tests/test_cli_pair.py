@@ -37,6 +37,7 @@ from pairing_shapes import (
     read_pairing,
     shelf,
 )
+from secret_shapes import leaked, tokens
 from sources_shapes import file_policy
 from typer.testing import CliRunner, Result
 
@@ -183,3 +184,24 @@ def test_pair_list_shows_every_pairing_and_filters_by_model(
         "recorded",
     ):
         assert shown in text, f"{shown} missing from pair list output"
+
+
+def test_pair_add_refuses_a_secret_in_the_launch_line_without_echoing_it(
+    cli: Callable[..., Result], arch: Shelf
+) -> None:
+    value = tokens()["hf"]
+    launch = f"HF_TOKEN={value} ./llama-server -m model.gguf"
+
+    as_json = cli(*add_argv(arch, "--launch", launch, "--json"))
+    as_text = cli(*add_argv(arch, "--launch", launch))
+
+    assert as_json.exit_code == as_text.exit_code == 2, as_json.output
+    doc = envelope(as_json)
+    assert (doc["ok"], doc["exit_code"], doc["fault_domain"]) == (False, 2, "user-input")
+    (problem,) = doc["data"]["problems"]
+    assert "--launch" in problem["input"]
+    assert "line 1" in f"{problem['input']} {problem['detail']}"
+    assert "--launch" in click.unstyle(as_text.output)
+    for result in (as_json, as_text):
+        assert leaked(result.output + result.stderr, value) == []
+    assert not (arch.root / "pairings").exists()

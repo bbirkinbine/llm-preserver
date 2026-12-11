@@ -34,9 +34,6 @@ TOP_LEVEL = {
     "files",
     "launch",
     "note",
-    "dirty",
-    "patch",
-    "copies",
 }
 
 
@@ -75,9 +72,6 @@ def sample() -> dict[str, object]:
         ],
         "launch": './llama-server -m "$MODEL" --jinja',
         "note": "2x 24GB GPUs, driver 5xx\nhelper module loaded",
-        "dirty": False,
-        "patch": None,
-        "copies": [],
     }
 
 

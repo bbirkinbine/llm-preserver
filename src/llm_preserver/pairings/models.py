@@ -62,22 +62,6 @@ class PairedFile(BaseModel):
         return self
 
 
-class StoredFile(BaseModel):
-    """A file stored inside the pairing directory (``patch.diff``, ``files/*``).
-
-    Attributes:
-        name: Its path relative to the pairing directory.
-        sha256: The lowercase 64-hex SHA-256 of its bytes.
-        size: Its size in bytes.
-    """
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    name: str
-    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    size: int = Field(ge=0)
-
-
 class PairingFile(BaseModel):
     """The whole ``pairing.json``.
 
@@ -92,9 +76,6 @@ class PairingFile(BaseModel):
         files: The model files and their roles; exactly one primary.
         launch: The launch line, verbatim; None when not given.
         note: Free text, verbatim; None when not given.
-        dirty: True when the route ran from a modified checkout.
-        patch: ``patch.diff`` against the engine commit, if any.
-        copies: Files copied into ``files/``.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -108,9 +89,6 @@ class PairingFile(BaseModel):
     files: list[PairedFile]
     launch: str | None = None
     note: str | None = None
-    dirty: bool = False
-    patch: StoredFile | None = None
-    copies: list[StoredFile] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _consistent(self) -> "PairingFile":
@@ -131,9 +109,9 @@ class PairingFile(BaseModel):
     def content_key(self) -> tuple[object, ...]:
         """What makes two pairings the same route (criterion 6a).
 
-        Files and roles, the commits, the launch line, the note, the
-        dirty flag, and the patch and copy hashes; never the id or the
-        date. Order of ``--file`` and ``--depends`` does not matter.
+        Files and roles, the commits, the launch line and the note;
+        never the id or the date. Order of ``--file`` and ``--depends``
+        does not matter.
         """
         return (
             (self.engine.target, self.engine.pin),
@@ -141,9 +119,6 @@ class PairingFile(BaseModel):
             tuple(sorted((f.role, f.ref.target, f.ref.pin) for f in self.files)),
             self.launch,
             self.note,
-            self.dirty,
-            self.patch.sha256 if self.patch is not None else None,
-            tuple(sorted((copy.name, copy.sha256) for copy in self.copies)),
         )
 
     def to_json_text(self) -> str:

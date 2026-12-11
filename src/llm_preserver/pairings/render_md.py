@@ -28,7 +28,6 @@ def render_pairing_md(pairing: PairingFile) -> str:
         f"- Engine: {_one(pairing.engine.target)} @ {pairing.engine.pin}",
     ]
     lines += [f"- Depends: {_one(ref.target)} @ {ref.pin}" for ref in pairing.depends]
-    lines.append(f"- Dirty checkout: {'yes' if pairing.dirty else 'no'}")
     lines += ["", "## Model files", "", "| Role | File | SHA-256 |", "| --- | --- | --- |"]
     lines += [
         f"| {paired.role} | {_cell(paired.ref.target)} | {paired.ref.pin} |"
@@ -36,12 +35,6 @@ def render_pairing_md(pairing: PairingFile) -> str:
     ]
     lines += _block("Launch line", pairing.launch)
     lines += _block("Note", pairing.note)
-    stored = ([pairing.patch] if pairing.patch is not None else []) + list(pairing.copies)
-    if stored:
-        lines += ["", "## Stored files", ""]
-        lines += [
-            f"- {_one(item.name)} ({item.size} bytes, sha256 {item.sha256})" for item in stored
-        ]
     return "\n".join(lines) + "\n"
 
 

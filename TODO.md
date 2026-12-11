@@ -710,6 +710,13 @@ queue entry did **not** make the spec and stay open here:
 
 ## Smaller items (from live use)
 
+- [ ] **Pairing patches and copied files** (`--patch`, `--dirty`,
+  `--copy`; cut from spec 0033, 2026-12-11): record a build from
+  hand-edited engine source, and store chat templates beside the
+  launch line. Not needed until a real pairing proves it needed. A
+  partial implementation (git apply check on a bare repo with a temp
+  index, binary-hunk decoding) was written and dropped; the spec's
+  history has the design.
 - [ ] **Record sync failures in `sources.json`** (from spec 0033's
   plan, 2026-12-11): `status`'s engine section can say "last synced"
   but not "the last sync failed", because only successes are stored.

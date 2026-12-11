@@ -1,8 +1,8 @@
 """Pairings: which engine commit ran which archived model files (spec 0033).
 
 A pairing lives at ``pairings/<owner>/<repo>/<YYYY-MM-DD>-<engine>[-N]/``
-and holds ``pairing.json`` (the source of truth), a generated
-``PAIRING.md``, and, from a later pass, ``patch.diff`` and ``files/``.
+and holds ``pairing.json`` (the source of truth) and a generated
+``PAIRING.md``.
 It is immutable once written: a changed route is a new pairing.
 
 Submodules are imported directly (``llm_preserver.pairings.add``,

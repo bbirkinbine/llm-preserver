@@ -1,4 +1,8 @@
-"""``pair add MODEL_ID --engine URL --commit SHA --file PATH:ROLE ... [ARCHIVE]`` (spec 0033 1)."""
+"""``pair add MODEL_ID --engine URL --commit SHA --file PATH:ROLE ... [ARCHIVE]`` (spec 0033).
+
+Criteria 1-6a: the flags map one to one onto
+:class:`~llm_preserver.pairings.request.PairRequest`.
+"""
 
 from pathlib import Path
 from typing import Annotated
@@ -57,8 +61,10 @@ def add(
     """Record a pairing: an engine commit, its dependencies, model files, launch line.
 
     Every input is checked first (files archived with matching sizes,
-    commits declared and fetched) and every problem is listed in one
-    run; nothing is written on a refusal. The engine and each
+    commits declared and fetched, and no secret in the launch line or
+    note) and every problem is listed in one run; nothing is written on
+    a refusal. A secret is named by input and line, never echoed, and
+    there is no override: edit the input. The engine and each
     dependency are then pinned with their submodule closure, as
     'sources pin' does. A pairing is never changed afterwards; an
     identical re-run returns the existing one.
