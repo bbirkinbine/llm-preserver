@@ -445,7 +445,7 @@ may omit working-tree changes; disclose that limitation. Never default to
 `git diff main...HEAD` or a merge-base-to-`HEAD` diff because both omit current
 work.
 
-## Open work / current state (updated 2026-12-10, end of session 37)
+## Open work / current state (updated 2026-12-11, session 38)
 
 - **Session notes live in [`docs/session-notes.md`](docs/session-notes.md).**
   Read the newest entry there for history and hard-won facts; add one
@@ -464,8 +464,8 @@ work.
   and the `v0.2.0` tag are owed after merge. Spec 0032 (migrate keeps
   local derivatives, raises a stale marker) shipped in PR #91; running
   `migrate` on the owner's archive is owed after merge, then
-  `sources add` there. The next free spec number is
-  0033.
+  `sources add` there. Spec 0033 (pairings) shipped in PR #93;
+  the first real `pair add` on the owner's archive is owed after merge. The next free spec number is 0034.
 - **Releases** (Brian, 2026-12-10): hand-tagged SemVer, annotated
   `v`-prefixed tags plus a GitHub Release, staying 0.x. Bump MINOR when
   the archive format or a command group changes, PATCH for fixes. No
@@ -481,7 +481,7 @@ work.
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
   `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
   shipping (PR #79); `0028` shipping (PR #80); `0029` shipping (PR #81); `0030`
-  shipping (PR #86); `0031` shipped (PR #90); `0032` shipped (PR #91).
+  shipping (PR #86); `0031` shipped (PR #90); `0032` shipped (PR #91); `0033` shipped (PR #93).
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to
@@ -865,6 +865,14 @@ not recognize as merged.
   decision, unless Brian asks. Broke twice: an August hardening spec,
   and spec 0031's pass 1, where two rounds of tamper-resistance fixes
   and a security re-review displaced the feature.
+- **When review rounds on one heuristic trade misses for false
+  positives, propose a scope cut, not another round.** Ask what the
+  heuristic protects in this personal tool and whether the feature
+  needs that input at all; a deferred flag costs nothing, a no-override
+  heuristic over text the user cannot edit costs every pairing it
+  wrongly blocks. Broke on spec 0033 (Brian, 2026-12-11): three rounds
+  of secret-scanner fixes for `--patch`/`--copy` until Brian asked what
+  they had to do with the goal; no real pairing needed either flag.
 
 ## Asserting on CLI output in tests
 

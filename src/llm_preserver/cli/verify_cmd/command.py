@@ -4,8 +4,10 @@ Read-only over payloads and records; the one write is the regenerable
 ``manifest-sha256.txt`` sidecar. Never touches the network. Exit codes
 are the cron contract: 0 clean, 1 archive/usage (including an
 ``unmigrated`` layout, spec 0017, and an unreadable ``sources.json``),
-2 unknown/ambiguous ``--repo``, 3 git missing for the source checks,
-5 drift (a model's or an engine source's, spec 0031), 130 interrupted.
+2 unknown/ambiguous ``--repo``, 3 git missing for the source or
+pairing checks, 5 drift (a model's, an engine source's, spec 0031, or a
+pairing's, spec 0033), 130 interrupted. A ``pairing.json`` newer than
+this tool exits 1 unless something exits 5.
 """
 
 import sys
@@ -22,6 +24,7 @@ from llm_preserver.cli.model_errors import (
     split_model_id,
 )
 from llm_preserver.cli.repo_option import resolve_repo_alias
+from llm_preserver.cli.verify_cmd.pairings import has_pairings, run_pairing_checks
 from llm_preserver.cli.verify_cmd.progress import ProgressRenderer
 from llm_preserver.cli.verify_cmd.render import (
     _echo_result,
@@ -171,13 +174,16 @@ def verify(
             "tool's, so the manifest-sha256.txt sidecars were left as they are"
         )
     sources_exit = run_source_checks(path, quick) if check_sources else 0
+    # Pairings are checked under --quick and --repo too (spec 0033
+    # criterion 10): none of their checks hashes payload bytes.
+    pairings_exit = run_pairing_checks(path, model) if has_pairings(path) else 0
     # The footer is informational and prints before the drift exit — a
     # forgotten download must surface even when the audit itself fails.
     _echo_leftover_footer(path, model)
-    if report.drifted or sources_exit == 5:
+    if report.drifted or 5 in (sources_exit, pairings_exit):
         raise typer.Exit(code=5)
-    if sources_exit:
-        raise typer.Exit(code=sources_exit)
+    if sources_exit or pairings_exit:
+        raise typer.Exit(code=sources_exit or pairings_exit)
     if report.unmigrated:
         # Exit 1, not 5: nothing is damaged, but a scheduled verify must
         # go red until the layout is converted (spec 0017 criterion 3).

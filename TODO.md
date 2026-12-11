@@ -191,7 +191,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0033) — pick one
+## Next spec (0034) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -203,10 +203,6 @@ structure versioned, every cross-link pinned).
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
   existing CLI, not a hand-built forge API client.
-- [ ] **Pairings** (ADR 0004 follow-on 2): `pair add` with every model
-  file and its role, patch, verbatim launch line, copied template
-  files, the secret scan, and the pre-store check; `status` / `show`
-  marks for unpaired models and unproven pairings.
 - [ ] **Offline load test** (ADR 0004 follow-on 3): `pair test`, run
   once with the network denied, result recorded, `proven` derived.
   Supersedes the smoke-test item below.
@@ -265,6 +261,19 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0033 Pairings (PR #93): `pair add` records which engine commit (and
+  dependency commits) ran which archived model files, with a verbatim
+  launch line and note, after checking every file against its record
+  and every commit against the declared sources; a secret scan refuses
+  a launch line or note carrying a token. Pairings are immutable under
+  `pairings/`. `pair list` reads them; `remove` refuses paired files;
+  `verify` checks them; `status` (with `--models` / `--engines`) and
+  `show` report coverage of models and engine sources. `--patch`,
+  `--dirty`, and `--copy` were cut to a future spec. The first real
+  pairing on the owner's archive is owed.
+- PR #92: an archived source's `HEAD` follows the upstream default
+  branch, so `git log` works inside it; `docs/cli.md` gains "Using an
+  archived source".
 - 0032 Migrate keeps local derivatives (PR #91): an artifact with
   `source_repo: null` and a hand-written `local_derivative: true` stays
   with its record instead of refusing the whole `migrate`, and an
@@ -708,6 +717,32 @@ queue entry did **not** make the spec and stay open here:
 
 ## Smaller items (from live use)
 
+- [ ] **verify skips pairings on an empty archive** (spec 0033 docs
+  sweep, 2026-12-11): with no models and no `sources/`, verify prints
+  "archive is empty" and returns before the pairing checks, so
+  pairings left after every model was deleted by hand go unchecked.
+- [ ] **Keep source repos packed** (spec 0033 review, 2026-12-11):
+  source repos run with `gc.auto=0` and fetch with
+  `--no-auto-maintenance`, so fetches under git's `fetch.unpackLimit`
+  (100 objects) leave loose objects that are never repacked, and
+  `status`'s engine-section size walk grows with them on a NAS.
+  Candidate: `fetch.unpackLimit=1` in the tool's repo config (needs
+  the repo-config allowlist and a re-apply for existing repos).
+- [ ] **`pull --replace` of a paired file** (spec 0033, 2026-12-11):
+  the old bytes survive as a superseded copy, which keeps the pairing
+  verifiable, but nothing tells the user the replace moved a paired
+  path. Decide whether `pull --replace` should warn or refuse.
+- [ ] **Pairing patches and copied files** (`--patch`, `--dirty`,
+  `--copy`; cut from spec 0033, 2026-12-11): record a build from
+  hand-edited engine source, and store chat templates beside the
+  launch line. Not needed until a real pairing proves it needed. A
+  partial implementation (git apply check on a bare repo with a temp
+  index, binary-hunk decoding) was written and dropped; the spec's
+  history has the design.
+- [ ] **Record sync failures in `sources.json`** (from spec 0033's
+  plan, 2026-12-11): `status`'s engine section can say "last synced"
+  but not "the last sync failed", because only successes are stored.
+  Needs a `sources.json` schema bump (entries are `extra="forbid"`).
 - [ ] **`discover` should say when a repo keeps models on other
   branches** (queued from spec 0024, 2026-10-20). Discover's handoff
   pulls the default branch, which for `turboderp/GLM-5.3-Flash-exl3`

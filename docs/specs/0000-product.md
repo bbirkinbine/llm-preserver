@@ -196,11 +196,13 @@ Planned features, spec pending (in rough priority order):
 
 - **Engine sources** (ADR 0004) — `sources/` bare repos kept current,
   with pinned commits that survive upstream force-pushes. Specced as
-  `0031-engine-sources.md` (shipping 2026-12-10).
+  `0031-engine-sources.md` (shipped, PR #90).
 - **Pairings and the offline load test** (ADR 0004) — which engine
   commit ran which model files with which launch settings, proven by a
   network-denied test. This generalizes the earlier per-model smoke
-  test.
+  test. Pairings are specced as `0033-pairings.md` (shipping
+  2026-12-11; patches and copied files deferred); the load test is
+  next.
 - **Produced artifacts** (ADR 0006) — the user's own quants, merges,
   and fine-tunes, admitted with a recipe and versioned.
 - **Agent-first output** (ADR 0005) — `--json` on new commands from

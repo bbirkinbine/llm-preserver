@@ -91,7 +91,7 @@ def list_sources(root: Path) -> ListResult:
     entries = load_sources(root).sources
     declared = {entry.path for entry in entries}
     return ListResult(
-        sources=[_listed(root, entry) for entry in entries],
+        sources=[listed_source(root, entry) for entry in entries],
         undeclared=undeclared_repo_dirs(root, declared),
     )
 
@@ -127,7 +127,21 @@ def _real_subdirs(directory: Path) -> list[Path]:
         return [Path(entry.path) for entry in entries if entry.is_dir(follow_symlinks=False)]
 
 
-def _listed(root: Path, entry: SourceEntry) -> ListedSource:
+def listed_source(root: Path, entry: SourceEntry) -> ListedSource:
+    """One declared repo with its size, as ``sources list`` reports it.
+
+    Args:
+        root: The archive root (absolute).
+        entry: The repo's ``sources.json`` entry.
+
+    Returns:
+        The listing; ``size_bytes`` is 0 when the repo is missing, not
+        a directory, or not at a layout path (never walked).
+
+    Raises:
+        SourceArchiveError: A directory from ``sources/`` to the repo
+            is a symlink (exit 1).
+    """
     repo = root / entry.path
     # A hand-edited path that is not the layout shape is never walked:
     # it could point anywhere on the host.

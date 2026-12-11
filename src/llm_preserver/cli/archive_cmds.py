@@ -1,15 +1,16 @@
 """Archive-reading commands: init, status, show.
 
 These commands never touch the network; they read (or create) the
-archive on local disk only.
+archive on local disk only. ``show`` lives in
+:mod:`llm_preserver.cli.show_cmd` and is registered here; the status
+table's pairing column and engine-sources section live in
+:mod:`llm_preserver.cli.status_sources` (spec 0033 criteria 8, 8a).
 """
 
 import os
-from pathlib import Path
 from typing import Annotated
 
 import typer
-from pydantic import ValidationError
 
 from llm_preserver.archive import (
     ArchiveError,
@@ -19,17 +20,12 @@ from llm_preserver.archive import (
     require_readable_archive,
 )
 from llm_preserver.cli.app import ArchivePath, app, fail
+from llm_preserver.cli.show_cmd import show
+from llm_preserver.cli.status_sources import engine_section, pairing_cell, read_pairings
 from llm_preserver.lineage import group_by_lineage
+from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.pull_preflight import human_size
-from llm_preserver.records import (
-    ID_COMPONENT_RE,
-    RECORD_FILENAME,
-    RECORD_SCHEMA_VERSION,
-    ModelRecord,
-    load_record,
-    peek_record_schema_version,
-)
-from llm_preserver.render import clean_text, render_model_record
+from llm_preserver.render import clean_text
 
 
 @app.command()
@@ -75,28 +71,68 @@ def _completeness(summary: ModelSummary) -> str:
     return ", ".join(problems) if problems else "ok"
 
 
+ModelsOnly = Annotated[
+    bool,
+    typer.Option(
+        "--models",
+        help="Show only the model table (skips the engine section and its size walk).",
+    ),
+]
+EnginesOnly = Annotated[
+    bool,
+    typer.Option("--engines", help="Show only the engine-sources section."),
+]
+
+
 @app.command()
-def status(path: ArchivePath) -> None:
-    """Print an inventory table of every model in the archive."""
+def status(path: ArchivePath, models: ModelsOnly = False, engines: EnginesOnly = False) -> None:
+    """Print an inventory table of every model in the archive, then its engine sources.
+
+    ``--models`` or ``--engines`` narrows the view to one half; both, like
+    neither, show everything.
+    """
+    show_models = models or not engines
+    show_engines = engines or not models
     try:
         require_readable_archive(path)
-        summaries = inventory(path)
+        summaries = inventory(path) if show_models else []
     except ArchiveError as exc:
         raise fail(str(exc)) from exc
-    if not summaries:
-        typer.echo("archive is empty (no models)")
+    index, note = read_pairings(path)
+    if show_models:
+        if summaries:
+            for line in _model_table(summaries, index):
+                typer.echo(line)
+        else:
+            typer.echo("archive is empty (no models)")
+        if note:
+            typer.echo(note)
+    if not show_engines:
         return
+    section = engine_section(path, index)
+    if section:
+        if show_models:
+            typer.echo("")
+        for line in section:
+            typer.echo(line)
+    elif not show_models:
+        typer.echo("no engine sources (this archive has no sources/)")
+
+
+def _model_table(summaries: list[ModelSummary], index: PairingIndex | None) -> list[str]:
+    """The aligned model table, one row per model plus not-archived bases."""
     # Grouped by declared lineage (spec 0017 criterion 7): ADR 0003
     # made every repo its own directory, so the relationship a nested
     # path used to state has to be stated here instead. A base the
     # archive does not hold gets a row of its own — "you have the
-    # conversion, not the model" is the answer worth seeing.
-    rows: list[tuple[str, str, str, str, str]] = []
+    # conversion, not the model" is the answer worth seeing. Its
+    # pairing cell is "-": nothing archived means nothing to pair.
+    rows: list[tuple[str, str, str, str, str, str]] = []
     for entry in group_by_lineage(summaries):
         indent = "  " if entry.depth else ""
         label = clean_text(entry.model_id, single_line=True)
         if not entry.archived or entry.summary is None:
-            rows.append((f"({label})", "-", "-", "-", "not archived"))
+            rows.append((f"({label})", "-", "-", "-", "not archived", "-"))
             continue
         summary = entry.summary
         rows.append(
@@ -106,84 +142,16 @@ def status(path: ArchivePath) -> None:
                 ",".join(summary.roles) or _roleless_cell(summary),
                 human_size(summary.total_size),
                 _completeness(summary),
+                pairing_cell(index, summary.model_id),
             )
         )
-    header = ("model", "formats", "roles", "size", "completeness")
+    header = ("model", "formats", "roles", "size", "completeness", "pairing")
     widths = [max(len(row[i]) for row in [header, *rows]) for i in range(len(header))]
-    for row in [header, *rows]:
-        typer.echo("  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)))
+    return [
+        "  ".join(cell.ljust(width) for cell, width in zip(row, widths, strict=True)).rstrip()
+        for row in [header, *rows]
+    ]
 
 
-def _validation_summary(exc: ValidationError) -> str:
-    """Describe a ValidationError without echoing untrusted input values."""
-    errors = exc.errors(include_input=False, include_url=False)
-    if not errors:
-        return "validation failed"
-    loc = ".".join(str(part) for part in errors[0]["loc"]) or "<root>"
-    return f"{len(errors)} validation error(s); first at {loc}: {errors[0]['msg']}"
-
-
-def _load_model_record(path: Path, model_id: str) -> ModelRecord:
-    """Load one model's record for `show`, mapping failures to exits."""
-    creator, sep, model = model_id.partition("/")
-    if not sep or not ID_COMPONENT_RE.fullmatch(creator) or not ID_COMPONENT_RE.fullmatch(model):
-        raise fail(f"model id must look like <creator>/<model>, got {model_id!r}")
-    model_dir = path / "models" / creator / model
-    if not model_dir.is_dir():
-        raise fail(f"no model directory for {model_id} in {path}")
-    if not (model_dir / RECORD_FILENAME).is_file():
-        raise fail(f"{model_id} has no {RECORD_FILENAME}")
-    try:
-        return load_record(model_dir)
-    except ValidationError as exc:
-        claimed = peek_record_schema_version(model_dir)
-        hint = (
-            f" (record_schema_version {claimed} is newer than this tool's {RECORD_SCHEMA_VERSION})"
-            if claimed is not None and claimed > RECORD_SCHEMA_VERSION
-            else ""
-        )
-        raise fail(f"record for {model_id} is invalid{hint}: {_validation_summary(exc)}") from exc
-    except (ValueError, OSError) as exc:
-        raise fail(f"record for {model_id} is unreadable: {exc}") from exc
-
-
-@app.command()
-def show(model_id: Annotated[str, typer.Argument()], path: ArchivePath) -> None:
-    """Print everything archived for one model (<creator>/<model>)."""
-    try:
-        require_readable_archive(path)
-    except ArchiveError as exc:
-        raise fail(str(exc)) from exc
-    record = _load_model_record(path, model_id)
-    if record.record_schema_version > RECORD_SCHEMA_VERSION:
-        typer.echo(
-            f"warning: record schema {record.record_schema_version} is newer than this"
-            f" tool's {RECORD_SCHEMA_VERSION}; fields it added are not shown",
-            err=True,
-        )
-    typer.echo(render_model_record(record, file_header=False))
-    _echo_derivatives(path, model_id)
-
-
-def _echo_derivatives(path: Path, model_id: str) -> None:
-    """Name the archived repos that declare ``model_id`` as their base.
-
-    The record states lineage one way (this repo derives from that
-    model); this is the other way, which only the archive as a whole
-    knows. Together they answer "what forms of this model do I have"
-    from one command — the question ADR 0003's flat layout took away
-    from ``ls`` (spec 0017 criterion 7).
-    """
-    try:
-        derived = [
-            summary.model_id
-            for summary in inventory(path)
-            if summary.base_model == model_id and summary.model_id != model_id
-        ]
-    except ArchiveError:
-        return
-    if not derived:
-        return
-    typer.echo("Archived repos deriving from this one:")
-    for child in sorted(derived):
-        typer.echo(f"- {clean_text(child, single_line=True)}")
+# Registered after init and status so ``--help`` keeps its command order.
+app.command(name="show")(show)

@@ -4,8 +4,8 @@ Visual reference for the on-disk and in-memory structures the tool is
 built on. This is the foundation layer (spec 0001, layout decided by
 ADR 0001 — `docs/adr/0001-model-storage.md`); every later feature —
 pull, verify, remove, runtime views (shipped — views at phase
-1, the Ollama adapter), engine sources (spec 0031), smoke test
-(planned) — reads,
+1, the Ollama adapter), engine sources (spec 0031), pairings (spec
+0033), smoke test (planned) — reads,
 writes, or deletes these same structures. Diagrams
 are Mermaid — GitHub and VS Code's markdown preview render them
 natively.
@@ -14,7 +14,8 @@ Source of truth for the schemas is the code
 (`src/llm_preserver/records/schema.py`, with `FileEntry` in
 `src/llm_preserver/records/file_entry.py`; `src/llm_preserver/archive.py`
 and `src/llm_preserver/archive_marker.py`; `src/llm_preserver/sources/models.py`
-and `src/llm_preserver/references.py`) and ADRs 0001 and 0004; this
+and `src/llm_preserver/references.py`; `src/llm_preserver/pairings/models.py`)
+and ADRs 0001 and 0004; this
 document is a rendering of them. If they disagree,
 the code and ADR win — update this file.
 
@@ -33,6 +34,8 @@ graph TD
     ROOT --> SOURCES["sources/<br/>engine source repos, bare git<br/>(spec 0031)"]
     SOURCES --> SJSON["sources.json<br/>declared repos + pins"]
     SOURCES --> BARE["&lt;host&gt;/&lt;owner&gt;/&lt;repo&gt;.git<br/>bare repo, never pruned"]
+    ROOT --> PAIRINGS["pairings/<br/>engine commit + model files<br/>+ launch line (spec 0033)"]
+    PAIRINGS --> PJSON["&lt;owner&gt;/&lt;repo&gt;/&lt;date&gt;-&lt;engine&gt;/pairing.json<br/>immutable, never edited"]
     ROOT --> RUNTIMES["runtimes/<br/>preserved installers/builds<br/><i>(future specs)</i>"]
     ROOT --> MANIFESTS["manifests/<br/>derived archive-wide aggregates,<br/>regenerable, never authoritative<br/><i>(future specs)</i>"]
 
@@ -49,6 +52,7 @@ graph TD
     style RECORD fill:#e8f0fe,stroke:#4a76c9,color:#1a2b4a
     style MARKER fill:#e8f0fe,stroke:#4a76c9,color:#1a2b4a
     style SJSON fill:#e8f0fe,stroke:#4a76c9,color:#1a2b4a
+    style PJSON fill:#e8f0fe,stroke:#4a76c9,color:#1a2b4a
 ```
 
 The same tree as it lands on disk (format subdirectories exist only for
@@ -69,6 +73,10 @@ formats archived):
   sources/                          # engine source repos (spec 0031); absent until first used
     sources.json                    # declared repos and their pins: source of truth
     <host>/<owner>/<repo>.git/      # bare repo: every branch and tag, pins under refs/llm-preserver/
+  pairings/                         # which engine commit ran which model files (spec 0033); absent until first used
+    <owner>/<repo>/<YYYY-MM-DD>-<engine>[-N]/
+      pairing.json                  # source of truth; never changed after it is written
+      PAIRING.md                    # generated from the JSON; never parsed back
   runtimes/                         # (planned) preserved runtime installers/builds
   manifests/                        # (planned) regenerable archive-wide aggregates
 ```
@@ -337,10 +345,10 @@ without the other misreading it.
 classDiagram
     class Reference {
         ref_version : int, currently 1
-        kind : commit
-        target : str, the source repo URL
-        pin : str, full 40-hex SHA, lowercase
-        target_schema_version : int, sources.json schema_version
+        kind : commit or model-file
+        target : str, source repo URL, or owner/repo/path
+        pin : str, 40-hex commit SHA, or 64-hex SHA-256
+        target_schema_version : int, sources.json or record schema
     }
     class SourcePin {
         sha : str
@@ -359,9 +367,118 @@ classDiagram
     SourcePin "1" *-- "0..*" Reference : submodules
 ```
 
-Only the `commit` kind exists so far. The `model-file`, `pairing`, and
-`produced` kinds arrive with the specs that first use them, and are
-refused until then.
+Two kinds exist:
+
+| Kind | Introduced by | `target` | `pin` | `target_schema_version` |
+| --- | --- | --- | --- | --- |
+| `commit` | spec 0031 | The source repo's URL, as `sources.json` holds it | The full 40-hex commit SHA, lowercase | `sources.json`'s `schema_version` |
+| `model-file` | spec 0033 | `<owner>/<repo>/<path>`: an archived model id, then the file's path inside that model's directory (`acme/tiny-chat-GGUF/gguf/tiny-chat-Q4_K_M.gguf`). Id parts hold no `/`, so it splits unambiguously | The lowercase 64-hex SHA-256 the model's record held when the link was made | The record's `record_schema_version` |
+
+A `model-file` reference pins the file's *bytes*, not its path. If
+`pull --replace` later puts new bytes at the path, the record keeps the
+old bytes as a superseded copy (spec 0027), and `verify` and `remove`
+find that copy by the pinned SHA-256. The `pairing` and `produced`
+kinds arrive with the specs that first use them, and are refused until
+then. `ref_version` stays 1: adding `model-file` changed no field.
+
+## Pairings (`pairings/`)
+
+Spec 0033 (ADR 0004 follow-on 2) records which engine commit ran which
+archived model files with which launch line. `pairings/` does not
+exist until the first `pair add`; an archive without it behaves
+exactly as before, and no archive marker bump was needed.
+
+```text
+pairings/
+  <owner>/<repo>/                   # the primary file's model id (ADR 0003 ids)
+    .tmp-<pid>/                     # present only while pair add assembles a pairing
+    2026-12-11-llama.cpp/           # <YYYY-MM-DD>-<engine>: UTC date, engine source repo's name
+      pairing.json                  # source of truth (schema_version 1)
+      PAIRING.md                    # generated from pairing.json; never read back
+    2026-12-11-llama.cpp-2/         # different content, same day and engine
+```
+
+A pairing is filed under its primary file's model id, so a model's
+pairings are found by the same id as the model. Names are compared
+ignoring case, because the archive may sit on a case-insensitive
+filesystem. A pairing directory is written whole or not at all: it is
+assembled in `.tmp-<pid>/`, every file fsynced, then renamed to its
+final name; if another run took that name in between, the next `-N` is
+used. Entries starting with `.` and symlinks are never read as
+pairings. Spec 0034 adds a `tests/` subdirectory for the offline load
+test; this tool ignores it.
+
+**A pairing is immutable.** No command edits or deletes one. A changed
+route is a new dated pairing. Reverse links (which pairings use this
+model file, or this source) are never stored (ADR 0004 rule 12):
+`status`, `show`, `pair list`, `remove`, and `verify` derive them by
+reading every `pairing.json` once.
+
+### `pairing.json`
+
+```json
+{
+  "created_at": "2026-12-11T09:30:00Z",
+  "depends": [
+    {
+      "kind": "commit",
+      "pin": "89abcdef0123456789abcdef0123456789abcdef",
+      "ref_version": 1,
+      "target": "https://github.com/acme/helper",
+      "target_schema_version": 1
+    }
+  ],
+  "engine": {
+    "kind": "commit",
+    "pin": "0123456789abcdef0123456789abcdef01234567",
+    "ref_version": 1,
+    "target": "https://github.com/ggml-org/llama.cpp",
+    "target_schema_version": 1
+  },
+  "files": [
+    {
+      "ref": {
+        "kind": "model-file",
+        "pin": "3f1c0a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a19",
+        "ref_version": 1,
+        "target": "acme/tiny-chat-GGUF/gguf/tiny-chat-Q4_K_M.gguf",
+        "target_schema_version": 6
+      },
+      "role": "primary"
+    }
+  ],
+  "id": "2026-12-11-llama.cpp",
+  "launch": "llama-server -m gguf/tiny-chat-Q4_K_M.gguf --port 8080",
+  "model_id": "acme/tiny-chat-GGUF",
+  "note": "1x 24GB GPU, CUDA 12.x",
+  "schema_version": 1
+}
+```
+
+Written with sorted keys, two-space indent, and one trailing newline.
+Every model in the file forbids unknown fields.
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | This file's format, 1. A newer value is reported as newer ("upgrade llm-preserver"), never as corrupt: `verify` exits 1 for it, `pair list` lists it as `newer`, and `remove` refuses to run while it cannot be read. |
+| `id` | The directory's name, `<YYYY-MM-DD>-<engine>[-N]`. |
+| `model_id` | The primary file's model id; the pairing is filed under `pairings/<model_id>/`. |
+| `created_at` | When the pairing was recorded, ISO-8601 UTC. `status` shows a model's newest pairing by this time. |
+| `engine` | The engine commit, a `commit` Reference. |
+| `depends` | Dependency commits, each a `commit` Reference; may be empty. The submodule closure of each commit is not listed here: it is in the pin records of `sources.json`. |
+| `files` | The model files, each `{role, ref}`: `role` is one of `primary`, `projector`, `draft`, `adapter`, `encoder`, `vae`, `other`, and `ref` a `model-file` Reference. Exactly one `primary`, and it belongs to `model_id`; the others may come from any archived model. |
+| `launch` | The launch line, verbatim; `null` when none was given. |
+| `note` | Free text (GPUs, driver, CUDA, container image), verbatim; `null` when none was given. |
+
+Two pairings are the same route, and a second `pair add` of it returns
+the first, when files and roles, the commits, the launch line, and the
+note all match; the `id` and `created_at` do not count. Whether a
+pairing's closure is complete, and its state (`recorded`, until spec
+0034 adds `proven`), are derived when read and never stored.
+
+`PAIRING.md` renders the same content for a human. The launch line and
+note go in code fences longer than any backtick run inside them, and
+every shown string is scrubbed of control characters.
 
 ## Version numbers and how the tool reacts
 
@@ -370,10 +487,11 @@ differently to each:
 
 | Version | Lives in | Constant | On a *newer* value |
 | --- | --- | --- | --- |
-| Archive schema | `archive.json` → `schema_version` | `archive_marker.SCHEMA_VERSION = 3` | **Refuse writes.** `pull`, `discover`, `remove`, `migrate`, `init` on an existing archive, and `sources add` / `sync` / `pin` error and tell the user to upgrade. |
-| Minimum reader | `archive.json` → `min_reader_version` | (compared with `SCHEMA_VERSION`) | **Refuse reads.** `status`, `show`, `verify`, `views`, and `sources list` refuse only when this is newer than the tool. A marker without the field reads as `min_reader_version == schema_version`. |
+| Archive schema | `archive.json` → `schema_version` | `archive_marker.SCHEMA_VERSION = 3` | **Refuse writes.** `pull`, `discover`, `remove`, `migrate`, `init` on an existing archive, `sources add` / `sync` / `pin`, and `pair add` error and tell the user to upgrade. |
+| Minimum reader | `archive.json` → `min_reader_version` | (compared with `SCHEMA_VERSION`) | **Refuse reads.** `status`, `show`, `verify`, `views`, `sources list`, and `pair list` refuse only when this is newer than the tool. A marker without the field reads as `min_reader_version == schema_version`. |
 | Record schema | `model-record.json` → `record_schema_version` | `records.RECORD_SCHEMA_VERSION = 6` | **Flag, don't refuse.** `status` shows it in the completeness column; `show` warns on stderr but still renders. Read-only inspection stays useful. |
 | Sources file | `sources/sources.json` → `schema_version` | `sources.models.SOURCES_SCHEMA_VERSION = 1` | **Refuse, as newer.** Every `sources` command, and `verify`'s source checks, exit 1 asking for an upgrade. |
+| Pairing file | `pairings/.../pairing.json` → `schema_version` | `pairings.models.PAIRING_SCHEMA_VERSION = 1` | **Report as newer.** `verify` exits 1 (5 if anything else drifted), `pair list` lists it as `newer`, `status` marks the model it is filed under `newer pairing`, and `remove` refuses (exit 1), since it cannot prove a file unreferenced. |
 | Reference | each `Reference` → `ref_version` | `references.REFERENCE_VERSION = 1` | Bumped when the link format changes. |
 
 The archive marker's history:
