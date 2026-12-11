@@ -1779,28 +1779,30 @@ leaves one) and never deleted.
 
 Each source is a **bare** repo: git's complete history and objects,
 with no checked-out files. `git status` inside one says it needs a work
-tree; that is expected. Its `HEAD` names the upstream's default branch
-(set on every `add` and `sync`, so a repo added before this was fixed
-is repaired by its next `sync`), so plain `git log` works there.
+tree; that is expected. Its `HEAD` names the upstream's default branch,
+so plain `git log` works there. `HEAD` is set after every fetch (`add`,
+`sync`, and the submodule fetches of `pin`); a repo added before this
+was fixed is repaired by its next real `sync` (`sync --plan` fetches
+nothing, so it repairs nothing).
 
 Reading in place is always safe:
 
 ```bash
-cd <archive>/sources/github.com/Zagitta/gpu-unlock.git
+cd <archive>/sources/github.com/ggml-org/llama.cpp.git
 git log --oneline                           # the default branch
 git branch -a; git tag                      # everything fetched
 git for-each-ref refs/llm-preserver/pinned  # your pins
-git show af28cbb:README.md                  # a file at a commit, no checkout
+git show <40-hex-sha>:README.md            # a file at a commit, no checkout
 ```
 
 To build or run a version, **clone it out** of the archive. No network
 is needed. Pins are not on any branch, so fetch them by name:
 
 ```bash
-git clone --no-checkout <archive>/sources/github.com/Zagitta/gpu-unlock.git ~/src/gpu-unlock
-cd ~/src/gpu-unlock
+git clone --no-checkout <archive>/sources/github.com/ggml-org/llama.cpp.git ~/src/llama.cpp
+cd ~/src/llama.cpp
 git fetch origin 'refs/llm-preserver/pinned/*:refs/pinned/*'
-git checkout af28cbbfd3d922a659227ecfb7369adfd924cf03
+git checkout <40-hex-sha>
 ```
 
 The clone is an ordinary repo whose `origin` is the archive.

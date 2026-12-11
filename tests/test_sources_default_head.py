@@ -108,3 +108,28 @@ def test_only_a_plain_branch_symref_is_accepted(stdout: str, expected: str | Non
     from llm_preserver.sources.refs import _symref_target
 
     assert _symref_target(stdout) == expected
+
+
+def test_a_failed_head_lookup_never_fails_the_add(
+    archive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The fetch already succeeded; HEAD is a convenience. A timeout on the
+    # follow-up ls-remote must not leave an undeclared repo behind.
+    from sources_shapes import sources_json
+
+    from llm_preserver.sources import refs
+    from llm_preserver.sources.errors import SourceEnvError
+
+    upstream = make_upstream(tmp_path)
+    real = refs.run_network_git
+
+    def flaky(args: list[str], **kwargs: object) -> object:
+        if "--symref" in args:
+            raise SourceEnvError("git timed out")
+        return real(args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(refs, "run_network_git", flaky)
+
+    add_upstream(archive, upstream.url)
+
+    assert sources_json(archive)["sources"], "the repo must still be declared"
