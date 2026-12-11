@@ -216,3 +216,13 @@ class ModelRecord(_PreservingModel):
         ):
             raise ValueError(f"base_model must look like <owner>/<repo>, got {self.base_model!r}")
         return self
+
+
+def is_local_derivative(artifact: ArtifactEntry) -> bool:
+    """Whether the entry carries the hand-written ``local_derivative: true``.
+
+    The tool never writes this field; an owner adds it to a record for
+    something they made (spec 0032). The check is ``is True``: a string
+    ``"true"`` or an integer ``1`` is not the recorded claim.
+    """
+    return (artifact.model_extra or {}).get("local_derivative") is True

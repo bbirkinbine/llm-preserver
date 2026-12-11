@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from llm_preserver.layout import repo_id_from_url
 from llm_preserver.migrate.models import MigrateError
-from llm_preserver.records import ArtifactEntry, ModelRecord, load_record
+from llm_preserver.records import ArtifactEntry, ModelRecord, is_local_derivative, load_record
 from llm_preserver.remove.models import escapes_model_dir
 
 
@@ -32,17 +32,37 @@ def _load_or_refuse(model_dir: Path, model_id: str) -> ModelRecord:
 def _target_repo(artifact: ArtifactEntry, model_id: str) -> str | None:
     """The repo id an artifact's files belong to, or None when it is home.
 
+    An artifact with no ``source_repo`` whose entry says
+    ``local_derivative: true`` (a hand-written field the schema keeps
+    under ``extra="allow"``) is something the owner made; its home is
+    the record that lists it, so it stays put (spec 0032). The check is
+    ``is True``: a string ``"true"`` or an integer ``1`` is not the
+    recorded claim and stays refused. A flagged artifact that *also*
+    records a ``source_repo`` is refused: the two claims disagree, and
+    moving it would merge the owner's files into the upstream's record
+    and drop the hand-written fields (spec 0032 review decision A).
+
     Raises:
-        MigrateError: If the artifact records no usable source. Moving
+        MigrateError: If the artifact records no usable source, or a
+            source that contradicts its local-derivative flag. Moving
             files needs a claim about where they came from; absent or
             unreadable, the tool will not guess (spec 0017 open
             question 3 — refuse and name the directory).
     """
     if artifact.source_repo is None:
+        if is_local_derivative(artifact):
+            return None
         raise MigrateError(
             f"{model_id} has a {artifact.format} artifact with no recorded source_repo; "
             "migration cannot tell which repo its files belong to — "
             "record a source or remove the artifact before migrating"
+        )
+    if is_local_derivative(artifact):
+        raise MigrateError(
+            f"{model_id} has a {artifact.format} artifact marked local_derivative "
+            f"that also records source_repo {artifact.source_repo!r}; a local derivative "
+            "has no hub repo — move that URL to a field such as conversion_source_repo "
+            "and set source_repo to null, or drop the flag, before migrating"
         )
     repo_id = repo_id_from_url(artifact.source_repo)
     if repo_id is None:

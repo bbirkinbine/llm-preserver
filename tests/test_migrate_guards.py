@@ -118,17 +118,32 @@ def test_an_unreadable_record_refuses_the_run_naming_the_directory(
         migrate.plan_migration(archive_root)
 
 
+@pytest.mark.parametrize(
+    "flag",
+    [None, False, "true", 1],
+    ids=["flag-absent", "flag-false", "flag-string-true", "flag-integer-one"],
+)
 def test_an_artifact_with_no_source_repo_refuses_and_names_the_directory(
-    archive_root: Path,
+    archive_root: Path, flag: object
 ) -> None:
     """Open question 3's default: a null defeats the comparison the plan
     is derived from, so refuse rather than assume the files belong where
-    they happen to sit."""
-    build_directory(archive_root, SPLIT_DIR_ID, [("gguf", None, {Q4_REL: Q4})])
+    they happen to sit.
+
+    Spec 0032 criterion 3: only the JSON boolean ``local_derivative:
+    true`` lifts the refusal. Absent, ``false``, and look-alikes that are
+    not the boolean (``"true"``, and ``1``, which Python compares equal
+    to ``True``) still refuse with today's message."""
+    model = build_directory(archive_root, SPLIT_DIR_ID, [("gguf", None, {Q4_REL: Q4})])
+    if flag is not None:
+        record = json.loads((model / RECORD_FILENAME).read_text(encoding="utf-8"))
+        record["artifacts"][0]["local_derivative"] = flag
+        (model / RECORD_FILENAME).write_text(json.dumps(record), encoding="utf-8")
     migrate = migrate_module()
 
-    with pytest.raises(migrate.MigrateError, match=SPLIT_DIR_ID):
+    with pytest.raises(migrate.MigrateError, match=SPLIT_DIR_ID) as excinfo:
         migrate.plan_migration(archive_root)
+    assert "no recorded source_repo" in str(excinfo.value)
 
 
 def test_a_record_naming_an_unusable_source_repo_refuses(archive_root: Path) -> None:

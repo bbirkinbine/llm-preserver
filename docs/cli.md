@@ -1882,8 +1882,8 @@ in your `~/.gitconfig` is ignored.
 
 `sync` reports per repo and exits with the first failing repo's code.
 
-**Not yet:** `status` and `show` do not report sources (spec 0032 adds
-coverage marks), and `migrate --to` copies `models/` only (see
+**Not yet:** `status` and `show` do not report sources (the pairings spec
+adds coverage marks), and `migrate --to` copies `models/` only (see
 [migrate](#migrate--convert-an-archive-to-one-directory-per-source-repo)).
 
 ## status — inventory table
@@ -2266,8 +2266,8 @@ uv run llm-preserver migrate ~/models
 
 **Safety properties worth knowing.** The run refuses as a whole — never
 half-converts — on a collision, an unreadable record, an artifact with
-no recorded `source_repo`, or a recorded path that resolves outside its
-directory. It is idempotent and resumable: the plan is derived from
+no recorded `source_repo` (unless it is a local derivative, below), or a
+recorded path that resolves outside its directory. It is idempotent and resumable: the plan is derived from
 disk, so an interrupted run is finished by running it again, and a
 converted archive reports nothing to do. The only deletion it performs
 is `os.rmdir` on a directory the move emptied — which fails rather than
@@ -2288,6 +2288,32 @@ archive stays inspectable and runnable while you decide.
 `migrate` raises the marker to `schema_version` 2 (the `models/`
 layout version) and never higher, and it never lowers one: migrating
 an old archive does not stamp marker 3, so `v0.1.0` can still open it.
+
+**Models you made yourself stay where they are.** A local quant, LoRA,
+or merge has no hub repo, so its artifact records `source_repo: null`.
+If its entry in `model-record.json` also says `"local_derivative":
+true` (the JSON boolean; `"true"` or `1` do not count), `migrate`
+treats the record's own id as its home and never moves its files.
+Other artifacts in the same record still migrate as usual. Without the
+flag, a missing `source_repo` refuses the run as before. A flagged
+artifact that *also* records a `source_repo` is refused too, naming the
+directory: put an upstream URL in a field such as
+`conversion_source_repo` instead. The tool never writes this field;
+add it by hand to a record you produced. A later `pull` into the same
+record never merges hub files into a flagged entry; it adds its own.
+
+**An archive that is already converted but still says marker 1** (its
+directories need nothing, but the marker was never raised) is not a
+dead end: an in-place `migrate` with nothing to move prints "nothing
+to migrate", then raises the marker to 2 behind the usual confirmation
+(`--yes`, or the y/n). `--plan` only says the marker would be raised;
+`--repo` never raises it. This is the step the `sources add` hint
+("run 'llm-preserver migrate'") points at. If a directory still reads
+as unmigrated but migrate cannot move it (for example a record whose
+`hub_id` disagrees with its directory), the marker stays put: `--plan`
+names those directories, and a real run names them and exits 1 rather
+than claiming a raise. A marker write that fails (a read-only share)
+also exits 1.
 
 ## remove — delete a model, or some of its files, from the archive
 

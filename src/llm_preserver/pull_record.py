@@ -24,6 +24,7 @@ from llm_preserver.records import (
     ModelRecord,
     Role,
     derive_artifact_provenance,
+    is_local_derivative,
     stamp_current_schema,
 )
 
@@ -128,9 +129,15 @@ def update_record(
     if artifact is None:
         # v1 records carry no source_repo; a same-format artifact with
         # source_repo None is this pull's own history, not a different
-        # source — merge into it and fill the source in.
+        # source — merge into it and fill the source in. An entry the
+        # owner flagged local_derivative is not hub history: it is
+        # theirs, and a pull never adopts it (spec 0032 decision B).
         artifact = next(
-            (a for a in record.artifacts if a.format == subdir and a.source_repo is None),
+            (
+                a
+                for a in record.artifacts
+                if a.format == subdir and a.source_repo is None and not is_local_derivative(a)
+            ),
             None,
         )
         if artifact is not None:

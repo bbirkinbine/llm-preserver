@@ -191,7 +191,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0032) — pick one
+## Next spec (0033) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -265,6 +265,14 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0032 Migrate keeps local derivatives (PR #91): an artifact with
+  `source_repo: null` and a hand-written `local_derivative: true` stays
+  with its record instead of refusing the whole `migrate`, and an
+  already-converted archive whose marker still said 1 can now have it
+  raised to 2 by an empty in-place `migrate` (the `sources add` hint
+  was a dead end). A flagged artifact that also has a `source_repo`
+  refuses; `pull` never adopts a flagged entry. Running it on the
+  owner's archive is owed.
 - 0031 Engine sources (PR #90, v0.2.0): a `sources` command group
   keeps an engine's source repos as plain bare git repos under
   `sources/`. `add` / `sync` fetch every branch and tag over anonymous

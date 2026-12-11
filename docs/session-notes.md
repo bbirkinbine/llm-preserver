@@ -958,6 +958,7 @@ is in `AGENTS.md`.
     never reached, and the substring test passed. Both reviewers found
     it.
   - `client.py` is at 297 lines again (queued in TODO).
+  Owed: a live pull to the CIFS archive.
 - **Session 37 (2026-12-10, PR #90): spec 0031 engine sources, ADR
   0004 follow-on 1.** Shipped `sources add` / `sync` / `pin` / `list`
   and `verify` source checks; marker 3 with `min_reader_version`; the
@@ -985,7 +986,27 @@ is in `AGENTS.md`.
   - **The PR body footer:** AGENTS.md forbids AI attribution in PRs,
     and the permission check refused a `gh pr create` whose body
     carried one.
-  Owed: a live pull to the CIFS archive.
+- **Session 37, continued (2026-12-10, PR #91): spec 0032, migrate
+  keeps local derivatives.** The live run on the owner's network share
+  passed (CIFS with forced ownership, so git saw no ownership
+  mismatch). It also showed the real archive could not take sources:
+  its marker still said 1 though its directories were converted in
+  session 22, and three self-made `local-private/...` records with
+  `source_repo: null` blocked `migrate`. Hard-won facts:
+  - **An empty plan never raised the marker.** The command returned
+    before `execute_migration`, so `sources add` -> "run migrate" ->
+    "nothing to migrate" looped forever. A read-only `migrate --plan`
+    probe on the real archive is what showed it.
+  - **The marker flip swallows failures** (`unmigrated_directories`
+    non-empty, or `ArchiveError` on write). Report what the marker says
+    after writing, never what was intended: both reviewers found the
+    false "raised" line.
+  - **`plan_migration` and `layout_state` disagree** on a record whose
+    `hub_id` differs from its directory: the plan is empty, the layout
+    gate says unmigrated.
+  - **Records keep hand-written fields** (`extra="allow"`), so a flag
+    the tool never writes can still carry meaning; check it with
+    `is True` because `1 == True` in Python.
 - **Session 37 (2026-12-10): ADRs 0004, 0005, 0006 accepted.** Goal:
   an upstream model or engine repo vanishing must never leave an
   unusable model. 0004 archives engine source repos (`sources/`, bare,
