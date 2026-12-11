@@ -1007,6 +1007,40 @@ is in `AGENTS.md`.
   - **Records keep hand-written fields** (`extra="allow"`), so a flag
     the tool never writes can still carry meaning; check it with
     `is True` because `1 == True` in Python.
+- **Session 39 (2026-12-11, PR #94): spec 0034 source upkeep.** The
+  first real use of pairings on the owner's archive came first:
+  llama.cpp pinned at release `b12322`, a GGUF pairing with llama.cpp,
+  and an EXL3 pairing with a separate engine repo whose pack (an index
+  into the safetensors) was already archived in the model's record, so
+  ADR 0006 was not needed for it. That run queued `show --json` and
+  `pair add --files-from`. Spec 0034 records failed syncs
+  (`last_sync_failure`; `status` reads `sync failed`), keeps fetches
+  packed with `-c fetch.unpackLimit=1`, prints the note in `pair list`,
+  checks pairings on a pairings-only archive, and, at Brian's request,
+  adds forward-compatible reading: `sources.json` (now schema 2) and
+  `pairing.json` carry `min_reader_version`, a newer file within it is
+  read with unknown fields ignored, and a newer `sources.json` is never
+  rewritten. ADR 0004 rule 12 amended. Brian's review calls: a held
+  repo claim is not a sync failure; `pair add` never matches a newer
+  tool's pairing; an unsaved failure gets its own `record_error`
+  field. Hard-won facts:
+  - **A second host shares the archive.** Its pre-marker-3 tool refused
+    everything after `sources add`; every format change needs both
+    hosts upgraded, and tools cannot learn a forward-compat rule
+    retroactively, so the rule had to ship before the next additive
+    change.
+  - **pydantic's per-call `model_validate(..., extra="ignore")`
+    reaches nested `extra="forbid"` models** (2.14), so lenient reading
+    needs no model copies or schema walk.
+  - **Lax int coercion reads `"3"` as 3,** so a malformed version
+    passed as current; version fields are `strict=True`.
+  - **Recording "another run holds the claim" as a failure raced the
+    holder's success** and flagged a freshly synced repo; record only
+    what says something about the upstream.
+  - **Confirm what an engine service runs before pairing it:** the
+    EXL3 service ran a different engine than the one assumed.
+  Owed: upgrade the tool on both hosts after merge; spec 0035
+  (`pair test`).
 - **Session 38 (2026-12-10 to 12-11, PRs #92, #93): spec 0033
   pairings, ADR 0004 follow-on 2.** PR #92 made an archived source's
   `HEAD` follow the upstream default branch (live use: `git log` in a

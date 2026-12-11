@@ -34,25 +34,30 @@ def write_sources_json(root: Path, content: object) -> None:
     path.write_text(json.dumps(content), encoding="utf-8")
 
 
+@pytest.mark.parametrize("reader", ["load_sources", "read_sources"])
 @pytest.mark.parametrize(
     "content",
     [
         {"schema_version": 99, "sources": []},
         # A future shape this tool cannot validate is still "newer".
         {"schema_version": 99, "repos": {"renamed": "in a later version"}},
+        # min_reader_version newer than the tool: refused as today (spec 0034).
+        {"schema_version": 99, "min_reader_version": 98, "sources": []},
     ],
 )
 def test_a_newer_sources_json_is_reported_as_newer_not_corrupt(
-    tmp_path: Path, content: object
+    tmp_path: Path, content: object, reader: str
 ) -> None:
+    # Spec 0034: the strict loader (writers) and the lenient reader
+    # (read-only callers) both refuse a file that needs a newer reader.
+    from llm_preserver.sources import store
     from llm_preserver.sources.errors import SourceError
-    from llm_preserver.sources.store import load_sources
 
     root = new_archive(tmp_path)
     write_sources_json(root, content)
 
     with pytest.raises(SourceError) as info:
-        load_sources(root)
+        getattr(store, reader)(root)
 
     assert info.value.exit_code == 1  # type: ignore[attr-defined]
     message = str(info.value).lower()

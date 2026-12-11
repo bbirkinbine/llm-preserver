@@ -1,7 +1,7 @@
 # 0004 — Engine Source Preservation
 
 **Status:** accepted
-**Last updated:** 2026-12-10 (accepted by Brian; rule 12, versioning and
+**Last updated:** 2026-12-11 (rule 12 amended for forward-compatible reading, spec 0034; 2026-12-10: accepted by Brian; rule 12, versioning and
 pinned cross-links, added at acceptance; amended the same day before
 any implementation: rule 3 defers LFS, wiki, and release assets, so
 the tool drives plain `git` and no forge API)
@@ -225,6 +225,15 @@ changes.
   loads older versions and reports a newer one as newer, never as
   corrupt (the issue #69 precedent). Migrations are hand-written per
   bump, as ADR 0001 already requires.
+  *(Amended 2026-12-11, spec 0034.)* `sources.json` and `pairing.json`
+  also carry the archive marker's `min_reader_version`: a tool reads a
+  newer file within that version, ignoring the fields it does not know,
+  and never rewrites a newer `sources.json`. "Reported as newer" now
+  applies only beyond `min_reader_version`. A format change keeps
+  `min_reader_version` when an older reader can safely ignore the new
+  fields, and raises it when ignoring them would make a reader act
+  wrongly (new references, or a changed meaning). The rule is in
+  [`data-structures.md`](../data-structures.md) → Versioning.
 - **The archive marker's `schema_version` bumps** (2 to 3) in the
   first spec that writes `sources/` or `pairings/`, not before. An
   older tool then refuses to write into the archive, because it does

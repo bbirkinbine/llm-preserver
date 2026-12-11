@@ -6,8 +6,16 @@ contract and the ``URL_POLICY`` seam. The rules (moves, no-prune, the
 and ``test_sources_list.py``; these tests check only that the commands
 emit them through the ADR 0005 envelope and agree with their human text.
 
+Spec 0034 criteria 1 and 3: ``sources list`` text appends ``  sync
+failed: <at>`` to a source's dates when its recorded failure is newer
+than its last success, and ``--json`` carries ``last_sync_failure``
+(or null) whenever it is set; ``sync`` text says when a failure could
+not be recorded.
+
 Expected red (test-first): no ``sources`` command group and no
-``llm_preserver.cli.sources_cmd`` module yet.
+``llm_preserver.cli.sources_cmd`` module yet; for spec 0034, no
+``last_sync_failure`` in the listing and no
+``llm_preserver.sources.sync_record`` module.
 """
 
 import json
@@ -18,7 +26,14 @@ from pathlib import Path
 import click
 import pytest
 from git_shapes import Upstream, make_upstream
-from sources_shapes import add_upstream, file_policy, is_iso_utc, new_archive, source_dir
+from sources_shapes import (
+    add_upstream,
+    file_policy,
+    is_iso_utc,
+    new_archive,
+    plant_sync_failure,
+    source_dir,
+)
 from typer.testing import CliRunner, Result
 
 from llm_preserver.cli import app
@@ -197,7 +212,7 @@ def test_sync_reports_a_failed_stamp_apart_from_its_moves_either_way(
     def refuse(*args: object, **kwargs: object) -> None:
         raise SourceEnvError("another update of sources/sources.json is running")
 
-    monkeypatch.setattr("llm_preserver.sources.sync.update_sources", refuse)
+    monkeypatch.setattr("llm_preserver.sources.sync_record.update_sources", refuse)
 
     as_json = cli("sync", str(archive), "--json")  # first: it does the moving
     as_text = cli("sync", str(archive))
@@ -208,3 +223,52 @@ def test_sync_reports_a_failed_stamp_apart_from_its_moves_either_way(
     assert repo["moved"]
     assert "another update" in repo["stamp_error"]
     assert "not recorded" in click.unstyle(as_text.output)
+
+
+FAILED_AT = "2026-12-01T10:00:00Z"
+FAILURE_TEXT = "fetching the engine failed: fatal: could not read from remote repository"
+
+
+@pytest.mark.parametrize(
+    ("synced_at", "shown"),
+    [("2026-11-20T09:00:00Z", True), ("2026-12-02T09:00:00Z", False)],
+    ids=["failure-newer", "failure-older"],
+)
+def test_list_shows_a_failure_newer_than_the_last_success_and_json_always_carries_it(
+    cli: Callable[..., Result], archive: Path, tmp_path: Path, synced_at: str, shown: bool
+) -> None:
+    upstream = declared(archive, tmp_path)
+    plant_sync_failure(archive, upstream.url, at=FAILED_AT, error=FAILURE_TEXT, synced_at=synced_at)
+
+    as_text = cli("list", str(archive))
+    as_json = cli("list", str(archive), "--json")
+
+    assert as_text.exit_code == as_json.exit_code == 0, as_text.output
+    (entry,) = envelope(as_json)["data"]["sources"]
+    assert entry["last_sync_failure"] == {"at": FAILED_AT, "error": FAILURE_TEXT, "exit_code": 4}
+    text = click.unstyle(as_text.output)
+    (dates,) = [line for line in text.splitlines() if f"last synced: {synced_at}" in line]
+    if shown:
+        assert f"sync failed: {FAILED_AT}" in dates, text
+    else:
+        assert "sync failed" not in text, text
+
+
+def test_sync_text_says_when_a_failure_could_not_be_recorded(
+    cli: Callable[..., Result], archive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from llm_preserver.sources.errors import SourceEnvError
+
+    upstream = declared(archive, tmp_path)
+    shutil.rmtree(upstream.bare)  # the fetch now fails remote-side (exit 4)
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise SourceEnvError("another update of sources/sources.json is running")
+
+    monkeypatch.setattr("llm_preserver.sources.sync_record.update_sources", refuse)
+
+    result = cli("sync", str(archive))
+
+    assert result.exit_code == 4, result.output
+    text = click.unstyle(result.output)
+    assert "the failure was not recorded: another update" in text, text

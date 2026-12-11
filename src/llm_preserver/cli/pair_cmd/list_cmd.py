@@ -2,7 +2,8 @@
 
 Reads ``pairings/`` through the pairings index and never contacts the
 network. Each pairing is shown with its engine, commit, files,
-dependencies and state (``recorded`` until spec 0034 adds ``proven``).
+dependencies and state (``recorded`` until spec 0035 adds ``proven``),
+then its launch line and note (spec 0034 criterion 5), each on one line.
 A pairing this tool cannot read is listed with state ``unreadable`` (or
 ``newer``), not skipped. Each ``--json`` entry carries
 ``closure_incomplete`` (true, false, or null when ``sources.json``
@@ -119,4 +120,6 @@ def _entry_lines(entry: dict[str, object]) -> list[str]:
     lines += [f"  {paired['role']}: {paired['ref']['target']}" for paired in pairing["files"]]
     if pairing["launch"] is not None:
         lines.append(f"  launch: {pairing['launch']}")
+    if pairing["note"] is not None:
+        lines.append(f"  note: {pairing['note']}")
     return lines

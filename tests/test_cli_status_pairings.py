@@ -3,7 +3,7 @@
 Criterion 8: ``status`` gains a ``pairing`` column. A model no pairing
 references (its own files or as a companion) reads ``unpaired``; a
 paired model shows its latest pairing's id and its state (``recorded``
-until spec 0034), plus ``closure incomplete`` when that pairing's engine
+until spec 0035), plus ``closure incomplete`` when that pairing's engine
 or dependency pin lacks its submodule closure. An archive that never
 used pairings (no ``pairings/``) marks every model ``unpaired``: the
 criterion says "every archived model that no pairing references".
@@ -19,6 +19,10 @@ one exact wording. No ``sources/``, no section.
 Rows are found by their first token, the model id, so lineage
 indentation does not matter. Output is ``click.unstyle``d and lines
 are counted on ``result.output`` alone, never through a stderr merge.
+
+Spec 0034 criterion 3: a source whose recorded sync failure is newer
+than its last success reads ``sync failed <date>`` in place of
+``synced <date>``.
 
 Expected red (test-first): ``status`` has no pairing column and no
 engine section yet (behavior-level AssertionError).
@@ -44,7 +48,7 @@ from pairing_shapes import (
     shelf,
     write_pairing,
 )
-from sources_shapes import new_archive, pin
+from sources_shapes import new_archive, pin, plant_sync_failure
 from typer.testing import CliRunner
 
 from llm_preserver.cli import app
@@ -207,6 +211,33 @@ def test_a_source_never_synced_says_never(arch: Shelf) -> None:
     line = source_line(status_text(arch.root), arch.dep.url)
 
     assert "never" in line, line
+
+
+@pytest.mark.parametrize(
+    ("synced_at", "cell", "not_cell"),
+    [
+        ("2026-11-20T09:00:00Z", "sync failed 2026-12-01", "synced 2026-11-20"),
+        ("2026-12-02T09:00:00Z", "synced 2026-12-02", "sync failed"),
+    ],
+    ids=["failure-newer", "failure-older"],
+)
+def test_a_source_whose_last_sync_failed_reads_sync_failed_with_its_date(
+    arch: Shelf, synced_at: str, cell: str, not_cell: str
+) -> None:
+    # Spec 0034 criterion 3: in place of "synced <date>" when the
+    # failure is newer than the last success.
+    plant_sync_failure(
+        arch.root,
+        arch.engine.url,
+        at="2026-12-01T10:00:00Z",
+        error="fetching the engine failed: fatal: could not read from remote repository",
+        synced_at=synced_at,
+    )
+
+    line = source_line(status_text(arch.root), arch.engine.url)
+
+    assert cell in line, line
+    assert not_cell not in line, line
 
 
 # --- Current behavior the section must keep (passes before and after). ---

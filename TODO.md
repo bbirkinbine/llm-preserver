@@ -22,6 +22,18 @@ Check items off as they ship; update when priorities shift.
 
 ## Hardening (independent of any spec)
 
+- [ ] **Spec 0034 review notes (archive trusted, so deferred).** A
+  hand-edited `last_sync_failure.at` without a timezone makes the
+  `failed_since_success` comparison raise `TypeError`, and `status`
+  stops after its first line instead of printing an error line in the
+  engine section. `failure_text` redacts userinfo and collapses
+  whitespace but strips no other control characters; every current
+  error source already runs `clean_text`, so this only matters if a
+  future one does not. The `min_reader_version` writer rule (raise it
+  for a field that adds references) is prose only; a test that fails
+  when a new reference-bearing pairing field ships without a raise
+  would enforce it.
+
 - [ ] **Engine-source tamper resistance** (found 2026-12-10 by the spec
   0031 pass 1 adversarial reviews; out of scope by decision, since the
   archive is trusted). An attacker with write access to `sources/` can:
@@ -191,7 +203,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0034) — pick one
+## Next spec (0035) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -203,7 +215,8 @@ structure versioned, every cross-link pinned).
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
   existing CLI, not a hand-built forge API client.
-- [ ] **Offline load test** (ADR 0004 follow-on 3): `pair test`, run
+- [ ] **Offline load test** (ADR 0004 follow-on 3; spec 0035 when
+  started): `pair test`, run
   once with the network denied, result recorded, `proven` derived.
   Supersedes the smoke-test item below.
 - [ ] **Produced artifacts** (ADR 0006): the `@<namespace>/<name>` id
@@ -260,6 +273,17 @@ queue entry did **not** make the spec and stay open here:
   practice, drop the heuristic entirely.
 
 ## Shipped
+
+- 0034 Source upkeep (PR #94): `sources sync` records a failed sync
+  (`last_sync_failure`) and `status`, `sources list`, and `show` say
+  so; fetches stay packed (`-c fetch.unpackLimit=1`); `pair list`
+  prints the note; `verify` checks a pairings-only archive.
+  `sources.json` (schema 2) and `pairing.json` gain
+  `min_reader_version`: newer files within it are read, never
+  rewritten (ADR 0004 rule 12 amended). Closes the three smaller items
+  "verify skips pairings on an empty archive", "keep source repos
+  packed", and "record sync failures". Every host using the archive
+  upgrades once after merge.
 
 - 0033 Pairings (PR #93): `pair add` records which engine commit (and
   dependency commits) ran which archived model files, with a verbatim
@@ -717,17 +741,19 @@ queue entry did **not** make the spec and stay open here:
 
 ## Smaller items (from live use)
 
-- [ ] **verify skips pairings on an empty archive** (spec 0033 docs
-  sweep, 2026-12-11): with no models and no `sources/`, verify prints
-  "archive is empty" and returns before the pairing checks, so
-  pairings left after every model was deleted by hand go unchecked.
-- [ ] **Keep source repos packed** (spec 0033 review, 2026-12-11):
-  source repos run with `gc.auto=0` and fetch with
-  `--no-auto-maintenance`, so fetches under git's `fetch.unpackLimit`
-  (100 objects) leave loose objects that are never repacked, and
-  `status`'s engine-section size walk grows with them on a NAS.
-  Candidate: `fetch.unpackLimit=1` in the tool's repo config (needs
-  the repo-config allowlist and a re-apply for existing repos).
+- [ ] **`show` has no `--json`** (first real pairings, 2026-12-11): an
+  agent recording a 40-file pairing had to parse `show`'s Markdown file
+  table to list the record's paths and hashes. ADR 0005 asks every
+  command for one `--json` envelope; `show` predates it.
+- [ ] **`pair add` with many files** (same run): a 40-file EXL3 pairing
+  took 40 `--file PATH:ROLE` flags. Candidate: `--files-from FILE`, one
+  `PATH:ROLE` per line, checked exactly like `--file`.
+- [ ] **Consolidate source packs** (spec 0034 non-goal): with
+  `fetch.unpackLimit=1` every fetch that brings objects adds one pack,
+  and the tool never repacks. Only if the pack count proves to slow
+  `status` or git: `git repack -a -d --keep-unreachable` (or
+  `--geometric`) under the repo claim, never dropping an object.
+
 - [ ] **`pull --replace` of a paired file** (spec 0033, 2026-12-11):
   the old bytes survive as a superseded copy, which keeps the pairing
   verifiable, but nothing tells the user the replace moved a paired
@@ -739,10 +765,6 @@ queue entry did **not** make the spec and stay open here:
   partial implementation (git apply check on a bare repo with a temp
   index, binary-hunk decoding) was written and dropped; the spec's
   history has the design.
-- [ ] **Record sync failures in `sources.json`** (from spec 0033's
-  plan, 2026-12-11): `status`'s engine section can say "last synced"
-  but not "the last sync failed", because only successes are stored.
-  Needs a `sources.json` schema bump (entries are `extra="forbid"`).
 - [ ] **`discover` should say when a repo keeps models on other
   branches** (queued from spec 0024, 2026-10-20). Discover's handoff
   pulls the default branch, which for `turboderp/GLM-5.3-Flash-exl3`

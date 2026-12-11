@@ -16,6 +16,10 @@ The ``file://`` seam is ``llm_preserver.cli.sources_cmd.URL_POLICY``
 (the one the ``sources`` tests patch), read at call time. Output is
 ``click.unstyle``d before substring asserts.
 
+Spec 0034 criterion 5: ``pair list`` text prints ``  note: <note>``
+right after the ``launch:`` line when the pairing has a note, on one
+line as the launch line is.
+
 Expected red (test-first): no ``pair`` command group yet (Click usage
 error, exit 2; a behavior-level AssertionError on the exit code).
 """
@@ -240,3 +244,30 @@ def test_pair_list_marks_an_incomplete_closure_on_the_pairings_head_line(
     heads = {line.split()[1]: line for line in text.splitlines() if line.startswith(MODEL_ID)}
     assert heads[partial.id].endswith("closure incomplete"), text  # type: ignore[attr-defined]
     assert "closure" not in heads[whole.id], text  # type: ignore[attr-defined]
+
+
+def block_of(text: str, pairing_id: str) -> list[str]:
+    """``pair list`` lines from ``pairing_id``'s head line to the next head line."""
+    lines = text.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.split()[1:2] == [pairing_id])
+    rest = lines[start + 1 :]
+    end = next((i for i, line in enumerate(rest) if not line.startswith("  ")), len(rest))
+    return lines[start : start + 1 + end]
+
+
+def test_pair_list_prints_the_note_on_one_line_right_after_the_launch_line(
+    cli: Callable[..., Result], arch: Shelf
+) -> None:
+    noted = pair(arch.root, request(arch, note="2x 24GB GPUs\ndriver 5xx"))
+    plain = pair(arch.root, request(arch, launch=LAUNCH + " --flash-attn"))
+
+    result = cli("list", MODEL_ID, str(arch.root))
+
+    assert result.exit_code == 0, result.output
+    text = click.unstyle(result.output)
+    with_note = block_of(text, noted.id)  # type: ignore[attr-defined]
+    launch_at = with_note.index(f"  launch: {LAUNCH}")
+    assert with_note[launch_at + 1 : launch_at + 2] == ["  note: 2x 24GB GPUs driver 5xx"], (
+        with_note
+    )
+    assert not any("note:" in line for line in block_of(text, plain.id)), text  # type: ignore[attr-defined]

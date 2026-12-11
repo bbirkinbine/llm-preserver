@@ -54,7 +54,8 @@ def _message(result: SyncResult) -> str:
         return "no sources declared; nothing to sync"
     moved = sum(len(repo.moved) for repo in result.repos)
     failed = sum(1 for repo in result.repos if repo.error is not None)
-    unstamped = sum(1 for repo in result.repos if repo.stamp_error is not None)
+    unstamped = sum(1 for r in result.repos if r.error is None and r.stamp_error is not None)
+    unrecorded = sum(1 for r in result.repos if r.record_error is not None)
     if result.plan:
         summary = f"plan: {moved} ref(s) would move across {total} repo(s)"
     else:
@@ -63,6 +64,8 @@ def _message(result: SyncResult) -> str:
         summary += f"; {failed} failed"
     if unstamped:
         summary += f"; {unstamped} sync time(s) not recorded"
+    if unrecorded:
+        summary += f"; {unrecorded} failure(s) not recorded"
     return summary
 
 
@@ -71,6 +74,8 @@ def _lines(result: SyncResult) -> list[str]:
     for repo in result.repos:
         if repo.error is not None:
             lines.append(f"{repo.url}: {repo.error}")
+            if repo.record_error is not None:
+                lines.append(f"  the failure was not recorded: {repo.record_error}")
             continue
         lines.append(f"{repo.url}: {len(repo.moved)} ref(s) moved")
         for move in repo.moved:

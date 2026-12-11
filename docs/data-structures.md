@@ -279,13 +279,19 @@ same `sources pin` records them.
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "min_reader_version": 1,
   "sources": [
     {
       "url": "https://github.com/ggml-org/llama.cpp",
       "path": "sources/github.com/ggml-org/llama.cpp.git",
       "added_at": "2026-12-10T09:00:00Z",
       "last_synced_at": "2026-12-10T09:04:12Z",
+      "last_sync_failure": {
+        "at": "2026-12-11T03:15:02Z",
+        "error": "fetching https://github.com/ggml-org/llama.cpp failed: Could not resolve host: github.com",
+        "exit_code": 3
+      },
       "pins": [
         {
           "sha": "0123456789abcdef0123456789abcdef01234567",
@@ -296,7 +302,7 @@ same `sources pin` records them.
               "kind": "commit",
               "target": "https://github.com/example-org/example-dep",
               "pin": "89abcdef0123456789abcdef0123456789abcdef",
-              "target_schema_version": 1
+              "target_schema_version": 2
             }
           ],
           "unresolved": [
@@ -319,10 +325,12 @@ submodules.)
 
 | Field | Meaning |
 | --- | --- |
-| `schema_version` | This file's format, 1. A newer value is reported as newer ("upgrade llm-preserver", exit 1), never as corrupt, even when the rest does not parse. |
+| `schema_version` | This file's format, 2 (spec 0034; 1 before it). A version 1 file loads, and the next save writes 2. |
+| `min_reader_version` | The oldest format a reader must understand to use this file correctly: 1, because version 2 only adds a field. Absent, it equals `schema_version`. A tool reads a newer file within its `min_reader_version`, ignoring the fields it does not know, but never writes one; a file beyond it is reported as newer ("upgrade llm-preserver", exit 1), never as corrupt, even when the rest does not parse. See [Versioning](#versioning) for the writer rule. |
 | `url` | The URL as first supplied, scheme lowercased, trailing `/` trimmed. Credentials are never accepted, so none is stored. |
 | `path` | The bare repo, relative to the archive root, so a moved mount still resolves. Must be exactly `sources/<host>/<owner>/<repo>.git`; anything else is refused before any path is walked. |
 | `added_at` / `last_synced_at` | ISO-8601 UTC. `last_synced_at` is the last successful fetch; `add` counts. |
+| `last_sync_failure` | `{at, error, exit_code}` for the last failed `sources sync` of this repo, or `null` (spec 0034). `error` is the run's error with credentials redacted, on one line, at most 500 characters. A later successful fetch (sync, `add`, or a pin's fetch) clears it. `status` and the `sources list` text show it only when `at` is newer than `last_synced_at`; `show <url>` and `sources list --json` show it whenever it is set. |
 | `pins[].sha` | The pinned commit, full 40-hex, lowercase. Its ref is `refs/llm-preserver/pinned/<sha>` in the same bare repo. |
 | `pins[].submodules` | The commit's **direct** submodule links, as `commit` References (below). Each submodule repo has its own entry with its own pin, so the full closure is derived by following them, never stored twice. |
 | `pins[].unresolved` | Links the tool could not follow: `{path, url, sha, reason}`. `url` has userinfo redacted, and is empty when the gitlink has no `.gitmodules` entry or the commit's `.gitmodules` cannot be parsed. |
@@ -361,8 +369,15 @@ classDiagram
         path : str
         added_at : datetime
         last_synced_at : datetime or None
+        last_sync_failure : SyncFailure or None
         pins : list~SourcePin~
     }
+    class SyncFailure {
+        at : datetime
+        error : str
+        exit_code : int
+    }
+    SourceEntry "1" *-- "0..1" SyncFailure : last_sync_failure
     SourceEntry "1" *-- "0..*" SourcePin : pins
     SourcePin "1" *-- "0..*" Reference : submodules
 ```
@@ -405,7 +420,7 @@ filesystem. A pairing directory is written whole or not at all: it is
 assembled in `.tmp-<pid>/`, every file fsynced, then renamed to its
 final name; if another run took that name in between, the next `-N` is
 used. Entries starting with `.` and symlinks are never read as
-pairings. Spec 0034 adds a `tests/` subdirectory for the offline load
+pairings. Spec 0035 adds a `tests/` subdirectory for the offline load
 test; this tool ignores it.
 
 **A pairing is immutable.** No command edits or deletes one. A changed
@@ -425,7 +440,7 @@ reading every `pairing.json` once.
       "pin": "89abcdef0123456789abcdef0123456789abcdef",
       "ref_version": 1,
       "target": "https://github.com/acme/helper",
-      "target_schema_version": 1
+      "target_schema_version": 2
     }
   ],
   "engine": {
@@ -433,7 +448,7 @@ reading every `pairing.json` once.
     "pin": "0123456789abcdef0123456789abcdef01234567",
     "ref_version": 1,
     "target": "https://github.com/ggml-org/llama.cpp",
-    "target_schema_version": 1
+    "target_schema_version": 2
   },
   "files": [
     {
@@ -456,11 +471,11 @@ reading every `pairing.json` once.
 ```
 
 Written with sorted keys, two-space indent, and one trailing newline.
-Every model in the file forbids unknown fields.
+Every model in the file forbids unknown fields when the file is this tool's own version; a newer file within `min_reader_version` is read with its unknown fields ignored (spec 0034).
 
 | Field | Meaning |
 | --- | --- |
-| `schema_version` | This file's format, 1. A newer value is reported as newer ("upgrade llm-preserver"), never as corrupt: `verify` exits 1 for it, `pair list` lists it as `newer`, and `remove` refuses to run while it cannot be read. |
+| `schema_version` | This file's format, 1. A pairing may also carry `min_reader_version` (absent, it equals `schema_version`; spec 0034). A newer pairing within this tool's reach is read and its unknown fields ignored. One beyond it is reported as newer ("upgrade llm-preserver"), never as corrupt: `verify` exits 1 for it, `pair list` lists it as `newer`, and `remove` refuses to run while it cannot be read. |
 | `id` | The directory's name, `<YYYY-MM-DD>-<engine>[-N]`. |
 | `model_id` | The primary file's model id; the pairing is filed under `pairings/<model_id>/`. |
 | `created_at` | When the pairing was recorded, ISO-8601 UTC. `status` shows a model's newest pairing by this time. |
@@ -474,7 +489,7 @@ Two pairings are the same route, and a second `pair add` of it returns
 the first, when files and roles, the commits, the launch line, and the
 note all match; the `id` and `created_at` do not count. Whether a
 pairing's closure is complete, and its state (`recorded`, until spec
-0034 adds `proven`), are derived when read and never stored.
+0035 adds `proven`), are derived when read and never stored.
 
 `PAIRING.md` renders the same content for a human. The launch line and
 note go in code fences longer than any backtick run inside them, and
@@ -490,9 +505,21 @@ differently to each:
 | Archive schema | `archive.json` → `schema_version` | `archive_marker.SCHEMA_VERSION = 3` | **Refuse writes.** `pull`, `discover`, `remove`, `migrate`, `init` on an existing archive, `sources add` / `sync` / `pin`, and `pair add` error and tell the user to upgrade. |
 | Minimum reader | `archive.json` → `min_reader_version` | (compared with `SCHEMA_VERSION`) | **Refuse reads.** `status`, `show`, `verify`, `views`, `sources list`, and `pair list` refuse only when this is newer than the tool. A marker without the field reads as `min_reader_version == schema_version`. |
 | Record schema | `model-record.json` → `record_schema_version` | `records.RECORD_SCHEMA_VERSION = 6` | **Flag, don't refuse.** `status` shows it in the completeness column; `show` warns on stderr but still renders. Read-only inspection stays useful. |
-| Sources file | `sources/sources.json` → `schema_version` | `sources.models.SOURCES_SCHEMA_VERSION = 1` | **Refuse, as newer.** Every `sources` command, and `verify`'s source checks, exit 1 asking for an upgrade. |
-| Pairing file | `pairings/.../pairing.json` → `schema_version` | `pairings.models.PAIRING_SCHEMA_VERSION = 1` | **Report as newer.** `verify` exits 1 (5 if anything else drifted), `pair list` lists it as `newer`, `status` marks the model it is filed under `newer pairing`, and `remove` refuses (exit 1), since it cannot prove a file unreferenced. |
+| Sources file | `sources/sources.json` → `schema_version` + `min_reader_version` | `sources.models.SOURCES_SCHEMA_VERSION = 2`, `SOURCES_MIN_READER_VERSION = 1` | **Read within reach, never write newer** (spec 0034). A newer file whose `min_reader_version` this tool meets is read by `status`, `show`, `sources list`, `verify`, and the pairing checks, ignoring unknown fields; `sources add` / `sync` / `pin` and `pair add` refuse it at exit 1 asking for an upgrade. Beyond `min_reader_version`, every command refuses it as newer. |
+| Pairing file | `pairings/.../pairing.json` → `schema_version` + `min_reader_version` | `pairings.models.PAIRING_SCHEMA_VERSION = 1` | **Read within reach, else report as newer** (spec 0034). Within reach, the pairing is read and its unknown fields ignored. Beyond it, `verify` exits 1 (5 if anything else drifted), `pair list` lists it as `newer`, `status` marks the model it is filed under `newer pairing`, and `remove` refuses (exit 1), since it cannot prove a file unreferenced. |
 | Reference | each `Reference` → `ref_version` | `references.REFERENCE_VERSION = 1` | Bumped when the link format changes. |
+
+**The writer rule for `min_reader_version`** (spec 0034, amending ADR
+0004 rule 12). A change that only adds fields an older reader can
+safely ignore keeps `min_reader_version` where it was. Raise it to the
+new `schema_version` when a reader that ignores the new fields would
+act wrongly: a field that adds references to model files or commits
+(an older `remove` would delete a file it cannot see is referenced),
+or one that changes what an existing field means. `pairing.json` is
+immutable, so the rule applies when the format changes, not per file.
+References made before `sources.json` version 2 keep
+`target_schema_version: 1`; that records the format at link time and is
+correct.
 
 The archive marker's history:
 

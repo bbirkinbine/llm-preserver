@@ -45,6 +45,15 @@ class SourceEnvError(SourceError):
     exit_code = 3
 
 
+class SourceClaimHeldError(SourceEnvError):
+    """Another run holds this repo's claim (exit 3).
+
+    Separate from other local faults because it says nothing about the
+    upstream: ``sources sync`` never records it as a sync failure (spec
+    0034 review decision).
+    """
+
+
 class SourceFetchError(SourceError):
     """Remote-side fault (exit 4): a fetch that failed for any other reason."""
 

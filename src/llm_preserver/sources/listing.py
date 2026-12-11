@@ -1,7 +1,8 @@
 """``sources list``: what is declared and kept, read offline (criterion 4).
 
-Reads ``sources.json`` and the bare repos on disk and never runs a git
-network command. Sizes are the regular files under each repo, walked
+Reads ``sources.json`` (through the lenient reader, so a newer file this
+tool may read lists too; spec 0034 criterion 7) and the bare repos on
+disk and never runs a git network command. Sizes are the regular files under each repo, walked
 without following symlinks, so the figure is what the archive holds.
 It also names every ``sources/<host>/<owner>/<repo>.git`` directory that
 ``sources.json`` does not declare (an ``add`` interrupted mid-fetch
@@ -16,7 +17,7 @@ from pathlib import Path
 from llm_preserver.archive_marker import ArchiveError, require_readable_archive
 from llm_preserver.sources.errors import SourceArchiveError
 from llm_preserver.sources.models import SourceEntry
-from llm_preserver.sources.store import load_sources, require_real_dirs, sources_root
+from llm_preserver.sources.store import read_sources, require_real_dirs, sources_root
 from llm_preserver.sources.urls import key_from_layout_path
 
 
@@ -30,6 +31,11 @@ class ListedSource:
         added_at: ISO-8601 UTC in the ``Z`` form, as every timestamp
             in the envelope (pins included) is written.
         last_synced_at: ISO-8601 UTC (``Z``), or None if never synced.
+        last_sync_failure: The recorded failed sync as ``{at, error,
+            exit_code}`` (``at`` in the ``Z`` form), or None.
+        sync_failed_at: The failure's ``at`` when it is newer than the
+            last success (spec 0034 criterion 3), else None. Not part
+            of the envelope: ``last_sync_failure`` carries it.
         size_bytes: Regular-file bytes under the repo (0 when missing).
         pins: The repo's pins as ``sources.json`` stores them.
     """
@@ -40,6 +46,8 @@ class ListedSource:
     last_synced_at: str | None
     size_bytes: int
     pins: list[dict[str, object]] = field(default_factory=list)
+    last_sync_failure: dict[str, object] | None = None
+    sync_failed_at: str | None = None
 
     def to_dict(self) -> dict[str, object]:
         """The envelope's per-source fields."""
@@ -48,6 +56,7 @@ class ListedSource:
             "path": self.path,
             "added_at": self.added_at,
             "last_synced_at": self.last_synced_at,
+            "last_sync_failure": self.last_sync_failure,
             "size_bytes": self.size_bytes,
             "pins": self.pins,
         }
@@ -88,7 +97,7 @@ def list_sources(root: Path) -> ListResult:
         require_readable_archive(root)
     except ArchiveError as exc:
         raise SourceArchiveError(str(exc)) from exc
-    entries = load_sources(root).sources
+    entries = read_sources(root).sources
     declared = {entry.path for entry in entries}
     return ListResult(
         sources=[listed_source(root, entry) for entry in entries],
@@ -151,7 +160,12 @@ def listed_source(root: Path, entry: SourceEntry) -> ListedSource:
         size = _tree_bytes(repo)
     # One serializer for every timestamp, so the entry's own and its
     # pins' are all written in the same ``...Z`` form.
-    stamps = entry.model_dump(mode="json", include={"added_at", "last_synced_at"})
+    stamps = entry.model_dump(
+        mode="json", include={"added_at", "last_synced_at", "last_sync_failure"}
+    )
+    stored = stamps["last_sync_failure"]
+    failure = stored if isinstance(stored, dict) else None
+    failed = failure is not None and entry.failed_since_success() is not None
     return ListedSource(
         url=entry.url,
         path=str(repo.absolute()),
@@ -159,6 +173,8 @@ def listed_source(root: Path, entry: SourceEntry) -> ListedSource:
         last_synced_at=None if stamps["last_synced_at"] is None else str(stamps["last_synced_at"]),
         size_bytes=size,
         pins=[pin.model_dump(mode="json") for pin in entry.pins],
+        last_sync_failure=failure,
+        sync_failed_at=str(failure["at"]) if failed and failure is not None else None,
     )
 
 

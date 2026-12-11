@@ -93,7 +93,23 @@ release can still inspect it, as long as that release keeps
 2 until a `sources` command first writes `sources/`, which raises it to
 3. Tools released before marker 3 (`v0.1.0` and earlier) refuse every
 command on a marker-3 archive; `v0.1.0` remains the tool for a marker-2
-archive. Details: [`data-structures.md`](data-structures.md) →
+archive.
+
+`sources/sources.json` and each `pairing.json` follow the same rule
+(spec 0034). Each may carry a `min_reader_version`; without one it
+equals the file's `schema_version`. A file newer than the tool but
+within its `min_reader_version` is read, and the fields the tool does
+not know are ignored, so `status`, `show`, `sources list`, `pair
+list`, `verify`, and `remove`'s paired-file check work on it. A newer
+`sources.json` is never rewritten by an older tool: `sources add`,
+`sync` (including `--plan`), `pin`, and `pair add` refuse it at exit 1
+and ask for an upgrade, because a rewrite would drop the fields the
+tool does not know. A file whose `min_reader_version` is newer than
+the tool is refused, or reported as newer, as before. Tools released
+before spec 0034 do not know this rule: they refuse any `sources.json`
+at `schema_version` 2, which the first `sources` write after upgrading
+produces, so every machine that uses the archive upgrades once.
+Details: [`data-structures.md`](data-structures.md) →
 "Version numbers and how the tool reacts".
 
 The archive layout and record schema are described in
@@ -1663,6 +1679,29 @@ fetched.
   `sources add`). If a fetch succeeded but its `last_synced_at` could
   not be written, the repo keeps its `moved` list and reports
   `stamp_error` separately.
+- **A failed sync is recorded** (spec 0034). The repo's `sources.json`
+  entry gets `last_sync_failure: {at, error, exit_code}`: when, the
+  error as the run reported it (credentials redacted, one line, at
+  most 500 characters), and the exit code. `status`, `sources list`,
+  and `show <url>` then say the sync failed instead of showing only
+  the last success. Recorded: a missing bare repo, the
+  [repo-config check](#the-repo-config-check), and fetch errors or
+  timeouts. Not recorded: a repo another run holds (exit 3; it says
+  nothing about the upstream, and the other run records its own
+  outcome), a hand-edited entry the tool refuses (a path or URL that
+  does not match), and anything under `--plan`. A later successful
+  sync, an `add` that re-fetches the repo, or a pin's successful fetch
+  of it clears the record. If the record itself cannot be written, the
+  repo keeps its error and exit code and reports `record_error`, and
+  the text output says `the failure was not recorded`. `stamp_error`
+  keeps its one meaning: the fetch succeeded but its `last_synced_at`
+  was not written.
+- **Fetches stay packed.** Every fetch the tool runs (`add`, `sync`,
+  and a pin's submodule fetch) passes `-c fetch.unpackLimit=1`, so
+  even a small fetch is stored as one pack file instead of many loose
+  object files. Nothing is written to the repo's config. Each fetch
+  that brings new objects adds one pack; the tool never repacks or
+  runs `git gc`.
 - **Slow links.** A network call is aborted when the transfer stays
   below 1 KB/s for 5 minutes, so a large repo on a slow link can still
   complete. A stalled fetch fails that repo at exit 4, with git's own
@@ -1750,7 +1789,10 @@ model attached.
 ### sources list
 
 Reports each declared repo's URL, absolute path, `added_at` and
-`last_synced_at` (ISO-8601 UTC; `add` counts as a sync), on-disk size
+`last_synced_at` (ISO-8601 UTC; `add` counts as a sync), the recorded
+sync failure (the text appends `sync failed: <at>` to the `last
+synced:` line when the failure is newer than the last success;
+`--json` carries `last_sync_failure` whenever it is set), on-disk size
 (regular files, symlinks not followed), and its pins with their
 submodule links and unresolved links, as `sources.json` stores them.
 Every timestamp, the pins' `pinned_at` included, is written in the
@@ -1765,7 +1807,7 @@ its own pin, so the full closure is read by following the links:
 ```text
 https://github.com/acme/engine
   path: /archive/sources/github.com/acme/engine.git
-  added: 2026-12-10T09:00:00Z  last synced: 2026-12-10T09:04:12Z
+  added: 2026-12-10T09:00:00Z  last synced: 2026-12-10T09:04:12Z  sync failed: 2026-12-11T03:15:02Z
   size: 48.2 MB (50540544 bytes)
   pins: 1
     3f1c...e9  pinned 2026-12-10T09:05:00Z
@@ -1838,7 +1880,7 @@ exactly one envelope to stdout:
 | `exit_code` | The process exit code; the same with or without `--json` |
 | `fault_domain` | The exit code's domain (table below) |
 | `message` | The one-line summary a human sees |
-| `data` | Per command: add `{url, path, changed, plan}`; sync `{repos: [{url, path, moved: [{ref, old, new}], error, stamp_error}], plan}`; pin `{url, sha, pinned: [{url, sha, created}], unfetchable: [{path, url, sha, reason}], complete, plan}`; list `{sources: [{url, path, added_at, last_synced_at, size_bytes, pins}], undeclared}`. `data` is `{}` on a refusal |
+| `data` | Per command: add `{url, path, changed, plan}`; sync `{repos: [{url, path, moved: [{ref, old, new}], error, stamp_error, record_error}], plan}` (`stamp_error`: a successful fetch's time not written; `record_error`: a failure not written, spec 0034); pin `{url, sha, pinned: [{url, sha, created}], unfetchable: [{path, url, sha, reason}], complete, plan}`; list `{sources: [{url, path, added_at, last_synced_at, last_sync_failure, size_bytes, pins}], undeclared}` (`last_sync_failure` is `{at, error, exit_code}` or `null`, spec 0034). `data` is `{}` on a refusal |
 | `next` | Follow-up or recovery commands as `{argv, shell, why}`. Run `argv` as is; `shell` is the quoted, pasteable form |
 
 Progress goes to stderr as JSON lines, one object each:
@@ -2123,9 +2165,12 @@ acme/tiny-chat-GGUF  2026-12-11-llama.cpp  recorded
   primary: acme/tiny-chat-GGUF/gguf/tiny-chat-Q4_K_M.gguf
   projector: acme/tiny-chat-GGUF/gguf/mmproj-F16.gguf
   launch: llama-server -m ... --port 8080
+  note: 1x 24GB GPU, CUDA 12.x
 ```
 
-- The state is `recorded` (spec 0034 adds `proven`, for a pairing
+- The `note:` line follows `launch:` when the pairing has a note,
+  printed on one line.
+- The state is `recorded` (spec 0035 adds `proven`, for a pairing
   whose offline load test passed). A pairing this tool cannot read is
   listed as `unreadable` or `newer` with the reason, never skipped.
 - `closure incomplete` is appended when the engine's or a
@@ -2279,11 +2324,11 @@ about it is stored in the record.
 | Cell | Meaning |
 | --- | --- |
 | `unpaired` | No pairing references any file of this model, as primary or as a companion |
-| `<pairing id> recorded` | The newest pairing referencing the model is filed under the model itself; its state is `recorded` until spec 0034 adds `proven` |
+| `<pairing id> recorded` | The newest pairing referencing the model is filed under the model itself; its state is `recorded` until spec 0035 adds `proven` |
 | `<owner>/<repo>/<pairing id> recorded` | The newest pairing referencing the model is filed under another model, which uses this one as a companion (a projector, a draft model) |
 | `..., closure incomplete` | That pairing's engine or dependency pin lacks its full submodule closure |
 | `unknown` | A pairing filed under this model cannot be read, or `pairings/` itself cannot be read |
-| `newer pairing` | A pairing filed under this model has a `schema_version` newer than this tool |
+| `newer pairing` | A pairing filed under this model needs a newer tool to read: its `min_reader_version` (or, without one, its `schema_version`) is newer than this tool |
 | `-` | A base the archive does not hold (nothing to pair) |
 
 `unknown` and `newer pairing` win over a `recorded` mark: the pairing
@@ -2305,13 +2350,16 @@ unknown` when `pairings/` cannot be read):
 engine sources:
   https://github.com/ggml-org/llama.cpp  1.2 GiB  synced 2026-12-10  2 pins  1 pairing
   https://github.com/acme/helper         3.4 MiB  synced 2026-12-10  1 pin   unpaired
+  https://github.com/acme/kernels        9.1 MiB  sync failed 2026-12-11  1 pin   1 pairing
 ```
 
 An archive without `sources/` prints no section. A `sources/` or
 `sources.json` that cannot be read becomes one `error: cannot list
 engine sources: ...` line in the section; the model table still
-prints and the exit code is unchanged. A failed sync is not marked: `sources.json` records
-only successful syncs.
+prints and the exit code is unchanged. A source whose last recorded
+sync failure is newer than its last success reads `sync failed <date>`
+in place of `synced <date>` (spec 0034); run `sources sync --url` to
+see the error, or `show <url>`.
 
 ## show — one model's record, or one source's pins
 
@@ -2344,7 +2392,9 @@ is unreadable; a note follows when some pairings could not be read.
 Given a URL (anything containing `://`), prints that declared engine
 source: its path, a `size:` line (the size on disk, `missing` when
 the bare repo is gone or cannot be read, or `unknown (<reason>)` when
-it cannot be measured), when it was added and last synced, and each
+it cannot be measured), when it was added and last synced, a
+`last sync failed: <date>: <error>` line when a failure is recorded,
+and each
 pin with its submodule link count, unresolved links, and the pairings
 using that commit (as `engine` or `dependency`), or `unpaired`. When
 `pairings/` cannot be read, each pin says `pairings unknown` instead
@@ -2485,8 +2535,13 @@ change the exit code:
 - `--repo` audits one model and skips sources: they are archive-wide.
 - `--staging` skips sources.
 - An archive with sources and no models still runs the source checks
-  (`no models (engine sources only)`); an archive with no `sources/`
-  verifies exactly as before.
+  (`no models (engine sources only)`, or `no models (engine sources
+  and pairings)` when it also holds pairings); an archive with no
+  `sources/` verifies exactly as before.
+- An archive with pairings but no models and no `sources/` still
+  checks the pairings (`no models (pairings only)`); every file they
+  name is then reported missing. Only an archive with none of the
+  three prints `archive is empty`.
 - The source checks read only: no fetch, no write. They need `git`
   2.32 or newer.
 - A repo git cannot check (git missing or too old, or a `git fsck`
@@ -2540,8 +2595,9 @@ own:
 
 Other outcomes:
 
-- A `pairing.json` whose `schema_version` is newer than this tool is
-  reported as `newer than this tool, not checked` and exits 1 (upgrade
+- A `pairing.json` that needs a newer tool to read (its
+  `min_reader_version`, or without one its `schema_version`, is newer
+  than this tool) is reported as `newer than this tool, not checked` and exits 1 (upgrade
   llm-preserver), unless something else exits 5. It is never called
   corrupt.
 - A commit git cannot check (git missing, too old, or timed out) is

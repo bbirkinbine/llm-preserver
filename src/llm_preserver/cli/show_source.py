@@ -9,7 +9,10 @@ a pairing on a commit with no pin record is listed after the pins, so
 nothing using the source is hidden. When ``pairings/`` cannot be read,
 each pin says ``pairings unknown`` rather than ``unpaired``. The size
 reads ``missing`` when the bare repo is gone or unreadable, as in
-``status``. Reads only; never writes.
+``status``. A recorded sync failure prints ``last sync failed: <date>:
+<error>`` after ``last synced:`` whenever it is set (spec 0034
+criterion 3). Reads only, through the lenient ``sources.json`` reader;
+never writes.
 """
 
 from pathlib import Path
@@ -25,7 +28,7 @@ from llm_preserver.render import clean_text
 from llm_preserver.sources.errors import SourceError
 from llm_preserver.sources.listing import listed_source
 from llm_preserver.sources.models import SourceEntry, SourcePin
-from llm_preserver.sources.store import load_sources
+from llm_preserver.sources.store import read_sources
 from llm_preserver.sources.urls import parse_source_url
 
 
@@ -47,7 +50,7 @@ def show_source(root: Path, target: str) -> None:
     """
     try:
         parsed = parse_source_url(target, current_policy())
-        declared = load_sources(root)
+        declared = read_sources(root)
     except (SourceError, OSError) as exc:
         raise fail(str(exc)) from exc
     entry = entry_for(declared, parsed.url)
@@ -80,8 +83,11 @@ def _source_lines(entry: SourceEntry, index: PairingIndex | None, size: str) -> 
         f"size: {size}",
         f"added: {entry.added_at.date().isoformat()}",
         f"last synced: {synced.date().isoformat() if synced else 'never'}",
-        f"pins: {len(entry.pins)}",
     ]
+    failure = entry.last_sync_failure
+    if failure is not None:
+        lines.append(f"last sync failed: {failure.at.date().isoformat()}: {failure.error}")
+    lines.append(f"pins: {len(entry.pins)}")
     uses = _uses([] if index is None else index.using_source(entry.url), entry.url)
     for pin in entry.pins:
         lines.append(_pin_head(pin))

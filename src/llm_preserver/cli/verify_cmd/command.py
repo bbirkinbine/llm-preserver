@@ -34,7 +34,12 @@ from llm_preserver.cli.verify_cmd.render import (
 from llm_preserver.cli.verify_cmd.sources import has_sources, run_source_checks
 from llm_preserver.model_scan import staging_leftovers
 from llm_preserver.render import clean_text
-from llm_preserver.verify import ModelVerifyResult, ProgressEvents, verify_archive
+from llm_preserver.verify import (
+    ModelVerifyResult,
+    ProgressEvents,
+    VerifyReport,
+    verify_archive,
+)
 
 
 def _run_staging_scan(path: Path, model: str | None) -> None:
@@ -87,6 +92,17 @@ def _echo_leftover_footer(path: Path, model: str | None) -> None:
         return
     noun = "download" if count == 1 else "downloads"
     typer.echo(f"note: {count} abandoned {noun} in .staging/ — run 'verify --staging'")
+
+
+def _headline(report: VerifyReport, check_sources: bool, check_pairings: bool) -> str:
+    """The summary line, or what an archive with no models still holds."""
+    if report.models:
+        return _summary_line(report)
+    if not check_sources:
+        return "no models (pairings only)"
+    if check_pairings:
+        return "no models (engine sources and pairings)"
+    return "no models (engine sources only)"
 
 
 @app.command()
@@ -163,11 +179,13 @@ def verify(
     # Engine sources are archive-wide: a --repo audit skips them (spec
     # 0031 criterion 8), and an archive without sources/ prints as before.
     check_sources = model is None and has_sources(path)
-    if not report.models and not check_sources:
+    check_pairings = has_pairings(path)
+    # An archive holding only pairings is not empty (spec 0034 criterion 6).
+    if not report.models and not check_sources and not check_pairings:
         typer.echo("archive is empty (no models)")
         _echo_leftover_footer(path, model)
         return
-    typer.echo(_summary_line(report) if report.models else "no models (engine sources only)")
+    typer.echo(_headline(report, check_sources, check_pairings))
     if report.manifests_not_rewritten:
         typer.echo(
             "note: manifests not rewritten: this archive's schema is newer than this "
@@ -176,7 +194,7 @@ def verify(
     sources_exit = run_source_checks(path, quick) if check_sources else 0
     # Pairings are checked under --quick and --repo too (spec 0033
     # criterion 10): none of their checks hashes payload bytes.
-    pairings_exit = run_pairing_checks(path, model) if has_pairings(path) else 0
+    pairings_exit = run_pairing_checks(path, model) if check_pairings else 0
     # The footer is informational and prints before the drift exit — a
     # forgotten download must surface even when the audit itself fails.
     _echo_leftover_footer(path, model)

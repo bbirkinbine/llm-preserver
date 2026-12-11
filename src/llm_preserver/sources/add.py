@@ -219,7 +219,11 @@ def init_bare_repo(repo: Path, policy: UrlPolicy | None) -> None:
 
 
 def record_fetched(current: SourcesFile, key: str, url: str) -> None:
-    """Declare ``url`` (or stamp a re-fetched entry's sync time) after a fetch."""
+    """Declare ``url`` (or stamp a re-fetched entry's sync time) after a fetch.
+
+    A successful fetch clears the entry's recorded sync failure (spec
+    0034 criterion 1); ``add`` and a pin's submodule fetch both call this.
+    """
     now = utc_now()
     entry = find_entry(current, key)
     if entry is None:
@@ -228,6 +232,7 @@ def record_fetched(current: SourcesFile, key: str, url: str) -> None:
         )
     else:
         entry.last_synced_at = now
+        entry.last_sync_failure = None
 
 
 def _no_event(event: str, fields: dict[str, object]) -> None:

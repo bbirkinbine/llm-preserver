@@ -58,6 +58,7 @@ line; the source of truth is the spec file, this is a rendered cache. Run
 - ~~[0031 — Engine Sources](0031-engine-sources.md)~~  (shipped (PR #90; live run on a network-share archive owed))
 - ~~[0032 — Migrate Keeps Local Derivatives In Place](0032-migrate-local-derivatives.md)~~  (shipped (PR #91; running migrate on the owner's archive owed))
 - ~~[0033 — Pairings](0033-pairings.md)~~  (shipped (PR #93)) — depends on 0031
+- ~~[0034 — Source upkeep](0034-source-upkeep.md)~~  (shipped (PR #94)) — depends on 0031, 0033
 - [0002 — Runtime views](0002-runtime-views.md)  (paused) — depends on 0001
 - [0027 — Replace Changed Files](0027-replace-changed-files.md)  (shipping (PR #79; live check owed))
 - [0028 — Pull Max Rate](0028-pull-max-rate.md)  (shipping (PR #80; live check on a real model owed))

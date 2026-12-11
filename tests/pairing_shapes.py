@@ -23,6 +23,7 @@ on_event) -> PairResult``; a refusal raises
 ``SourceError``) carrying every ``Problem(code, input, detail)``.
 """
 
+import copy
 import hashlib
 import json
 from dataclasses import dataclass
@@ -31,7 +32,7 @@ from pathlib import Path
 import pytest
 from git_shapes import Upstream, make_upstream
 from migrate_shapes import Q4, Q4_REL, Q8, Q8_REL, build_directory
-from sources_shapes import add_upstream, file_policy, new_archive
+from sources_shapes import FUTURE, add_upstream, file_policy, new_archive
 
 MODEL_ID = "acme/tiny-chat"
 COMPANION_ID = "other/tiny-chat-GGUF"
@@ -204,3 +205,22 @@ def partial_engine(tmp_path: Path, root: Path) -> tuple[str, str]:
 def corrupt_sources_json(root: Path) -> None:
     """Make ``sources/sources.json`` unreadable (not JSON)."""
     (root / "sources" / "sources.json").write_text("{not json", encoding="utf-8")
+
+
+def newer_readable_pairing(content: dict) -> dict:
+    """``content`` (a ``pairing.json`` dict) as a newer, still-readable tool writes it.
+
+    ``schema_version`` 2 with ``min_reader_version`` 1 (spec 0034
+    criterion 7), plus an unknown ``future_<level>`` key at every
+    nesting level: the file, the engine reference, each dependency
+    reference, each file entry, and each file entry's reference.
+    """
+    shaped = copy.deepcopy(content)
+    shaped.update(schema_version=2, min_reader_version=1, future_file=FUTURE)
+    shaped["engine"]["future_engine"] = FUTURE
+    for reference in shaped["depends"]:
+        reference["future_depends"] = FUTURE
+    for paired in shaped["files"]:
+        paired["future_file_entry"] = FUTURE
+        paired["ref"]["future_ref"] = FUTURE
+    return shaped
