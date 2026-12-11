@@ -1,6 +1,6 @@
 # 0035 — Pair test: the offline load test
 
-**Status:** shipping
+**Status:** shipped (PR #95)
 **Last updated:** 2026-12-11
 **Depends on:** 0033, 0034
 
