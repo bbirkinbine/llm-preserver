@@ -18,7 +18,8 @@ from typing import Annotated
 
 import typer
 
-from llm_preserver.archive import ArchiveError, require_archive
+from llm_preserver.archive import LAYOUT_VERSION, ArchiveError, require_archive
+from llm_preserver.archive_marker import read_marker
 from llm_preserver.cli.app import ArchivePath, app, fail
 from llm_preserver.cli.migrate_cmd.preview import echo_copy_scope, echo_plan
 from llm_preserver.cli.migrate_cmd.progress import MigrateProgress
@@ -31,6 +32,30 @@ from llm_preserver.migrate import (
     plan_migration,
 )
 from llm_preserver.render import clean_text
+
+
+def _stale_marker(path: Path) -> int | None:
+    """The marker version when it is below the layout version, else None.
+
+    An archive converted by hand, or by a run whose flip was skipped,
+    keeps directories that need nothing yet a marker that says 1; the
+    ``sources add`` hint would otherwise send it to a no-op forever
+    (spec 0032 criterion 7).
+    """
+    version = read_marker(path)["schema_version"]
+    return version if isinstance(version, int) and version < LAYOUT_VERSION else None
+
+
+def _stuck_directories(path: Path) -> list[str]:
+    """Directories ``layout_state`` still calls unmigrated.
+
+    The marker flip refuses while any remain, and the plan cannot move
+    them (for example a record whose ``hub_id`` disagrees with its
+    directory), so promising a raise here would be a false claim.
+    """
+    from llm_preserver.layout import unmigrated_directories
+
+    return unmigrated_directories(path)
 
 
 def _rerun_command(path: Path, repos: list[str], dest: Path | None) -> str:
@@ -89,12 +114,27 @@ def migrate(
     except (ArchiveError, MigrateError) as exc:
         raise fail(str(exc)) from exc
 
+    stale = _stale_marker(path) if plan.is_empty and to is None and not repos else None
+    stuck = _stuck_directories(path) if stale is not None else []
     echo_plan(plan, path, dests)
+    if stuck:
+        names = ", ".join(clean_text(model_id, single_line=True) for model_id in stuck)
+        message = (
+            f"the archive marker stays at {stale}: {len(stuck)} directory(ies) still read as "
+            f"unmigrated and migrate cannot move them: {names}; run 'verify' for the reason"
+        )
+        if plan_only:
+            typer.echo(message)
+            return
+        raise fail(message)
+    if stale is not None:
+        verb = "would be" if plan_only else "will be"
+        typer.echo(f"the archive marker {verb} raised from {stale} to {LAYOUT_VERSION}")
     if to is not None:
         echo_copy_scope(path, to, repos)
     if plan_only:
         return
-    if plan.is_empty and to is None:
+    if plan.is_empty and to is None and stale is None:
         return
     if plan.is_empty and to is not None:
         # --to is a rehearsal and a backup, not only a conversion:
@@ -139,6 +179,16 @@ def migrate(
     except MigrateError as exc:
         raise fail(str(exc)) from exc
 
+    if stale is not None:
+        # The flip swallows a write failure (a read-only share), so
+        # report what the marker says now, never what was intended.
+        if _stale_marker(path) is not None:
+            raise fail(
+                f"could not raise the archive marker in {path} from {stale} to "
+                f"{LAYOUT_VERSION}; check that archive.json is writable"
+            )
+        typer.echo(f"raised the archive marker from {stale} to {LAYOUT_VERSION}")
+        return
     directories = len(plan.units)
     noun = "directory" if directories == 1 else "directories"
     where = f" into {to}" if to is not None else ""

@@ -16,7 +16,7 @@ Re-pinning re-walks the closure and fetches only what is missing.
 ``--plan`` checks the same refusals of the request (exit 2), reads the
 closure that is already on disk, and writes and fetches nothing. It
 predicts and never fails: links it would not fetch are listed as
-unfetchable with ``complete`` false, and it exits 0. Pairings (spec 0032) will call
+unfetchable with ``complete`` false, and it exits 0. A later pairings spec will call
 :func:`pin_source` too.
 """
 

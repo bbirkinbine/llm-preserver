@@ -29,8 +29,20 @@ def _load_or_refuse(model_dir: Path, model_id: str) -> ModelRecord:
         ) from exc
 
 
+def is_local_derivative(artifact: ArtifactEntry) -> bool:
+    """Whether the entry carries the hand-written ``local_derivative: true``."""
+    return (artifact.model_extra or {}).get("local_derivative") is True
+
+
 def _target_repo(artifact: ArtifactEntry, model_id: str) -> str | None:
     """The repo id an artifact's files belong to, or None when it is home.
+
+    An artifact with no ``source_repo`` whose entry says
+    ``local_derivative: true`` (a hand-written field the schema keeps
+    under ``extra="allow"``) is something the owner made; its home is
+    the record that lists it, so it stays put (spec 0032). The check is
+    ``is True``: a string ``"true"`` or an integer ``1`` is not the
+    recorded claim and stays refused.
 
     Raises:
         MigrateError: If the artifact records no usable source. Moving
@@ -39,6 +51,8 @@ def _target_repo(artifact: ArtifactEntry, model_id: str) -> str | None:
             question 3 — refuse and name the directory).
     """
     if artifact.source_repo is None:
+        if is_local_derivative(artifact):
+            return None
         raise MigrateError(
             f"{model_id} has a {artifact.format} artifact with no recorded source_repo; "
             "migration cannot tell which repo its files belong to — "
