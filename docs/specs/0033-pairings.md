@@ -1,6 +1,6 @@
 # 0033 — Pairings
 
-**Status:** shipping
+**Status:** shipped (PR #93)
 **Last updated:** 2026-12-11
 **Depends on:** 0031
 

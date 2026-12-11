@@ -1007,6 +1007,39 @@ is in `AGENTS.md`.
   - **Records keep hand-written fields** (`extra="allow"`), so a flag
     the tool never writes can still carry meaning; check it with
     `is True` because `1 == True` in Python.
+- **Session 38 (2026-12-10 to 12-11, PRs #92, #93): spec 0033
+  pairings, ADR 0004 follow-on 2.** PR #92 made an archived source's
+  `HEAD` follow the upstream default branch (live use: `git log` in a
+  bare repo said `master` had no commits), plus "Using an archived
+  source" in `docs/cli.md`; `sources sync` on the owner's archive
+  repaired it. PR #93 shipped `pair add` / `pair list`, a launch-line
+  and note secret scan, the `remove` guard, `verify` pairing checks,
+  and `status` / `show` coverage with `status --models` / `--engines`.
+  Brian's calls: keep the engine section (8a) without sync-failure
+  marks; no marker bump; identical re-runs return the existing
+  pairing; cut `--patch` / `--dirty` / `--copy` to a future spec.
+  Hard-won facts:
+  - **A no-override heuristic over text the user cannot edit is a
+    trap.** Three review rounds on the secret scanner traded misses
+    for false positives on upstream patch text until Brian asked what
+    the patches had to do with the goal; no real pairing needed them.
+    AGENTS.md now says to propose a scope cut instead of another
+    round.
+  - **A case-insensitive filesystem accepts `ACME/Tiny` for
+    `acme/tiny`,** so an id stored as typed resolves on no other host.
+    Compare against the directory entry's spelling.
+  - **`git apply --cached --check` works against a bare repo** with
+    `GIT_INDEX_FILE` pointing at a temp file after `read-tree <sha>`;
+    nothing is written to the repo (kept for the deferred patch
+    flag).
+  - **A `pull --replace` leaves the paired bytes as a superseded
+    copy;** verify treats that as intact, or one replace would make an
+    immutable pairing fail verify forever.
+  - **Source repos are never repacked** (`gc.auto=0`, no auto
+    maintenance), so `status`'s size walk grows with loose objects;
+    `--models` skips it (queued in TODO).
+  Owed: the first real `pair add` on the owner's archive; the
+  llama.cpp pin once the owner names the commit.
 - **Session 37 (2026-12-10): ADRs 0004, 0005, 0006 accepted.** Goal:
   an upstream model or engine repo vanishing must never leave an
   unusable model. 0004 archives engine source repos (`sources/`, bare,

@@ -203,13 +203,6 @@ structure versioned, every cross-link pinned).
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
   existing CLI, not a hand-built forge API client.
-- [ ] **Pairings** — now spec 0033
-  ([`docs/specs/0033-pairings.md`](docs/specs/0033-pairings.md), shipping
-  2026-12-11). ADR 0004 follow-on 2: `pair add` with every model
-  file and its role, the verbatim launch line and note, a secret scan
-  of those, and the pre-store check; `status` / `show` marks for
-  unpaired models and engines; the `remove` guard and `verify`
-  coverage. Patches and copied files are deferred (item above).
 - [ ] **Offline load test** (ADR 0004 follow-on 3): `pair test`, run
   once with the network denied, result recorded, `proven` derived.
   Supersedes the smoke-test item below.
@@ -268,6 +261,19 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0033 Pairings (PR #93): `pair add` records which engine commit (and
+  dependency commits) ran which archived model files, with a verbatim
+  launch line and note, after checking every file against its record
+  and every commit against the declared sources; a secret scan refuses
+  a launch line or note carrying a token. Pairings are immutable under
+  `pairings/`. `pair list` reads them; `remove` refuses paired files;
+  `verify` checks them; `status` (with `--models` / `--engines`) and
+  `show` report coverage of models and engine sources. `--patch`,
+  `--dirty`, and `--copy` were cut to a future spec. The first real
+  pairing on the owner's archive is owed.
+- PR #92: an archived source's `HEAD` follows the upstream default
+  branch, so `git log` works inside it; `docs/cli.md` gains "Using an
+  archived source".
 - 0032 Migrate keeps local derivatives (PR #91): an artifact with
   `source_repo: null` and a hand-written `local_derivative: true` stays
   with its record instead of refusing the whole `migrate`, and an
