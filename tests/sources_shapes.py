@@ -10,7 +10,7 @@ modules existing (the ``*_shapes.py`` convention).
 import json
 from pathlib import Path
 
-from git_shapes import Upstream
+from git_shapes import Upstream, git
 
 # (url, substrings of its userinfo that no refusal may echo): criterion 1.
 USERINFO_LEAKS = [
@@ -95,3 +95,50 @@ def is_iso_utc(value: object) -> bool:
 def source_dir(root: Path, upstream: Upstream) -> Path:
     """Where the archive keeps ``upstream``'s bare repo (spec criterion 1)."""
     return root / "sources" / upstream.host.lower() / upstream.owner / f"{upstream.repo}.git"
+
+
+def pin_ref(sha: str) -> str:
+    """Where the tool keeps a pin (Checkpoint 1 amendment 1)."""
+    return f"refs/llm-preserver/pinned/{sha.lower()}"
+
+
+def pin(root: Path, url: str, sha: str, **kwargs: object) -> object:
+    """``pin_source`` under the test ``file://`` policy (spec 0031 pass 2)."""
+    from llm_preserver.sources.pin import pin_source
+
+    return pin_source(root, url, sha, policy=file_policy(), **kwargs)
+
+
+def record_pin(root: Path, upstream: Upstream, sha: str) -> None:
+    """A pin as a finished ``sources pin`` leaves it, with no submodules.
+
+    Writes the ref and the ``sources.json`` pin entry in the file format
+    pass 1 already fixed (``SourcePin``), so the verify tests depend on
+    neither the planned ``pin`` module nor its walk.
+    """
+    git("--git-dir", str(source_dir(root, upstream)), "update-ref", pin_ref(sha), sha)
+    path = root / "sources" / "sources.json"
+    loaded = sources_json(root)
+    entries = loaded["sources"]
+    assert isinstance(entries, list)
+    (entry,) = [e for e in entries if e["path"] == f"sources/{upstream.key}.git"]
+    entry["pins"].append(
+        {"sha": sha, "pinned_at": "2026-01-01T00:00:00Z", "submodules": [], "unresolved": []}
+    )
+    path.write_text(json.dumps(loaded), encoding="utf-8")
+
+
+def corrupt_a_blob(repo: Path) -> str:
+    """Overwrite one loose blob of ``repo`` with bytes git cannot inflate.
+
+    The blob is ``main~1:README.md`` of a ``make_upstream`` history, so
+    every commit object (and every pin) stays readable: only ``fsck``
+    can tell. Returns the blob's id.
+    """
+    blob = git("--git-dir", str(repo), "rev-parse", "main~1:README.md")
+    loose = repo / "objects" / blob[:2] / blob[2:]
+    # A fetch this small is unpacked into loose objects (transfer.unpackLimit).
+    assert loose.is_file(), f"expected {blob} as a loose object in {repo}"
+    loose.chmod(0o644)
+    loose.write_bytes(b"not a zlib stream")
+    return blob

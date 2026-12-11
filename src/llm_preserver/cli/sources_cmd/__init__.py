@@ -1,4 +1,4 @@
-"""The ``sources`` command group (spec 0031): ``add``, ``sync``, ``list``.
+"""The ``sources`` command group (spec 0031): ``add``, ``sync``, ``pin``, ``list``.
 
 Every command takes the archive path last (``LLM_PRESERVER_ARCHIVE``
 fallback), supports ``--json`` (one ADR 0005 envelope on stdout, JSON
@@ -13,7 +13,7 @@ the commands read it from this package at call time, like
 from llm_preserver.cli.app import app
 from llm_preserver.sources.urls import UrlPolicy
 
-from . import add, list_cmd, sync  # noqa: F401  (importing registers the commands)
+from . import add, list_cmd, pin, sync  # noqa: F401  (importing registers the commands)
 from .output import sources_app
 
 URL_POLICY = UrlPolicy()

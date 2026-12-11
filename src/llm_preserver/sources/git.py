@@ -39,13 +39,24 @@ from llm_preserver.sources.urls import UrlPolicy
 
 logger = logging.getLogger(__name__)
 
+# Minimum git version, from git's release notes, retrieved 2026-12-10
+# (https://github.com/git/git/tree/master/Documentation/RelNotes, read as
+# raw .adoc files; GPL-2.0, consulted and paraphrased, not copied):
+# - RelNotes/2.32.0.adoc: GIT_CONFIG_GLOBAL is introduced (the per-user
+#   config override this runner sets). The newest feature confirmed, so
+#   it sets the minimum.
+# - RelNotes/2.29.0.adoc: fetch learns --no-write-fetch-head; the
+#   "git maintenance" command is introduced.
+# - RelNotes/2.24.0.adoc: the option parser learns --end-of-options.
+# Not confirmed from a fetched source: the release that added fetch's
+# --no-auto-maintenance (the option is in today's git-fetch(1); it runs
+# "git maintenance", which arrived in 2.29, but neither the 2.29 nor the
+# 2.30 notes name the option), GIT_ALLOW_PROTOCOL (the 2.6.1 notes
+# describe restricting submodule protocols without naming the variable),
+# ls-remote --refs, and config --blob / --name-only. All of these run on
+# git 2.53, where the suite is tested; none is believed newer than 2.32.
 MIN_GIT_VERSION = (2, 32)
-"""The oldest git this tool runs.
-
-Provisional, pending spec 0031 pass 2 step 9 (retrieve and cite git's
-release notes). Chosen from the features used:
-``--no-auto-maintenance`` (2.29), ``GIT_CONFIG_GLOBAL`` (2.32),
-``--end-of-options`` (2.24)."""
+"""The oldest git this tool runs (cited above: ``GIT_CONFIG_GLOBAL``, 2.32)."""
 
 LOCAL_TIMEOUT = 120.0
 """Seconds for a git call that touches only the local repo."""
@@ -55,6 +66,12 @@ NETWORK_TIMEOUT = 24 * 3600.0
 sooner by :data:`STALL_OVERRIDES`; the cap only bounds a transfer that
 keeps trickling, so a large repo on a slow link can still complete."""
 
+# git-config(1), https://git-scm.com/docs/git-config, retrieved 2026-12-10
+# (manual last updated in git 2.56.1; GPL-2.0, paraphrased): when an HTTP
+# transfer stays below http.lowSpeedLimit bytes per second for longer
+# than http.lowSpeedTime seconds, git aborts it. GIT_HTTP_LOW_SPEED_LIMIT
+# and GIT_HTTP_LOW_SPEED_TIME would override them; neither passes
+# through the scrubbed environment.
 STALL_OVERRIDES = ("-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=300")
 """Abort a network call that stays below 1 KB/s for 5 minutes (criterion 9)."""
 
@@ -107,6 +124,16 @@ def git_environment(policy: UrlPolicy | None = None) -> dict[str, str]:
     ``GIT_ALLOW_PROTOCOL`` names the policy's transports. Unlike the
     ``-c protocol.*`` overrides, it beats every ``protocol.*`` key, so a
     repo-local ``protocol.ext.allow=always`` cannot enable ``ext::``.
+
+    git(1), https://git-scm.com/docs/git, retrieved 2026-12-10 (manual
+    last updated in git 2.56.0; GPL-2.0, paraphrased, not copied):
+    ``GIT_ALLOW_PROTOCOL``, a colon-separated list, makes git act as if
+    ``protocol.allow`` were ``never`` with each listed protocol's
+    ``protocol.<name>.allow`` set to ``always``, overriding config.
+    ``GIT_CONFIG_GLOBAL`` replaces the per-user config files, and
+    ``/dev/null`` skips that level. ``GIT_CONFIG_NOSYSTEM`` true skips
+    the system-wide config. ``GIT_TERMINAL_PROMPT`` false stops git from
+    prompting on the terminal (for HTTP credentials, for one).
     """
     active = policy if policy is not None else UrlPolicy()
     env = {

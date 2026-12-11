@@ -11,7 +11,6 @@ leaves one), and never deletes it.
 import os
 import stat
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 
 from llm_preserver.archive_marker import ArchiveError, require_readable_archive
@@ -28,8 +27,9 @@ class ListedSource:
     Attributes:
         url: The declared URL.
         path: The bare repo's absolute path.
-        added_at: ISO-8601 UTC.
-        last_synced_at: ISO-8601 UTC, or None if never synced.
+        added_at: ISO-8601 UTC in the ``Z`` form, as every timestamp
+            in the envelope (pins included) is written.
+        last_synced_at: ISO-8601 UTC (``Z``), or None if never synced.
         size_bytes: Regular-file bytes under the repo (0 when missing).
         pins: The repo's pins as ``sources.json`` stores them.
     """
@@ -135,18 +135,17 @@ def _listed(root: Path, entry: SourceEntry) -> ListedSource:
     if key_from_layout_path(entry.path) is not None:
         require_real_dirs(root, repo)
         size = _tree_bytes(repo)
+    # One serializer for every timestamp, so the entry's own and its
+    # pins' are all written in the same ``...Z`` form.
+    stamps = entry.model_dump(mode="json", include={"added_at", "last_synced_at"})
     return ListedSource(
         url=entry.url,
         path=str(repo.absolute()),
-        added_at=_iso(entry.added_at),
-        last_synced_at=_iso(entry.last_synced_at) if entry.last_synced_at else None,
+        added_at=str(stamps["added_at"]),
+        last_synced_at=None if stamps["last_synced_at"] is None else str(stamps["last_synced_at"]),
         size_bytes=size,
         pins=[pin.model_dump(mode="json") for pin in entry.pins],
     )
-
-
-def _iso(stamp: datetime) -> str:
-    return stamp.isoformat()
 
 
 def _tree_bytes(repo: Path) -> int:

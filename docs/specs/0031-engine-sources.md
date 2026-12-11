@@ -510,3 +510,61 @@ override it where they conflict, and the success criteria carry them:
   `docs/data-structures.md:233,346` (pass 2 docs sweep).
 - **Next:** implement pass 1 (Order of operations steps 2-5), then
   `/review-check`, then Checkpoint 1.
+
+### Pass 1 result (2026-12-10)
+
+Implemented and committed as `2a98fed`, after two review-fix rounds
+(Checkpoint 1 amendments above). Gate: 2988 passed, 5 skipped; ruff,
+mypy (macOS and `--platform linux`), deptry clean. Live run against
+`octocat/Hello-World` in a scratch archive: add, re-add no-op, sync,
+sync --plan, list, `status` / `verify` on marker 3.
+
+### Pass 2 test-first (2026-12-10)
+
+- **Scope audit:** clean; only `tests/` changed.
+- **New tests:** `test_sources_pin.py`, `test_sources_submodules.py`,
+  `test_sources_submodule_links.py`, `test_verify_sources.py`,
+  `test_cli_verify_sources.py`, `test_cli_sources_pin.py`; helpers
+  added to `tests/git_shapes.py` and `tests/sources_shapes.py`; a `pin`
+  row added to `test_cli_sources.py`'s held-claim test.
+- **Red run (orchestrator re-run):** 62 failed, 2991 passed, 5 skipped.
+  52 `ModuleNotFoundError` on `llm_preserver.sources.submodules`,
+  `.sources.pin`, `.verify.sources`; 10 behavior-level failures
+  (`sources pin` not a command yet; verify does not check sources yet).
+- **API the tests fix:** `pin_source(root, url, sha, *, policy, plan)`
+  -> `PinResult` (`url, sha, pinned[url, sha, created],
+  unfetchable[path, url, sha, reason], complete, plan, exit_code`);
+  `resolve_submodule_url(parent_url, url)`;
+  `submodule_links(repo, sha, parent_url, *, policy)`;
+  `verify_sources(root, *, quick)` -> `.problems[url, pin, detail]`,
+  `.undeclared`. Relative-URL expectations were confirmed against git
+  2.53.0's `git submodule init` and cited in the test.
+- **Left open:** whether undeclared directories alone change verify's
+  exit code (tests pin only that they are reported, never deleted).
+- **Rejected-value search:** `refs/tags/llm-preserver`; one kept match,
+  `tests/test_sources_sync.py:117`, asserts such an upstream tag
+  arrives as an ordinary tag.
+
+### Pass 2 review decisions (approved by Brian 2026-12-10)
+
+These amend criteria 3, 4, 8 and 9b where they differ.
+
+- **A. Exit code of a pin whose submodule repo is busy or altered.**
+  The link is still listed as unfetchable, but the run exits with the
+  most severe code among its failures: 5 (a repo failed the config
+  check) over 3 (a repo's claim is held) over 4 (upstream failure).
+- **B. `pin --plan` predicts, it never fails.** A plan that finds
+  links it would not fetch (including a gitlink naming a tag object)
+  lists them as unfetchable, reports `complete: false`, and exits 0.
+  Refusals of the request itself (bad SHA, undeclared URL, unfetched
+  commit) still exit 2.
+- **C. Interrupted pins are visible.** `verify` lists, as information
+  (no exit-code change), pin refs under `refs/llm-preserver/pinned/`
+  that `sources.json` does not record, with `sources pin` as the fix,
+  and prints one informational line for a recorded pin whose closure
+  has unresolved links.
+- **D. No fan-out cap.** A pin follows every submodule; docs say so and
+  point at `--plan` to see the direct links first.
+- **E. Case-only URL differences are a documented limit.** A submodule
+  URL that differs from a declared source only in letter case is listed
+  as unfetchable; the tool does not assume a host is case-insensitive.

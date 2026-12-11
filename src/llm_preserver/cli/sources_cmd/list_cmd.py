@@ -1,10 +1,17 @@
-"""``sources list [ARCHIVE]``: declared repos, sizes and pins, offline (spec 0031 4)."""
+"""``sources list [ARCHIVE]``: declared repos, sizes and pins, offline (spec 0031 4).
+
+The human text shows each pin with its submodule closure as stored:
+the pin's direct links (``url @ sha``; each linked repo lists its own
+pin, so the full closure is read by following them) and the links it
+could not follow, with why.
+"""
 
 from llm_preserver.cli.app import ArchivePath
 from llm_preserver.cli.sources_cmd.add import JsonOption
 from llm_preserver.cli.sources_cmd.output import Outcome, run_command, sources_app
 from llm_preserver.pull_preflight import human_size
 from llm_preserver.sources.listing import ListResult, list_sources
+from llm_preserver.sources.models import SourcePin
 
 SCHEMA = "llm-preserver.sources.list/1"
 
@@ -39,6 +46,21 @@ def _lines(result: ListResult) -> list[str]:
             f"  size: {human_size(source.size_bytes)} ({source.size_bytes} bytes)",
             f"  pins: {len(source.pins)}",
         ]
+        for stored in source.pins:
+            lines += _pin_lines(SourcePin.model_validate(stored))
     for path in result.undeclared:
         lines.append(f"undeclared (not in sources.json, left in place): {path}")
+    return lines
+
+
+def _pin_lines(pin: SourcePin) -> list[str]:
+    """One pin and its direct submodule links, followed and unresolved."""
+    stamp = pin.model_dump(mode="json", include={"pinned_at"})["pinned_at"]
+    lines = [f"    {pin.sha}  pinned {stamp}"]
+    lines += [f"      submodule: {link.target} @ {link.pin}" for link in pin.submodules]
+    for unresolved in pin.unresolved:
+        url = unresolved.url or "(no url)"
+        lines.append(
+            f"      unresolved: {unresolved.path} -> {url} @ {unresolved.sha}: {unresolved.reason}"
+        )
     return lines

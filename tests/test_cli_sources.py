@@ -178,7 +178,7 @@ def test_the_archive_path_falls_back_to_the_environment(
     assert upstream.url in human(listed)
 
 
-@pytest.mark.parametrize("activity", ["add", "sync"])
+@pytest.mark.parametrize("activity", ["add", "sync", "pin"])
 def test_a_held_repo_claim_exits_three_naming_the_activity(
     cli: Callable[..., Result],
     archive: Path,
@@ -187,13 +187,17 @@ def test_a_held_repo_claim_exits_three_naming_the_activity(
     monkeypatch: pytest.MonkeyPatch,
     activity: str,
 ) -> None:
-    if activity == "sync":
+    if activity != "add":
         add_upstream(archive, upstream.url)
     pin_host(monkeypatch)
     install_kill(monkeypatch)
     marker = source_dir(archive, upstream) / CLAIM
     plant(marker, holder(tmp_path, pid=OTHER_USER_PID, repo_id=upstream.url))
-    argv = ["add", upstream.url, str(archive)] if activity == "add" else ["sync", str(archive)]
+    argv = {
+        "add": ["add", upstream.url, str(archive)],
+        "sync": ["sync", str(archive)],
+        "pin": ["pin", upstream.url, str(upstream.tip("main")), str(archive)],
+    }[activity]
 
     as_text = cli(*argv)
     as_json = cli(*argv, "--json")

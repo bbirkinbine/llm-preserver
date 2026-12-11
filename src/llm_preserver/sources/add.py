@@ -123,7 +123,7 @@ def add_source(
         emit("fetch-start", {"url": parsed.url, "path": str(repo.absolute())})
         fetch_repo(repo, parsed.url, policy)
         emit("fetch-end", {"url": parsed.url, "path": str(repo.absolute())})
-        update_sources(root, lambda current: _record(current, parsed.key, parsed.url))
+        update_sources(root, lambda current: record_fetched(current, parsed.key, parsed.url))
     logger.info("added source %s at %s", parsed.url, repo)
     return AddResult(url=parsed.url, path=str(repo.absolute()), changed=True, plan=False)
 
@@ -218,8 +218,8 @@ def init_bare_repo(repo: Path, policy: UrlPolicy | None) -> None:
             )
 
 
-def _record(current: SourcesFile, key: str, url: str) -> None:
-    """Declare ``url`` (or stamp a re-fetched entry's sync time)."""
+def record_fetched(current: SourcesFile, key: str, url: str) -> None:
+    """Declare ``url`` (or stamp a re-fetched entry's sync time) after a fetch."""
     now = utc_now()
     entry = find_entry(current, key)
     if entry is None:

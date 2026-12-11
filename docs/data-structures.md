@@ -3,16 +3,19 @@
 Visual reference for the on-disk and in-memory structures the tool is
 built on. This is the foundation layer (spec 0001, layout decided by
 ADR 0001 — `docs/adr/0001-model-storage.md`); every later feature —
-pull, verify, remove, and runtime views (shipped — views at phase
-1, the Ollama adapter), smoke test (planned) — reads,
+pull, verify, remove, runtime views (shipped — views at phase
+1, the Ollama adapter), engine sources (spec 0031), smoke test
+(planned) — reads,
 writes, or deletes these same structures. Diagrams
 are Mermaid — GitHub and VS Code's markdown preview render them
 natively.
 
 Source of truth for the schemas is the code
 (`src/llm_preserver/records/schema.py`, with `FileEntry` in
-`src/llm_preserver/records/file_entry.py`; `src/llm_preserver/archive.py`)
-and ADR 0001; this document is a rendering of them. If they disagree,
+`src/llm_preserver/records/file_entry.py`; `src/llm_preserver/archive.py`
+and `src/llm_preserver/archive_marker.py`; `src/llm_preserver/sources/models.py`
+and `src/llm_preserver/references.py`) and ADRs 0001 and 0004; this
+document is a rendering of them. If they disagree,
 the code and ADR win — update this file.
 
 ## The big picture
@@ -25,8 +28,11 @@ metadata. Metadata travels with the model: a partially copied archive
 
 ```mermaid
 graph TD
-    ROOT["archive root"] --> MARKER["archive.json<br/>root marker, schema_version"]
+    ROOT["archive root"] --> MARKER["archive.json<br/>root marker, schema_version<br/>+ min_reader_version"]
     ROOT --> MODELS["models/"]
+    ROOT --> SOURCES["sources/<br/>engine source repos, bare git<br/>(spec 0031)"]
+    SOURCES --> SJSON["sources.json<br/>declared repos + pins"]
+    SOURCES --> BARE["&lt;host&gt;/&lt;owner&gt;/&lt;repo&gt;.git<br/>bare repo, never pruned"]
     ROOT --> RUNTIMES["runtimes/<br/>preserved installers/builds<br/><i>(future specs)</i>"]
     ROOT --> MANIFESTS["manifests/<br/>derived archive-wide aggregates,<br/>regenerable, never authoritative<br/><i>(future specs)</i>"]
 
@@ -42,6 +48,7 @@ graph TD
 
     style RECORD fill:#e8f0fe,stroke:#4a76c9,color:#1a2b4a
     style MARKER fill:#e8f0fe,stroke:#4a76c9,color:#1a2b4a
+    style SJSON fill:#e8f0fe,stroke:#4a76c9,color:#1a2b4a
 ```
 
 The same tree as it lands on disk (format subdirectories exist only for
@@ -49,7 +56,7 @@ formats archived):
 
 ```text
 <archive-root>/
-  archive.json                      # root marker: {"tool": "llm-preserver", "schema_version": 1}
+  archive.json                      # root marker: {"tool": "llm-preserver", "schema_version": 3, "min_reader_version": 2}
   models/
     <owner>/                        # the source repo's hub namespace
       <model>/                      # one dir per logical model
@@ -59,6 +66,9 @@ formats archived):
         gguf/                       # only the formats actually archived
         hf-snapshot/
         mlx/
+  sources/                          # engine source repos (spec 0031); absent until first used
+    sources.json                    # declared repos and their pins: source of truth
+    <host>/<owner>/<repo>.git/      # bare repo: every branch and tag, pins under refs/llm-preserver/
   runtimes/                         # (planned) preserved runtime installers/builds
   manifests/                        # (planned) regenerable archive-wide aggregates
 ```
@@ -223,15 +233,176 @@ path: one repo's bytes, one directory (ADR 0003). A record where they
 disagree is a pre-migration archive, which `verify` flags and `migrate`
 converts.
 
-## Two version numbers, two behaviors
+## Engine sources (`sources/`)
 
-Both structures are versioned, independently, and the tool reacts
+Spec 0031 (ADR 0004 follow-on 1) keeps each inference engine's git
+repo in the archive. `sources/` does not exist until a `sources`
+command first writes it; an archive without it behaves exactly as
+before.
+
+```text
+sources/
+  sources.json                      # declared repos and their pins (source of truth)
+  .llm-preserver-pull.json          # present only while a command updates sources.json
+  github.com/                       # <host>, lowercased
+    ggml-org/                       # <owner>, as written
+      llama.cpp.git/                # <repo>.git: a bare repo (no working tree)
+        refs/heads/...  refs/tags/...          # every upstream branch and tag, never pruned
+        refs/llm-preserver/pinned/<sha>        # one ref per pinned commit
+```
+
+The layout key is `<host>/<owner>/<repo>` from an
+`https://<host>/<owner>/<repo>[.git]` URL. Every bare repo is created
+with `git init --bare --template=` (no sample hooks) and two config
+keys, `gc.auto=0` and `fetch.prune=false`, so the tool never triggers
+garbage collection or pruning. Fetches use only the refspecs
+`+refs/heads/*:refs/heads/*` and `+refs/tags/*:refs/tags/*`. The
+tool's own refs live under `refs/llm-preserver/`, outside both, so no
+upstream branch or tag can move or delete a pin. While a command
+writes a repo, the repo directory also holds the spec 0025 claim
+marker `.llm-preserver-pull.json`; git ignores unknown top-level files.
+
+A pin ref is written before its `sources.json` entry, so an
+interrupted `sources pin` can leave a ref that `sources.json` does not
+record. `verify` lists such refs as information, and re-running the
+same `sources pin` records them.
+
+### `sources.json`
+
+```json
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "url": "https://github.com/ggml-org/llama.cpp",
+      "path": "sources/github.com/ggml-org/llama.cpp.git",
+      "added_at": "2026-12-10T09:00:00Z",
+      "last_synced_at": "2026-12-10T09:04:12Z",
+      "pins": [
+        {
+          "sha": "0123456789abcdef0123456789abcdef01234567",
+          "pinned_at": "2026-12-10T09:05:00Z",
+          "submodules": [
+            {
+              "ref_version": 1,
+              "kind": "commit",
+              "target": "https://github.com/example-org/example-dep",
+              "pin": "89abcdef0123456789abcdef0123456789abcdef",
+              "target_schema_version": 1
+            }
+          ],
+          "unresolved": [
+            {
+              "path": "vendor/tool",
+              "url": "git@example.com:org/tool.git",
+              "sha": "fedcba9876543210fedcba9876543210fedcba98",
+              "reason": "an scp-style (ssh) URL; only anonymous https:// sources are fetched"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+(The submodule entries above are illustrative, not llama.cpp's real
+submodules.)
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | This file's format, 1. A newer value is reported as newer ("upgrade llm-preserver", exit 1), never as corrupt, even when the rest does not parse. |
+| `url` | The URL as first supplied, scheme lowercased, trailing `/` trimmed. Credentials are never accepted, so none is stored. |
+| `path` | The bare repo, relative to the archive root, so a moved mount still resolves. Must be exactly `sources/<host>/<owner>/<repo>.git`; anything else is refused before any path is walked. |
+| `added_at` / `last_synced_at` | ISO-8601 UTC. `last_synced_at` is the last successful fetch; `add` counts. |
+| `pins[].sha` | The pinned commit, full 40-hex, lowercase. Its ref is `refs/llm-preserver/pinned/<sha>` in the same bare repo. |
+| `pins[].submodules` | The commit's **direct** submodule links, as `commit` References (below). Each submodule repo has its own entry with its own pin, so the full closure is derived by following them, never stored twice. |
+| `pins[].unresolved` | Links the tool could not follow: `{path, url, sha, reason}`. `url` has userinfo redacted, and is empty when the gitlink has no `.gitmodules` entry or the commit's `.gitmodules` cannot be parsed. |
+
+Write ordering follows the archive's convention (source of truth
+last): `add` fetches into the bare repo first and writes the
+`sources.json` entry last, so an interrupted `add` leaves an
+undeclared repo directory that `sources list` and `verify` report and
+the next `add` finishes. Every save is atomic (temp file, fsync,
+rename) under a short claim on `sources/`.
+
+### `Reference`: the typed, pinned cross-link
+
+ADR 0004 rule 12: every cross-link names its target by an immutable
+pin and records both its own format version and the target's schema
+version when the link was made, so either side can change format
+without the other misreading it.
+
+```mermaid
+classDiagram
+    class Reference {
+        ref_version : int, currently 1
+        kind : commit
+        target : str, the source repo URL
+        pin : str, full 40-hex SHA, lowercase
+        target_schema_version : int, sources.json schema_version
+    }
+    class SourcePin {
+        sha : str
+        pinned_at : datetime
+        submodules : list~Reference~
+        unresolved : list~UnresolvedLink~
+    }
+    class SourceEntry {
+        url : str
+        path : str
+        added_at : datetime
+        last_synced_at : datetime or None
+        pins : list~SourcePin~
+    }
+    SourceEntry "1" *-- "0..*" SourcePin : pins
+    SourcePin "1" *-- "0..*" Reference : submodules
+```
+
+Only the `commit` kind exists so far. The `model-file`, `pairing`, and
+`produced` kinds arrive with the specs that first use them, and are
+refused until then.
+
+## Version numbers and how the tool reacts
+
+The structures are versioned independently, and the tool reacts
 differently to each:
 
 | Version | Lives in | Constant | On a *newer* value |
 | --- | --- | --- | --- |
-| Archive schema | `archive.json` → `schema_version` | `archive.SCHEMA_VERSION = 2` | **Refuse.** Every command — including read-only `status`/`show` — errors and tells the user to upgrade. |
+| Archive schema | `archive.json` → `schema_version` | `archive_marker.SCHEMA_VERSION = 3` | **Refuse writes.** `pull`, `discover`, `remove`, `migrate`, `init` on an existing archive, and `sources add` / `sync` / `pin` error and tell the user to upgrade. |
+| Minimum reader | `archive.json` → `min_reader_version` | (compared with `SCHEMA_VERSION`) | **Refuse reads.** `status`, `show`, `verify`, `views`, and `sources list` refuse only when this is newer than the tool. A marker without the field reads as `min_reader_version == schema_version`. |
 | Record schema | `model-record.json` → `record_schema_version` | `records.RECORD_SCHEMA_VERSION = 6` | **Flag, don't refuse.** `status` shows it in the completeness column; `show` warns on stderr but still renders. Read-only inspection stays useful. |
+| Sources file | `sources/sources.json` → `schema_version` | `sources.models.SOURCES_SCHEMA_VERSION = 1` | **Refuse, as newer.** Every `sources` command, and `verify`'s source checks, exit 1 asking for an upgrade. |
+| Reference | each `Reference` → `ref_version` | `references.REFERENCE_VERSION = 1` | Bumped when the link format changes. |
+
+The archive marker's history:
+
+| `schema_version` | Introduced by | Marker written | Meaning |
+| --- | --- | --- | --- |
+| 1 | spec 0001 | `{"tool": "llm-preserver", "schema_version": 1}` | Third-party artifacts grouped under the original model. |
+| 2 | spec 0017, ADR 0003 | `{"tool": "llm-preserver", "schema_version": 2}` | One directory per source repo: the `models/` layout version (`LAYOUT_VERSION = 2`). |
+| 3 | spec 0031 | `{"tool": "llm-preserver", "schema_version": 3, "min_reader_version": 2}` | Adds `sources/`. `min_reader_version` is 2 because nothing a marker-2 reader looks at changes. |
+
+When each is written:
+
+- `init` on a new archive writes 3.
+- A marker-2 archive is raised to 3 the first time a command writes
+  `sources/` (never on `--plan`). Until then it stays 2, byte for byte.
+- `migrate` raises a marker to `LAYOUT_VERSION` (2) and never further,
+  and never lowers one. A new `migrate --to` destination is initialized
+  at 2, since the copy holds `models/` only.
+- A `sources` write on a marker-1 archive is refused at exit 1 with
+  `migrate` as the next step.
+- A full `verify` on an archive whose `schema_version` is newer than
+  the tool leaves the `manifest-sha256.txt` sidecars alone and says so:
+  a read must not write files in a format the tool may not know.
+
+Tools released before marker 3 (`v0.1.0` and earlier) predate
+`min_reader_version` and refuse every command on a marker-3 archive.
+From marker 3 on, a later release can add structures while keeping
+`min_reader_version` at 3 or below, and this release can still read
+the result.
 
 Schema v2 (spec 0003) widened v1: per-file `provenance` and
 `revision`, the `hashed-locally` provenance state, and optional-empty
@@ -339,11 +510,12 @@ refused untouched.
 
 Every command validates the archive marker before touching contents,
 and the inventory walk degrades per-model instead of failing the whole
-archive.
+archive. Read commands use the read gate (`min_reader_version`); write
+commands use the stricter write gate (`schema_version`).
 
 ```mermaid
 flowchart TD
-    CMD["status / show &lt;path&gt;"] --> GATE{"archive.json exists,<br/>valid, schema_version ≤ 1?"}
+    CMD["status / show &lt;path&gt;"] --> GATE{"archive.json exists, valid,<br/>min_reader_version ≤ 3?"}
     GATE -- no --> ERR["error, exit 1<br/>(newer schema → 'upgrade llm-preserver')"]
     GATE -- yes --> WALK["walk models/&lt;owner&gt;/&lt;repo&gt;/<br/>records only — payload files<br/>never stat-ed or hashed"]
 
@@ -385,6 +557,7 @@ flowchart LR
         VER["verify: re-hash disk against records<br/>(spec 0009)"]
         RM["remove: whole-model + pattern deletion<br/>(spec 0010)"]
         VIEWS["views: disposable runtime views<br/>(spec 0002, phase 1: ollama)"]
+        SRC["sources: bare engine repos,<br/>pins, submodule closure<br/>(spec 0031)"]
     end
 
     subgraph FUTURE ["planned layers (0000-product roadmap)"]
@@ -396,6 +569,7 @@ flowchart LR
     SMOKE -- "writes runtime_tested" --> REC
     VIEWS -- "reads only; generates<br/>disposable symlink/config views" --> REC
     RM -- "deletes payload + entries;<br/>whole-model or pattern subset;<br/>regenerates record + manifest" --> REC
+    VER -- "git fsck + pin refs<br/>for every declared source" --> SRC
 ```
 
 Related vocabulary verify uses (adopted from BagIt, ADR 0001; spec

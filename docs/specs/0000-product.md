@@ -195,7 +195,8 @@ CI unchanged.
 Planned features, spec pending (in rough priority order):
 
 - **Engine sources** (ADR 0004) — `sources/` bare repos kept current,
-  with pinned commits that survive upstream force-pushes.
+  with pinned commits that survive upstream force-pushes. Specced as
+  `0031-engine-sources.md` (shipping 2026-12-10).
 - **Pairings and the offline load test** (ADR 0004) — which engine
   commit ran which model files with which launch settings, proven by a
   network-denied test. This generalizes the earlier per-model smoke

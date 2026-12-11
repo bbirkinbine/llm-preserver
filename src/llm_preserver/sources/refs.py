@@ -28,7 +28,22 @@ from llm_preserver.sources.urls import UrlPolicy
 
 TOOL_NAMESPACE = "refs/llm-preserver/"
 """Where the tool keeps its own refs (pins at ``pinned/<sha>``)."""
+PIN_PREFIX = TOOL_NAMESPACE + "pinned/"
+"""``refs/llm-preserver/pinned/<sha>`` holds a pinned commit (criterion 3)."""
 FETCHED_PREFIXES = ("refs/heads/", "refs/tags/")
+
+# git-fetch(1), https://git-scm.com/docs/git-fetch, retrieved 2026-12-10
+# (manual last updated in git 2.56.0; git's documentation is GPL-2.0,
+# consulted and paraphrased here, not copied). A refspec is
+# [+]<src>:<dst>; the '+' forces a non-fast-forward update, and one '*'
+# in each side maps every matching ref by substitution. --no-tags turns
+# off automatic tag following, so only the refspecs decide what arrives.
+# Pruning is off unless --prune or fetch.prune asks for it; the page
+# documents --prune but not --no-prune, which is the "--no-" negation
+# git's option parser gives every boolean option (gitcli(7)), passed so
+# no config can turn pruning on. --no-write-fetch-head skips FETCH_HEAD;
+# --no-auto-maintenance skips the "git maintenance run --auto" a fetch
+# otherwise ends with.
 FETCH_REFSPECS = ("+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
 """Every branch and tag, forced (upstream may rewrite them); nothing
 else, so :data:`TOOL_NAMESPACE` is never a fetch target."""

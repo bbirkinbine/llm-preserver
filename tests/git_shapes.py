@@ -188,6 +188,30 @@ class Upstream:
         )
 
 
+def gitmodules(entries: dict[str, str]) -> bytes:
+    """A ``.gitmodules`` blob with one submodule per ``{path: url}``.
+
+    Written by the test's own ``git config --file``, so any URL (quotes,
+    spaces, '@') is escaped the way git itself would write it. Each
+    submodule's name is its path.
+    """
+    with tempfile.TemporaryDirectory() as scratch:
+        target = Path(scratch) / "gitmodules"
+        target.touch()
+        for path, url in entries.items():
+            for key, value in (("path", path), ("url", url)):
+                # --end-of-options: a hostile value may start with '-'.
+                git(
+                    "config",
+                    "--file",
+                    str(target),
+                    "--end-of-options",
+                    f"submodule.{path}.{key}",
+                    value,
+                )
+        return target.read_bytes()
+
+
 def make_upstream(
     base: Path,
     host: str = HOST,

@@ -201,11 +201,11 @@ structure versioned, every cross-link pinned).
 
 - [ ] **Engine sources** — now spec 0031
   ([`docs/specs/0031-engine-sources.md`](docs/specs/0031-engine-sources.md),
-  draft 2026-12-10). ADR 0004 follow-on 1: `sources add` /
-  `sources sync` into bare repos under `sources/`, no pruning, pinned
-  refs, submodule repos, `verify` coverage (`git fsck`, pinned commits
-  resolve), the archive marker bump to 3, and the typed reference
-  model. Plain `git` only: LFS, wiki, and release assets deferred by
+  shipping 2026-12-10). ADR 0004 follow-on 1: `sources add` /
+  `sources sync` into bare repos under `sources/`, no pruning,
+  `sources pin` with submodule closure, `sources list`, `verify`
+  coverage (`git fsck`, pinned commits resolve), the archive marker
+  bump to 3, and the typed reference model. Plain `git` only: LFS, wiki, and release assets deferred by
   the ADR 0004 rule 3 amendment (2026-12-10).
 - [ ] **Release assets for engine sources** (deferred by the ADR 0004
   rule 3 amendment): only if an engine the owner depends on cannot be
@@ -809,7 +809,9 @@ queue entry did **not** make the spec and stay open here:
   whether one `--json` flag is enough before copying that surface.
   *Decided 2026-12-10 (ADR 0005):* one `--json` flag, one envelope
   (`schema`, `ok`, `exit_code`, `fault_domain`, `message`, `data`,
-  `next` with argv arrays). This retrofit adopts that shape.
+  `next` with argv arrays). This retrofit adopts that shape. Spec
+  0031 built it for `sources` (`src/llm_preserver/envelope.py`), so
+  the retrofit reuses that module.
 - [ ] **Ship an agent skill** (2026-12-06, same trigger as `--json`
   above). `hf` ships one (`hf skills add` / `hf --skills` prints a
   `SKILL.md` generated from its own CLI); llm-preserver ships none, so
