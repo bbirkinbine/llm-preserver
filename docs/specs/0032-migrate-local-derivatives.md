@@ -1,6 +1,6 @@
 # 0032 — Migrate Keeps Local Derivatives In Place
 
-**Status:** shipping
+**Status:** shipped (PR #91; running migrate on the owner's archive owed)
 **Last updated:** 2026-12-10
 
 ## Goal
