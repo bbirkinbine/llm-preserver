@@ -29,6 +29,7 @@ __all__ = [
     "Problem",
     "check_commits",
     "check_files",
+    "check_on_disk",
     "check_secrets",
     "read_launch",
 ]
@@ -70,7 +71,7 @@ def check_files(
             continue
         targets.add(found.target)
         resolved.append(found)
-        _check_on_disk(found, findings)
+        check_on_disk(found, findings)
     _check_primary(roles, resolved, model_id, findings)
     return resolved
 
@@ -92,7 +93,18 @@ def _check_primary(
             )
 
 
-def _check_on_disk(found: ResolvedFile, findings: Findings) -> None:
+def check_on_disk(found: ResolvedFile, findings: Findings) -> None:
+    """Check ``found`` is on disk as its record says: a regular file of its size.
+
+    A record entry with no SHA-256 is an input problem (code 2); a file
+    that is missing, cannot be stat'ed, is not a regular file, or has a
+    size other than the recorded one is code 5. The bytes are not
+    re-hashed; ``verify`` does that.
+
+    Args:
+        found: The resolved file and its record entry.
+        findings: Where problems are collected.
+    """
     if found.entry.sha256 is None:
         findings.add(
             2,
@@ -159,18 +171,21 @@ def _read_launch_file(launch_file: Path, findings: Findings) -> str | None:
     return text.removesuffix("\n")
 
 
-def check_secrets(inputs: list[tuple[str, str | None]], findings: Findings) -> None:
+def check_secrets(inputs: list[tuple[str, str | None]], findings: Findings, *, remedy: str) -> None:
     """Scan each ``(name, text)`` input; every hit is an exit-2 problem.
 
     A problem names the input and the line, never the value (criterion 5).
+
+    Args:
+        inputs: ``(input name, text)`` pairs; a None text is skipped.
+        findings: Where problems are collected.
+        remedy: What the human should do, appended to each problem's
+            detail (``pair add`` and ``pair test`` say different things).
     """
     for name, text in inputs:
         if text is None:
             continue
         for finding in scan_text(name, text):
             findings.add(
-                2,
-                finding.input,
-                f"line {finding.line}: looks like {finding.kind}; remove it and run again "
-                "(there is no override, and a recorded pairing can never be edited)",
+                2, finding.input, f"line {finding.line}: looks like {finding.kind}; {remedy}"
             )

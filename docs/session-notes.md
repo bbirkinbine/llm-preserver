@@ -1041,6 +1041,37 @@ is in `AGENTS.md`.
     EXL3 service ran a different engine than the one assumed.
   Owed: upgrade the tool on both hosts after merge; spec 0035
   (`pair test`).
+- **Session 40 (2026-12-11, PR #95): spec 0035 pair test.** Before
+  the spec, the owner's archive gained more engine sources and pairings
+  on every route the hosts serve, which showed two gaps now in TODO.md
+  (no way to mark a pairing superseded; a copied record file can look
+  like a model file). Spec 0035 adds `pair test`: a declared bash script
+  run once under bubblewrap with only loopback, the archive read-only
+  and listed host daemon sockets hidden; one match rule on stdout; a
+  versioned result in the pairing's `tests/`, pass or fail; `proven`
+  derived for `status`, `show` and `pair list`. Brian's calls: the
+  archive is read-only to the script, tmux and screen are masked, CI is
+  unchanged (the live sandbox tests run on a Linux host), and after
+  review an empty or prompt-matching rule is refused, a sandbox start
+  failure is told apart, the mask list grows and the docs list it
+  exactly, `status` names an older proven pairing, and the docs claim
+  only what a pass shows. Hard-won facts:
+  - **Unprivileged `unshare --net` fails on current Ubuntu** (AppArmor
+    restricts user namespaces); bwrap works there unprivileged, with
+    the GPUs visible.
+  - **A bwrap bind destination must be a realpath.** A symlink in the
+    destination is resolved against bwrap's new root and the mount
+    fails, so every run on a symlinked archive path refused.
+  - **bwrap writes `child-pid` before its mounts.** The line comes even
+    when setup fails; only `exit-code` shows the command ran. The unit
+    fakes had encoded the wrong assumption and passed; only the live
+    test on the Linux host caught it.
+  - **`/sys/class/net` inside a namespace lists the host's
+    interfaces** when `/sys` is bound from the host; `if_nameindex()`
+    reports the namespace's own.
+  - **`test_control_one_second_reads_burst` fails 3 of 4 runs on the
+    Linux host** on its own, untouched by this branch; the TODO item
+    for it is worth raising.
 - **Session 38 (2026-12-10 to 12-11, PRs #92, #93): spec 0033
   pairings, ADR 0004 follow-on 2.** PR #92 made an archived source's
   `HEAD` follow the upstream default branch (live use: `git log` in a

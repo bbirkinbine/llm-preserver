@@ -3,8 +3,10 @@
 Criterion 8: ``status`` gains a ``pairing`` column. A model no pairing
 references (its own files or as a companion) reads ``unpaired``; a
 paired model shows its latest pairing's id and its state (``recorded``
-until spec 0035), plus ``closure incomplete`` when that pairing's engine
-or dependency pin lacks its submodule closure. An archive that never
+for every pairing here: none has a ``tests/`` result; ``proven`` is
+pinned in ``test_cli_pairing_proven.py``), plus ``closure incomplete``
+when that pairing's engine or dependency pin lacks its submodule
+closure. An archive that never
 used pairings (no ``pairings/``) marks every model ``unpaired``: the
 criterion says "every archived model that no pairing references".
 

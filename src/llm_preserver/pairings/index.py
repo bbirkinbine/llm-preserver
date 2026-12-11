@@ -4,6 +4,8 @@ Reverse links are never stored (ADR 0004 rule 12): :func:`scan_pairings`
 reads every ``pairing.json`` under ``pairings/`` once and answers every
 "which pairings ..." question from that one scan. ``status``, ``show``,
 ``pair list``, ``remove`` and ``verify`` all read pairings through it.
+Only ``status``, ``show`` and ``pair list`` ask it to read each
+pairing's ``tests/`` as well (spec 0035 criterion 11).
 
 A pairing this tool cannot read (not a valid file, or one that needs a
 newer reader: spec 0034 criterion 7) is listed apart in ``unreadable``
@@ -29,6 +31,7 @@ from llm_preserver.sources.store import read_sources
 from .closure import closure_incomplete, same_source
 from .models import PairingFile, PairingNewerError, PairingReadError, load_pairing
 from .paths import iter_pairing_dirs
+from .result_history import EMPTY_HISTORY, ResultHistory, read_history
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +49,8 @@ class IndexedPairing:
             its complete submodule closure in ``sources.json``; None
             when it was not asked for (``scan_pairings(closure=False)``)
             or ``sources.json`` could not be read, so it is not known.
+        tests: Its derived test state; the empty history when it was
+            not asked for (``scan_pairings(tests=False)``).
     """
 
     model_id: str
@@ -53,6 +58,7 @@ class IndexedPairing:
     path: Path
     pairing: PairingFile
     closure_incomplete: bool | None
+    tests: ResultHistory = EMPTY_HISTORY
 
     def file_keys(self) -> list[tuple[str, str, str]]:
         """``(model_id casefolded, path, sha256)`` for every referenced file."""
@@ -158,10 +164,24 @@ class PairingIndex:
         found = self.referencing_model(model_id)
         if not found:
             return None
-        return max(found, key=lambda entry: (_as_utc(entry.pairing.created_at), entry.id))
+        return max(found, key=_newest_first)
+
+    def latest_proven(self, model_id: str) -> IndexedPairing | None:
+        """The newest ``proven`` pairing referencing ``model_id`` (ordered as in :meth:`latest`).
+
+        None when no pairing of the model has a passing result (or
+        ``tests`` were not scanned).
+        """
+        proven = [e for e in self.referencing_model(model_id) if e.tests.state == "proven"]
+        return max(proven, key=_newest_first) if proven else None
 
 
-def scan_pairings(root: Path, *, closure: bool = False) -> PairingIndex:
+def _newest_first(entry: IndexedPairing) -> tuple[datetime, str]:
+    """The order "newest pairing": ``created_at`` (UTC), then id."""
+    return (_as_utc(entry.pairing.created_at), entry.id)
+
+
+def scan_pairings(root: Path, *, closure: bool = False, tests: bool = False) -> PairingIndex:
     """Read every pairing under ``root``'s ``pairings/``; never writes.
 
     Args:
@@ -171,6 +191,10 @@ def scan_pairings(root: Path, *, closure: bool = False) -> PairingIndex:
             ``sources.json`` (``verify``, ``pair list``, ``status``).
             Off by default: ``remove``'s guard needs only the files, so
             it never reads ``sources.json``.
+        tests: Also read each readable pairing's ``tests/`` into
+            ``IndexedPairing.tests`` (``status``, ``show``, ``pair
+            list``). Off by default: ``remove`` and ``verify`` keep the
+            cheap scan.
 
     Returns:
         The index. ``closure_incomplete`` is None on every pairing when
@@ -186,7 +210,7 @@ def scan_pairings(root: Path, *, closure: bool = False) -> PairingIndex:
         return index
     declared = _declared_sources(root) if closure else None
     for model_id, directory in found:
-        entry = _read(model_id, directory, declared)
+        entry = _read(model_id, directory, declared, tests=tests)
         index.scanned.append(entry)
         if isinstance(entry, IndexedPairing):
             index.pairings.append(entry)
@@ -198,7 +222,7 @@ def scan_pairings(root: Path, *, closure: bool = False) -> PairingIndex:
 
 
 def _read(
-    model_id: str, directory: Path, declared: SourcesFile | None
+    model_id: str, directory: Path, declared: SourcesFile | None, *, tests: bool
 ) -> IndexedPairing | UnreadablePairing:
     try:
         pairing = load_pairing(directory)
@@ -211,7 +235,8 @@ def _read(
         if declared is None
         else closure_incomplete(declared, [pairing.engine, *pairing.depends])
     )
-    return IndexedPairing(model_id, directory.name, directory, pairing, incomplete)
+    history = read_history(directory) if tests else EMPTY_HISTORY
+    return IndexedPairing(model_id, directory.name, directory, pairing, incomplete, history)
 
 
 def _declared_sources(root: Path) -> SourcesFile | None:

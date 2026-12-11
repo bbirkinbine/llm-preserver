@@ -1,4 +1,4 @@
-"""The ``pair`` command group (spec 0033): ``add`` and ``list``.
+"""The ``pair`` command group: ``add`` and ``list`` (spec 0033), ``test`` (spec 0035).
 
 A pairing records which engine commit ran which archived model files
 with which launch line. Every command takes the archive path last
@@ -20,7 +20,7 @@ pair_app = typer.Typer(
     context_settings={"help_option_names": ["-h", "--help"]},
 )
 
-from . import add, list_cmd  # noqa: E402, F401  (importing registers the commands)
+from . import add, list_cmd, loadtest  # noqa: E402, F401  (importing registers the commands)
 
 app.add_typer(pair_app, name="pair")
 

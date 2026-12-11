@@ -203,7 +203,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0035) — pick one
+## Next spec (0036) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -215,10 +215,6 @@ structure versioned, every cross-link pinned).
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
   existing CLI, not a hand-built forge API client.
-- [ ] **Offline load test** (ADR 0004 follow-on 3; spec 0035 when
-  started): `pair test`, run
-  once with the network denied, result recorded, `proven` derived.
-  Supersedes the smoke-test item below.
 - [ ] **Produced artifacts** (ADR 0006): the `@<namespace>/<name>` id
   class, versions under `v<N>/`, the recipe schema, the admit command,
   `pull` refusal for `@` ids, lineage in `show`, `remove` protection
@@ -236,13 +232,6 @@ structure versioned, every cross-link pinned).
   is likely just a directory of symlinks to archived GGUFs (same
   shape as the planned LM Studio / llama.cpp adapters). Hold until
   it leaves beta before pinning tests to its layout.
-- [ ] **Smoke test** — *superseded 2026-12-10 by the offline load test
-  above (ADR 0004 rule 9)*, which tests a pairing (engine commit +
-  model files + launch line) rather than a model alone and records
-  the result beside the pairing instead of in the model record's
-  `runtime_tested` field. Original item: load an archived model
-  offline in a local runtime (llama.cpp / ollama), check a trivial
-  deterministic prompt, record the result.
 - [ ] **Interactive listing TUI** (promoted from smaller items —
   consolidated here from its duplicate smaller-item entry): after
   0006's live testing, the numbered-pick UX is workable but the scroll
@@ -273,6 +262,16 @@ queue entry did **not** make the spec and stay open here:
   practice, drop the heuristic entirely.
 
 ## Shipped
+
+- 0035 Pair test (PR #95): `pair test` runs a declared script once
+  under bubblewrap (loopback only, archive read-only, listed host
+  daemon sockets hidden), matches stdout against one rule, and writes
+  a versioned result into the pairing's `tests/`, pass or fail; a
+  passing result makes the pairing `proven`, shown by `status`,
+  `show` and `pair list`. Closes the "Offline load test" item (ADR
+  0004 follow-on 3) and the superseded "Smoke test" item. Linux with
+  `bwrap` only. A `pair test` against a real pairing on a real archive
+  is the owed live check.
 
 - 0034 Source upkeep (PR #94): `sources sync` records a failed sync
   (`last_sync_failure`) and `status`, `sources list`, and `show` say
@@ -754,6 +753,18 @@ queue entry did **not** make the spec and stay open here:
   `status` or git: `git repack -a -d --keep-unreachable` (or
   `--geometric`) under the repo claim, never dropping an object.
 
+- [ ] **No way to mark a pairing superseded** (real pairings,
+  2026-12-11): pairings are immutable, so a corrected record is a new
+  `-N` beside the old one, and the old one keeps its wrong note with
+  nothing pointing at the replacement. Candidate: an optional
+  `--supersedes ID` on `pair add`, with `show` and `status` reading the
+  link from the newer record (never rewriting the older one).
+- [ ] **A copied `model-record.json` looks like a model file** (same
+  run): a host's model directory can hold a copy of the archive's
+  record file, and a file-matching script then offers it as a pairing
+  file (`pair add` refused it at exit 2, as it should). Document that
+  matching should use only payload paths, or have `pair add` name the
+  record file in its refusal.
 - [ ] **`pull --replace` of a paired file** (spec 0033, 2026-12-11):
   the old bytes survive as a superseded copy, which keeps the pairing
   verifiable, but nothing tells the user the replace moved a paired

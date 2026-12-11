@@ -18,9 +18,11 @@ script instead of installing it, for manual setup.
 
 Commands documented here: `init`, `pull` (selective, `--whole-repo`
 full snapshot, and `--plan` dry run), `discover`, `sources` (engine
-source repos), `pair` (which engine commit ran which model files),
-`status`, `show`, `verify`, `migrate`, `remove`, `views`. Planned features (smoke
-tests) are listed in the roadmap in
+source repos), `pair` (which engine commit ran which model files,
+and `pair test`, which checks offline that a declared script still
+answers and records the result as evidence), `status`,
+`show`, `verify`, `migrate`, `remove`, `views`. Planned features are
+listed in the roadmap in
 [`specs/0000-product.md`](specs/0000-product.md)
 and appear here when they ship.
 
@@ -1980,6 +1982,11 @@ alone (ADR 0004, spec 0033). The human or the owner's agent declares a
 pairing; the tool checks it and never chooses an engine, a commit, or
 a launch line.
 
+A new pairing is **`recorded`**: someone said this route ran.
+[`pair test`](#pair-test) turns the claim into evidence: it runs a
+declared test script once with the network denied, and a pairing with
+at least one passing result is **`proven`** (spec 0035).
+
 ```bash
 uv run llm-preserver pair add acme/tiny-chat-GGUF \
   --engine https://github.com/ggml-org/llama.cpp --commit <40-hex-sha> \
@@ -1988,6 +1995,9 @@ uv run llm-preserver pair add acme/tiny-chat-GGUF \
   --launch-file ./launch.sh \
   --note "1x 24GB GPU, CUDA 12.x" ~/models
 uv run llm-preserver pair list acme/tiny-chat-GGUF ~/models
+uv run llm-preserver pair test acme/tiny-chat-GGUF/2026-12-11-llama.cpp \
+  --script ./llama-server-test.sh --prompt "The capital of France is" \
+  --expect-contains Paris ~/models
 ```
 
 Like `sources`, every `pair` command takes the archive path last
@@ -2140,6 +2150,8 @@ pairings/
     2026-12-11-llama.cpp/           # <YYYY-MM-DD>-<engine>, UTC date
       pairing.json                  # the source of truth (schema_version 1)
       PAIRING.md                    # generated from pairing.json; never read back
+      tests/                        # pair test results; absent until the first test
+        20261211T093000Z.json       # one file per run, pass or fail
     2026-12-11-llama.cpp-2/         # different content, same day and engine
 ```
 
@@ -2148,8 +2160,9 @@ pairings/
 [`data-structures.md`](data-structures.md#pairings-pairings). Reverse
 links (which pairings use this model, this source) are never stored;
 `status`, `show`, `remove`, and `verify` derive them by reading
-`pairings/`. The tool never deletes anything under `pairings/`, and
-`migrate --to` does not copy it.
+`pairings/`. A pairing's state (`recorded` or `proven`) is derived the
+same way, from its `tests/`. The tool never deletes anything under
+`pairings/`, and `migrate --to` does not copy it.
 
 ### pair list
 
@@ -2160,7 +2173,8 @@ line:
 
 ```text
 1 pairing(s) for acme/tiny-chat-GGUF
-acme/tiny-chat-GGUF  2026-12-11-llama.cpp  recorded
+acme/tiny-chat-GGUF  2026-12-11-llama.cpp  proven
+  last test: pass 2026-12-11 (1 result)
   engine: https://github.com/ggml-org/llama.cpp @ <40-hex-sha>
   primary: acme/tiny-chat-GGUF/gguf/tiny-chat-Q4_K_M.gguf
   projector: acme/tiny-chat-GGUF/gguf/mmproj-F16.gguf
@@ -2170,9 +2184,17 @@ acme/tiny-chat-GGUF  2026-12-11-llama.cpp  recorded
 
 - The `note:` line follows `launch:` when the pairing has a note,
   printed on one line.
-- The state is `recorded` (spec 0035 adds `proven`, for a pairing
-  whose offline load test passed). A pairing this tool cannot read is
+- The state is `proven` when any readable [`pair test`](#pair-test)
+  result of the pairing passed, and `recorded` otherwise. A later
+  failure does not undo `proven`. A pairing this tool cannot read is
   listed as `unreadable` or `newer` with the reason, never skipped.
+- The `last test:` line follows the head line of every readable
+  pairing: `last test: <outcome> <date> (<n> results)`, where the
+  outcome and the UTC date are those of the newest result by start
+  time and `<n>` counts the readable results, or `last test: none`.
+  `, <n> unreadable` is added when some result files could not be read
+  or need a newer tool; those count toward nothing, never as a
+  failure.
 - `closure incomplete` is appended when the engine's or a
   dependency's pin lacks its full submodule closure in `sources.json`.
   It is information, not a failure; re-run `sources pin` (or the same
@@ -2181,6 +2203,352 @@ acme/tiny-chat-GGUF  2026-12-11-llama.cpp  recorded
   archive.** `pair list ~/models` is refused at exit 2 with that
   explanation. To list every pairing in an archive, set
   `LLM_PRESERVER_ARCHIVE` and give no positional.
+
+### pair test
+
+`pair test OWNER/REPO/PAIRING_ID --script FILE --prompt TEXT
+(--expect-contains TEXT | --expect-regex PATTERN) [--timeout SECONDS]
+[--plan] [--json] [ARCHIVE]`
+
+A pairing says a route ran; `pair test` checks offline that a
+declared script still answers, and records the result as evidence. It
+runs a declared test script once with the
+network denied. The script starts the engine, loads the pairing's
+files from the archive, and answers a declared prompt. The tool checks
+the script's stdout against one declared match rule and writes the
+result, pass or fail, into the pairing's `tests/` directory. A pairing
+with at least one passing result is `proven`; until then it is
+`recorded`. The tool judges nothing beyond the match rule, and it does
+not check which engine binary ran (see [What a pass shows](#what-a-pass-shows)).
+
+| Flag | Meaning |
+| --- | --- |
+| `OWNER/REPO/PAIRING_ID` | The pairing's qualified id: the model it is filed under, then its id (`acme/tiny-chat-GGUF/2026-12-11-llama.cpp`). An id beginning with `.` is refused (exit 2): a leftover `.tmp-` directory is not a pairing. `status` prints this form for a pairing filed under another model; `pair list` prints the model id and the pairing id. |
+| `--script FILE` | The bash test script. Read once; UTF-8, not empty, at most 1 MiB (counted as read, so a pipe or `/dev/stdin` is capped too). Required. |
+| `--prompt TEXT` | Passed to the script as `LLM_PRESERVER_PROMPT`. At most 64 KiB (it travels in an environment variable); empty is allowed. Required. |
+| `--expect-contains TEXT` | Pass when stdout contains `TEXT` (case-sensitive substring). An empty `TEXT`, or one the prompt already contains, is refused at exit 2. |
+| `--expect-regex PATTERN` | Pass when Python's `re.search` finds `PATTERN` in stdout. A pattern that does not compile, an empty one, or one that already matches the prompt is refused at exit 2. |
+| `--timeout SECONDS` | Seconds before the run is stopped; a positive integer. Default 3600. |
+| `--plan` | Run every check and the sandbox probe, then stop. Writes nothing, runs no script. |
+| `--json` | Write one envelope to stdout ([below](#--json-and-exit-codes-pair)). |
+| `ARCHIVE` | The archive root; falls back to `LLM_PRESERVER_ARCHIVE`. |
+
+Exactly one `--expect-*` flag is required. The command never prompts.
+
+**Checked before anything runs, all at once.** As with `pair add`, a
+refusal lists every problem, each naming its input, and nothing runs:
+
+- The pairing exists and its `pairing.json` can be read. A pairing a
+  newer tool wrote stops the run at exit 1 ("upgrade llm-preserver").
+- The script and prompt rules in the table above, one `--expect-*`
+  flag, a pattern that compiles, and a positive `--timeout`.
+- The match rule must tell an answer from an echo. An empty value
+  matches any output, and a rule the prompt already meets (`TEXT` is
+  in the prompt, or `PATTERN` matches it) passes on an engine that
+  only prints the prompt back. Both are refused, naming the flag.
+  Match on something only an answer contains: for the prompt "What is
+  2 + 2? Reply as 'answer: N'.", `--expect-contains "answer: 4"` is
+  accepted, while `--expect-regex "answer: \w"` is refused.
+- The script text and the prompt pass the
+  [secret scan](#the-secret-scan) `pair add` uses, because both are
+  kept in the result for good. A hit names the input and line, never
+  the value. Have the script read a credential from the environment
+  or a file instead.
+- Each model file the pairing lists is still in its model's record
+  with the SHA-256 the pairing pins, and on disk as a regular file of
+  its recorded size. A file a `pull --replace` changed since the
+  pairing, or one missing or resized, is refused at exit 5 (5 wins
+  over 2), with `verify` as the place to look further. Size, not a
+  re-hash, is checked, as for `pair add`.
+
+The sandbox checks (platform, `bwrap`, the probe) run only when no
+input problem was found, so one run never reports both 2 and 3. Faults
+of the archive as a whole (not an archive, a marker the write gate
+refuses) stop the run at once at exit 1.
+
+**Free the GPUs first.** The test loads the model like any other run,
+so it needs the memory the route's running service holds. Stop that
+service before the test and start it again afterwards; the tool never
+stops, starts, or frees anything.
+
+### The test sandbox
+
+`pair test` runs only on **Linux**, under
+[bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`).
+`bwrap` is a prerequisite the tool does not install (on Debian and
+Ubuntu, the `bubblewrap` package). On any other platform, without
+`bwrap`, or when the sandbox cannot start, the command refuses at
+exit 3 naming the cause, and nothing runs. The tool never runs the
+script with the network up.
+
+The run itself asks `bwrap` to report on a status pipe
+(`--json-status-fd`). `bwrap` reports the script's exit code there
+only when the script ran. If the sandbox fails to start after the
+probe passed (a mount it cannot make, say), that report never comes: the run exits 3 with "the
+sandbox did not start" and the end of `bwrap`'s error output, and
+writes no result. A sandbox fault is never recorded as a failed test.
+
+Inside the sandbox:
+
+- **Only loopback.** A new network namespace holds no network
+  interface but `lo`, which is up, so an engine can serve on
+  `127.0.0.1` and the script can query it. The namespace has its own
+  loopback, so a port the host's services use is free inside it. The
+  script itself has no route out, but a host daemon it can reach still
+  can: one not masked (an SSH ControlMaster socket, say) can carry
+  work or traffic outside the sandbox. See the daemon limit under
+  "Some host daemons are hidden", below.
+- **The archive is read-only.** The archive root is bind-mounted
+  read-only, so the script cannot write into the archive. An archive
+  path that is a symlink is followed first: the real directory is the
+  one bound. The tool
+  writes the result file itself, outside the sandbox.
+- **Some host daemons are hidden.** A script that asks a host daemon
+  to run work would run that work outside the sandbox, with the
+  network. Each of these that exists on the host is masked: a socket
+  is covered by an empty file, a directory by an empty one.
+  - Sockets at fixed paths: `/run/docker.sock`, `/var/run/docker.sock`,
+    `/run/containerd/containerd.sock`, `/run/podman/podman.sock`,
+    `/run/systemd/private`, `/run/dbus/system_bus_socket`,
+    `/var/snap/lxd/common/lxd/unix.socket`, `/var/lib/lxd/unix.socket`,
+    `/var/lib/incus/unix.socket`, `/run/libvirt/libvirt-sock`, and
+    `/run/libvirt/libvirt-sock-ro`.
+  - Sockets under `$XDG_RUNTIME_DIR` (default `/run/user/<uid>`):
+    `docker.sock`, `podman/podman.sock`, `bus`, `systemd/private`, and
+    `libvirt/libvirt-sock`.
+  - Sockets named by the environment: a `unix:` socket in
+    `DOCKER_HOST`, `CONTAINER_HOST`, `DBUS_SESSION_BUS_ADDRESS`, or
+    `DBUS_SYSTEM_BUS_ADDRESS`, and the tmux server socket in `TMUX`
+    (its first comma-separated field).
+  - Directories: the tmux socket directory
+    (`${TMUX_TMPDIR:-/tmp}/tmux-<uid>`), the screen socket directories
+    (`/run/screen`, `/var/run/screen`, and `$SCREENDIR`), and the
+    docker client configuration directory (`$DOCKER_CONFIG`, else
+    `~/.docker`), whose contexts can point the client at another
+    daemon.
+
+  A path is masked only when it exists, and only by an absolute path.
+  A command in the script that needs one of these (`docker run`,
+  `podman run`, `lxc exec`, `incus exec`, `virsh`, `systemd-run`, a
+  tmux or screen command) cannot reach its daemon, and the test fails
+  with it. **Any other daemon the script can reach is not masked**:
+  one listening on a socket path not listed here, or one the script
+  can reach some other way, can still run work outside the sandbox.
+  Keep the test script to the engine and the request.
+- **Everything else is the caller's.** The filesystem, devices, user
+  id, and environment are kept, so the GPUs, the driver, the engine
+  build, and `/run` (which the NVIDIA driver's helpers use) are all
+  visible.
+- **Every process ends with the run.** The script runs in its own PID
+  namespace and session, and the sandbox dies with the tool. When the
+  run ends, by any route, every process the script started is ended,
+  a backgrounded server included.
+
+Before the script, the tool runs a probe in the same sandbox, with
+the same status pipe. Unless `bwrap` reports the probe's exit code,
+and the probe sees only `lo` and cannot connect to any masked socket,
+the run is refused at exit 3. `--plan` runs the same probe.
+
+**A route that runs its engine in a container cannot be tested as it
+runs.** Starting the container goes through a host daemon, which the
+sandbox hides on purpose. Test such a route with a script that runs
+the engine built from the pairing's pinned commit, which the archive
+holds under `sources/`.
+
+### Writing a test script
+
+The tool writes the script's text to a private temporary directory and
+runs that copy with `bash`, so what ran is exactly what the result
+records. The working directory is a fresh empty directory, removed
+afterwards; stdin is empty. The script inherits the caller's
+environment plus four variables:
+
+| Variable | Value |
+| --- | --- |
+| `LLM_PRESERVER_PROMPT` | The `--prompt` text |
+| `LLM_PRESERVER_ARCHIVE` | The archive root, absolute |
+| `LLM_PRESERVER_PAIRING` | The pairing's directory, absolute |
+| `LLM_PRESERVER_PRIMARY` | The primary model file's absolute path |
+
+Use these rather than fixed paths, so one script works on every host,
+wherever it mounts the archive. A pairing's companion files (a
+projector, a draft model) sit beside the primary or under
+`$LLM_PRESERVER_ARCHIVE/models/<owner>/<repo>/`; `pair list` names
+them.
+
+The test passes when the script **exits 0 and its stdout meets the
+match rule**. Print the answer on stdout, with anything the result
+should keep about the run (the engine's path and version, below); send
+engine logs to stderr. A server-style engine needs four steps: start,
+wait until ready, query, stop. For llama.cpp's `llama-server`:
+
+```bash
+#!/usr/bin/env bash
+# pair test script: llama.cpp's llama-server, offline.
+# LLAMA_SERVER (from the caller's environment) names the binary built
+# from the pairing's pinned commit; it defaults to llama-server on PATH.
+set -euo pipefail
+
+server="${LLAMA_SERVER:-llama-server}"
+port=8080            # the sandbox's own loopback: no host service holds it
+url="http://127.0.0.1:${port}"
+
+# Record which binary ran: its resolved path and version, on stdout, so
+# the result keeps them. llama-server prints --version on stderr.
+echo "engine: $(readlink -f "$(command -v "$server")")"
+"$server" --version 2>&1
+
+# Start the server on loopback with the archived file; its logs go to stderr.
+"$server" -m "$LLM_PRESERVER_PRIMARY" --host 127.0.0.1 --port "$port" -ngl 99 1>&2 &
+server_pid=$!
+trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+
+# Wait for the model to load: /health answers 503 while loading, 200 when ready.
+ready=0
+for _ in $(seq 1 900); do
+  if curl --silent --fail --noproxy '*' "$url/health" >/dev/null; then
+    ready=1
+    break
+  fi
+  if ! kill -0 "$server_pid" 2>/dev/null; then
+    echo "llama-server exited while loading" >&2
+    exit 1
+  fi
+  sleep 1
+done
+if [ "$ready" -ne 1 ]; then
+  echo "llama-server was not ready after 900 seconds" >&2
+  exit 1
+fi
+
+# Build the request with python3, so any prompt text is escaped correctly.
+request=$(python3 -c 'import json, os; print(json.dumps({
+    "prompt": os.environ["LLM_PRESERVER_PROMPT"],
+    "n_predict": 64, "temperature": 0, "stream": False}))')
+
+# Send it and print the generated text on stdout.
+curl --silent --fail --noproxy '*' -H 'Content-Type: application/json' \
+  -d "$request" "$url/completion" |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["content"])'
+```
+
+Run it with the route's service stopped:
+
+```bash
+LLAMA_SERVER=/path/to/llama.cpp/build/bin/llama-server \
+uv run llm-preserver pair test acme/tiny-chat-GGUF/2026-12-11-llama.cpp \
+  --script ./llama-server-test.sh --prompt "The capital of France is" \
+  --expect-contains Paris ~/models
+```
+
+Notes on the example:
+
+- The endpoints come from the llama.cpp server README
+  (https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md,
+  retrieved 2026-12-11; llama.cpp is MIT-licensed): `GET /health`
+  returns 503 with `"Loading model"` while the model loads and 200
+  with `{"status": "ok"}` once it is ready; `POST /completion` takes
+  `prompt`, `n_predict`, `temperature`, and `stream`, and returns the
+  generated text in `content`. That README describes the current
+  `master`; check `llama-server --help` of the build at the pinned
+  commit for its flags. The example gives `-ngl` (layers offloaded to
+  the GPU) a plain number, which that README accepts alongside `auto`
+  and `all`.
+- `/completion` sends the prompt as raw text, without the model's chat
+  template, so a completion-style prompt ("The capital of France is")
+  is the reliable check. `temperature: 0` keeps the answer stable from
+  run to run. A route served through `/v1/chat/completions` can be
+  tested the same way with that endpoint's request and response
+  shape.
+- The engine's path and version come first on stdout, so the result
+  file records which binary ran. `--version` prints the version and
+  build commit and exits; llama.cpp writes it to stderr
+  (`llama_print_build_info` in `common/build-info.h` defaults to
+  `stderr`, retrieved 2026-12-11), hence the `2>&1`. Keep the match
+  rule on the answer, not on these lines.
+- `--noproxy '*'` keeps a proxy set in the caller's environment from
+  catching the loopback request.
+- Set `--timeout` above the script's own readiness wait, so a slow
+  load is reported by the script's message rather than as a timeout.
+- The `trap` stops the server on every exit; the sandbox ends any
+  process left over in any case.
+
+### Test results
+
+Every run that reaches the script writes one result file into the
+pairing's directory:
+
+```text
+pairings/<owner>/<repo>/<pairing-id>/tests/<YYYYMMDDTHHMMSSZ>.json
+```
+
+The name is the run's UTC start time; a second run started in the
+same second gets `-2`, then `-3`. The file is created exclusively and
+written whole, never rewritten, and never deleted by the tool; a
+failure is kept like a pass. `pairing.json` and `PAIRING.md` are never
+touched. The file holds the outcome and its reason, the script's exit
+code, the match rule, the prompt, the script text that ran, the last
+64 KiB of stdout and stderr (any line the secret scan flags replaced
+by `[redacted by llm-preserver: <kind>]`), the sandbox and its
+version, the tool version, and the operating system and machine type
+(no host name). Fields:
+[`data-structures.md`](data-structures.md#pair-test-results-tests).
+`verify` does not read `tests/`: results are evidence, not hashed
+archive content.
+
+| Outcome | When |
+| --- | --- |
+| `pass` | The script exited 0 and its stdout met the match rule. |
+| `fail` | The script exited non-zero, or exited 0 with no match, or printed more than 16 MiB on stdout (reason `output too large`; stdout is matched in full up to that size). |
+| `timeout` | The script was still running at `--timeout`. Its processes are ended and `exit_code` is null. |
+
+stdout and stderr are decoded as UTF-8, with undecodable bytes
+replaced. The run prints the outcome, the result path, and the
+script's size, SHA-256, timeout, exit code and, for a non-pass, the
+reason:
+
+```text
+test pass for pairing acme/tiny-chat-GGUF/2026-12-11-llama.cpp; result at <archive>/pairings/acme/tiny-chat-GGUF/2026-12-11-llama.cpp/tests/20261211T093000Z.json
+  script: <n> bytes, sha256 <64-hex>
+  timeout: 3600 seconds
+  exit code: 0
+```
+
+A failed or timed-out test exits 5, with the message on stderr. If the
+result file cannot be written, the run exits 3 and says why; the
+`--json` envelope still carries the result. If the run cannot start
+(the temporary directories or the sandbox process fail), it exits 3
+with "cannot start the test" and the cause, and writes no result. A
+sandbox that started no script exits 3 with "the sandbox did not
+start" ([above](#the-test-sandbox)), also with no result.
+Ctrl-C ends any test processes, writes no result, and exits 130, also
+when it lands during the checks, the probe, or `--plan`, before any
+script ran; SIGHUP and SIGTERM do the same and exit 129 and 143.
+
+**The state is derived, never stored.** `status`, `show`, and
+`pair list` read each pairing's `tests/` on every run. Any readable
+`pass` makes the pairing `proven`, and a later failure does not undo
+that; the latest result (newest start time) is still shown, so a
+route that stopped working is visible. A result file that cannot be
+read, or that needs a newer tool, counts toward nothing and is
+reported as unreadable, never as a failure.
+
+**`--plan`** runs every check above, the `bwrap` check, and the
+sandbox probe, then stops. It writes nothing and runs no script; its
+envelope's `plan` says what would run (the pairing, the script's size
+and SHA-256, the match rule, the timeout, the isolation).
+
+#### What a pass shows
+
+A pass shows that the declared script answered offline and met the
+match rule. The script's text is kept in the result, so a reader can
+check what it loaded and ran, along with whatever it printed about
+itself (the example prints the engine's path and version). The tool
+does not check either: it records the pairing's engine commit but
+cannot tell whether the script loaded the pairing's files or ran a
+binary built from that commit. Building the engine at the pinned
+commit, and writing a script that uses it and the archived files,
+stays with the human or agent running the test.
 
 ### `--json` and exit codes (pair)
 
@@ -2191,20 +2559,22 @@ The envelope is the one [`sources` uses](#--json---plan-and-agents)
 | Schema | `data` |
 | --- | --- |
 | `llm-preserver.pair.add/1` | `{id, model_id, path, already_recorded, plan, complete, pairing, pins}`: `pairing` is the `pairing.json` content, `pins` one `sources pin` result per commit (`{url, sha, pinned, unfetchable, complete, plan}`). On a refusal: `{problems: [{code, input, detail}]}`, where `code` is 2 or 5 |
-| `llm-preserver.pair.list/1` | `{pairings: [{path, model_id, id, state, closure_incomplete, pairing}]}`: `pairing` is the `pairing.json` content inlined; for an unreadable or newer pairing it is `null` and `error` says why. `closure_incomplete` is `null` when `sources.json` cannot be read |
+| `llm-preserver.pair.list/1` | `{pairings: [{path, model_id, id, state, closure_incomplete, tests, pairing}]}`: `state` is `proven` or `recorded`; `pairing` is the `pairing.json` content inlined; for an unreadable or newer pairing `state` is `unreadable` or `newer`, `pairing` and `tests` are `null`, and `error` says why. `tests` is `{count, latest: {file, started_at, outcome} or null, unreadable: [file names]}`, where `count` counts readable results only. `closure_incomplete` is `null` when `sources.json` cannot be read |
+| `llm-preserver.pair.test/1` | `{pairing, plan, outcome, result_path, result}`: `pairing` is the qualified id; `plan` is `{pairing, script_bytes, script_sha256, match: {kind, value}, timeout, isolation: {mechanism, version}}`, filled on every run; `outcome` (`pass`, `fail`, `timeout`), `result_path`, and `result` (the result file's content) are `null` for `--plan`. `result_path` is `null` and `result` still filled when the result could not be written. On a refusal: `{problems: [{code, input, detail}]}`, as for `pair add` |
 
 `pair add`'s fetch events go to stderr as JSON lines, as for `sources
 pin`.
 
 | Code | Domain | Cause |
 | --- | --- | --- |
-| 0 | success | recorded with a complete closure; an identical pairing already recorded; any `--plan` with nothing refused; `pair list` |
-| 1 | archive/usage | path is not an archive, or a marker the gate refuses; a marker-1 archive (`migrate` in `next`); `sources.json` unreadable or newer; `pairings/` or a directory under `sources/` that is a symlink; a declared source whose bare repo is missing |
-| 2 | user input | any input problem above (a file not archived or with no SHA-256, a wrong role count, an ambiguous or duplicate file, a misspelled id, an undeclared source, a short SHA, an unfetched commit, `--launch` with `--launch-file`, a secret-scan hit); `pair list` given an archive path as its one positional; CLI framework usage errors |
-| 3 | local environment | git missing or older than 2.32; the pairing directory could not be written (nothing is left behind); a partial closure whose worst fault is a held claim or an unreachable host |
+| 0 | success | recorded with a complete closure; an identical pairing already recorded; any `--plan` with nothing refused; `pair list`; `pair test` passed |
+| 1 | archive/usage | path is not an archive, or a marker the gate refuses; a marker-1 archive (`migrate` in `next`); `sources.json` unreadable or newer; `pairings/` or a directory under `sources/` that is a symlink; a declared source whose bare repo is missing; `pair test` on a `pairing.json` newer than this tool |
+| 2 | user input | any input problem above (a file not archived or with no SHA-256, a wrong role count, an ambiguous or duplicate file, a misspelled id, an undeclared source, a short SHA, an unfetched commit, `--launch` with `--launch-file`, a secret-scan hit); `pair list` given an archive path as its one positional; `pair test` input problems (no such pairing or an unreadable one, a pairing id beginning with `.`, a script that is unreadable, empty, over 1 MiB or not UTF-8, no or two `--expect-*` flags, a pattern that does not compile, an empty match value or one the prompt already meets, a `--timeout` below 1, a prompt over 64 KiB or not UTF-8, a secret-scan hit in the script or prompt); CLI framework usage errors |
+| 3 | local environment | git missing or older than 2.32; the pairing directory could not be written (nothing is left behind); a partial closure whose worst fault is a held claim or an unreachable host; `pair test` off Linux, without `bwrap`, with a sandbox that does not start, or with a probe that sees an interface besides `lo` or reaches a masked socket (nothing ran); a `pair test` run that cannot start, or whose sandbox reported no started script (nothing ran, no result written); `pair test`'s result file could not be written (the envelope still carries the result) |
 | 4 | hub-side (the git server) | a partial closure for upstream reasons only |
-| 5 | integrity | an archived file missing on disk, not a regular file, or of a size its record does not say; a bare repo changed outside the tool ([repo-config check](#the-repo-config-check)); a partial closure that reached such a repo |
-| 130 | interrupted | Ctrl-C |
+| 5 | integrity | an archived file missing on disk, not a regular file, or of a size its record does not say; a bare repo changed outside the tool ([repo-config check](#the-repo-config-check)); a partial closure that reached such a repo; for `pair test`, a paired file whose record no longer lists it with the pinned SHA-256, and a test that ran and failed or timed out (the result is written; `data.outcome` tells the two apart) |
+| 130 | interrupted | Ctrl-C; under `pair test`, any test processes are ended and no result is written |
+| 129 / 143 | terminated | SIGHUP / SIGTERM under `pair test`; the same as Ctrl-C |
 
 When a refusal holds both kinds of problem, 5 wins over 2. Faults of
 the archive as a whole (exit 1, git missing, an altered bare repo)
@@ -2324,14 +2694,22 @@ about it is stored in the record.
 | Cell | Meaning |
 | --- | --- |
 | `unpaired` | No pairing references any file of this model, as primary or as a companion |
-| `<pairing id> recorded` | The newest pairing referencing the model is filed under the model itself; its state is `recorded` until spec 0035 adds `proven` |
-| `<owner>/<repo>/<pairing id> recorded` | The newest pairing referencing the model is filed under another model, which uses this one as a companion (a projector, a draft model) |
+| `<pairing id> proven` | The newest pairing referencing the model is filed under the model itself, and at least one readable [`pair test`](#pair-test) result of it passed |
+| `<pairing id> recorded` | The same, with no passing test result yet |
+| `<owner>/<repo>/<pairing id> proven` (or `recorded`) | The newest pairing referencing the model is filed under another model, which uses this one as a companion (a projector, a draft model) |
+| `..., last test failed <date>` | That pairing's latest test result (newest start time) is a `fail` or a `timeout`; `<date>` is its UTC start date. A pairing can be `proven` and still show this: a later failure does not undo an earlier pass |
 | `..., closure incomplete` | That pairing's engine or dependency pin lacks its full submodule closure |
+| `..., <older id> proven` | The newest pairing is not `proven`, but an older pairing referencing the model is; the newest such one is named, in the same bare or `<owner>/<repo>/<id>` form. A correction recorded as a new pairing does not hide the model's proven route |
 | `unknown` | A pairing filed under this model cannot be read, or `pairings/` itself cannot be read |
 | `newer pairing` | A pairing filed under this model needs a newer tool to read: its `min_reader_version` (or, without one, its `schema_version`) is newer than this tool |
 | `-` | A base the archive does not hold (nothing to pair) |
 
-`unknown` and `newer pairing` win over a `recorded` mark: the pairing
+The suffixes appear in that order:
+`2026-12-11-llama.cpp proven, last test failed 2026-12-12, closure incomplete`,
+or, for a newer pairing not yet proven next to an older one that is,
+`2026-12-14-llama.cpp recorded, last test failed 2026-12-14, 2026-12-11-llama.cpp proven`.
+
+`unknown` and `newer pairing` win over a `proven` or `recorded` mark: the pairing
 the tool cannot read may be the newest, and it cannot tell. When any
 pairing cannot be read, the table is printed anyway, followed by
 `note: N pairing(s) could not be read ...; pairing marks may be
@@ -2376,12 +2754,19 @@ pairing):
 
 ```text
 Pairings referencing this model:
-- acme/tiny-chat-GGUF/2026-12-11-llama.cpp  recorded
+- acme/tiny-chat-GGUF/2026-12-11-llama.cpp  proven
+  last test: pass 2026-12-11 (1 result)
   engine: https://github.com/ggml-org/llama.cpp @ <40-hex-sha>
   primary: gguf/tiny-chat-Q4_K_M.gguf
   projector: gguf/mmproj-F16.gguf
 ```
 
+Each pairing shows its state, `proven` or `recorded` (with
+`, closure incomplete` when that applies), and a `last test:` line:
+`last test: <outcome> <date> (<n> results)` for the newest result by
+start time, with `<n>` counting the readable results, or
+`last test: none`; `, <n> unreadable` is added when some result files
+could not be read (see [pair test](#test-results)).
 Only this model's files are listed under each pairing, by role. A
 pairing filed under this model that cannot be read is listed as
 `- <owner>/<repo>/<id>  unknown (unreadable)`, and one with a newer
@@ -2396,7 +2781,8 @@ it cannot be measured), when it was added and last synced, a
 `last sync failed: <date>: <error>` line when a failure is recorded,
 and each
 pin with its submodule link count, unresolved links, and the pairings
-using that commit (as `engine` or `dependency`), or `unpaired`. When
+using that commit (as `engine` or `dependency`, each with its state
+word, `proven` or `recorded`, and no test line), or `unpaired`. When
 `pairings/` cannot be read, each pin says `pairings unknown` instead
 of `unpaired`, and a note follows.
 Pairings on a commit with no pin record are listed after the pins, so

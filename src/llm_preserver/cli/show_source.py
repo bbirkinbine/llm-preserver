@@ -4,10 +4,12 @@ The URL is parsed through the same policy seam the ``sources`` commands
 read (``cli.sources_cmd.URL_POLICY``), so a URL ``sources add`` would
 refuse is refused here too. A URL that parses but is not in
 ``sources.json`` exits 1 naming it as not declared. Under each pin are
-the pairings that use that commit, as their engine or as a dependency;
-a pairing on a commit with no pin record is listed after the pins, so
-nothing using the source is hidden. When ``pairings/`` cannot be read,
-each pin says ``pairings unknown`` rather than ``unpaired``. The size
+the pairings that use that commit, as their engine or as a dependency,
+each with its state word, ``proven`` or ``recorded`` (spec 0035
+criterion 12; no test line here); a pairing on a commit with no pin
+record is listed after the pins, so nothing using the source is hidden.
+When ``pairings/`` cannot be read, each pin says ``pairings unknown``
+rather than ``unpaired``. The size
 reads ``missing`` when the bare repo is gone or unreadable, as in
 ``status``. A recorded sync failure prints ``last sync failed: <date>:
 <error>`` after ``last synced:`` whenever it is set (spec 0034
@@ -127,5 +129,7 @@ def _uses(users: list[IndexedPairing], url: str) -> list[tuple[IndexedPairing, t
 
 
 def _pairing_line(found: IndexedPairing, kind: str) -> str:
-    state = "recorded, closure incomplete" if found.closure_incomplete else "recorded"
+    state = found.tests.state
+    if found.closure_incomplete:
+        state += ", closure incomplete"
     return f"    {found.model_id}/{found.id}  {kind}  {state}"
