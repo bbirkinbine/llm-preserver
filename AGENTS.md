@@ -465,7 +465,7 @@ work.
   local derivatives, raises a stale marker) shipped in PR #91; running
   `migrate` on the owner's archive is owed after merge, then
   `sources add` there. Spec 0033 (pairings) shipped in PR #93;
-  the first real pairings were recorded on the owner's archive (2026-12-11). Spec 0034 (source upkeep: sync failures recorded, packed fetches, forward-compatible `sources.json` / `pairing.json` reading) shipped in PR #94; every host using an archive upgrades once after it, since `sources.json` moves to schema 2. `pair test` is spec 0035. The next free spec number is 0035.
+  the first real pairings were recorded on the owner's archive (2026-12-11). Spec 0034 (source upkeep: sync failures recorded, packed fetches, forward-compatible `sources.json` / `pairing.json` reading) shipped in PR #94; every host using an archive upgrades once after it, since `sources.json` moves to schema 2. `pair test` is spec 0035 (shipping). The next free spec number is 0036.
 - **Releases** (Brian, 2026-12-10): hand-tagged SemVer, annotated
   `v`-prefixed tags plus a GitHub Release, staying 0.x. Bump MINOR when
   the archive format or a command group changes, PATCH for fixes. No

@@ -51,6 +51,11 @@ __all__ = ["PairRequest", "PairResult", "add_pairing", "find_identical"]
 
 EventSink = Callable[[str, dict[str, object]], None]
 
+SCAN_HIT_REMEDY = (
+    "remove it and run again (there is no override, and a recorded pairing can never be edited)"
+)
+"""What a secret-scan hit in a launch line or note tells the human."""
+
 logger = logging.getLogger(__name__)
 
 
@@ -89,7 +94,7 @@ def add_pairing(
     commits = check_commits(
         root, _commit_slots(request, findings), load_sources(root), policy, findings
     )
-    check_secrets([*launch_texts, ("--note", request.note)], findings)
+    check_secrets([*launch_texts, ("--note", request.note)], findings, remedy=SCAN_HIT_REMEDY)
     if findings.problems:
         raise PairingRefusedError(findings.problems, next_steps=findings.next_steps)
     engine, depends = commits[0], commits[1:]

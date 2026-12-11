@@ -2,13 +2,17 @@
 
 Reads ``pairings/`` through the pairings index and never contacts the
 network. Each pairing is shown with its engine, commit, files,
-dependencies and state (``recorded`` until spec 0035 adds ``proven``),
-then its launch line and note (spec 0034 criterion 5), each on one line.
-A pairing this tool cannot read is listed with state ``unreadable`` (or
-``newer``), not skipped. Each ``--json`` entry carries
-``closure_incomplete`` (true, false, or null when ``sources.json``
-cannot be read or the pairing cannot be); the text head line ends with
-``closure incomplete`` when it is true.
+dependencies and state (``proven`` when any readable test result
+passed, else ``recorded``; spec 0035 criteria 11, 12), its latest test
+(``last test: ...``, as ``show`` prints it), then its launch line and
+note (spec 0034 criterion 5), each on one line. A pairing this tool
+cannot read is listed with state ``unreadable`` (or ``newer``), not
+skipped. Each ``--json`` entry carries ``closure_incomplete`` (true,
+false, or null when ``sources.json`` cannot be read or the pairing
+cannot be) and ``tests``: ``{count, latest: {file, started_at, outcome}
+| null, unreadable: [...]}``, where ``count`` counts readable results
+only, or null for a pairing this tool cannot read. The text head line
+ends with ``closure incomplete`` when it is true.
 """
 
 from pathlib import Path
@@ -21,8 +25,10 @@ from llm_preserver.cli.app import ArchivePath
 from llm_preserver.cli.pair_cmd import pair_app
 from llm_preserver.cli.sources_cmd.add import JsonOption
 from llm_preserver.cli.sources_cmd.output import Outcome, run_command
+from llm_preserver.cli.status_sources import last_test_line
 from llm_preserver.pairings.index import IndexedPairing, UnreadablePairing, scan_pairings
 from llm_preserver.pairings.paths import model_pairings_dir
+from llm_preserver.pairings.result_history import ResultHistory
 from llm_preserver.sources.errors import SourceArchiveError, SourceUserError
 
 SCHEMA = "llm-preserver.pair.list/1"
@@ -46,10 +52,11 @@ def list_command(
     """
 
     def body() -> Outcome:
-        entries = _entries(path, model_id)
+        found = _found(path, model_id)
+        entries = [_entry(entry) for entry in found]
         lines: list[str] = []
-        for entry in entries:
-            lines += _entry_lines(entry)
+        for entry, source in zip(entries, found, strict=True):
+            lines += _entry_lines(entry, source)
         scope = f" for {model_id}" if model_id else ""
         return Outcome(
             message=f"{len(entries)} pairing(s){scope}",
@@ -60,17 +67,17 @@ def list_command(
     run_command(SCHEMA, json_output, body)
 
 
-def _entries(root: Path, model_id: str | None) -> list[dict[str, object]]:
+def _found(root: Path, model_id: str | None) -> list[IndexedPairing | UnreadablePairing]:
     if model_id is not None:
         _model_home(root, model_id)
     try:
         require_readable_archive(root)
     except ArchiveError as exc:
         raise SourceArchiveError(str(exc)) from exc
-    found = scan_pairings(root, closure=True).scanned
+    found = scan_pairings(root, closure=True, tests=True).scanned
     if model_id is not None:
         found = [entry for entry in found if entry.model_id.casefold() == model_id.casefold()]
-    return [_entry(entry) for entry in found]
+    return found
 
 
 def _model_home(root: Path, model_id: str) -> Path:
@@ -96,18 +103,33 @@ def _entry(found: IndexedPairing | UnreadablePairing) -> dict[str, object]:
             **entry,
             "state": state,
             "closure_incomplete": None,
+            "tests": None,
             "pairing": None,
             "error": found.error,
         }
     return {
         **entry,
-        "state": "recorded",
+        "state": found.tests.state,
         "closure_incomplete": found.closure_incomplete,
+        "tests": _tests(found.tests),
         "pairing": found.pairing.model_dump(mode="json"),
     }
 
 
-def _entry_lines(entry: dict[str, object]) -> list[str]:
+def _tests(history: ResultHistory) -> dict[str, object]:
+    """The ``--json`` ``tests`` value of a readable pairing."""
+    latest: dict[str, object] | None = None
+    if history.latest is not None:
+        result = history.latest.result
+        latest = {
+            "file": history.latest.file,
+            "started_at": result.model_dump(mode="json", include={"started_at"})["started_at"],
+            "outcome": result.outcome,
+        }
+    return {"count": history.count, "latest": latest, "unreadable": list(history.unreadable)}
+
+
+def _entry_lines(entry: dict[str, object], found: IndexedPairing | UnreadablePairing) -> list[str]:
     head = f"{entry['model_id']}  {entry['id']}  {entry['state']}"
     if entry["closure_incomplete"] is True:
         head += "  closure incomplete"
@@ -115,7 +137,10 @@ def _entry_lines(entry: dict[str, object]) -> list[str]:
     if not isinstance(pairing, dict):
         return [head, f"  {entry['error']}"]
     engine = pairing["engine"]
-    lines = [head, f"  engine: {engine['target']} @ {engine['pin']}"]
+    lines = [head]
+    if isinstance(found, IndexedPairing):
+        lines.append(f"  {last_test_line(found.tests)}")
+    lines.append(f"  engine: {engine['target']} @ {engine['pin']}")
     lines += [f"  depends: {ref['target']} @ {ref['pin']}" for ref in pairing["depends"]]
     lines += [f"  {paired['role']}: {paired['ref']['target']}" for paired in pairing["files"]]
     if pairing["launch"] is not None:

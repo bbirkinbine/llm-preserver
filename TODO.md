@@ -203,7 +203,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0035) — pick one
+## Next spec (0036) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -215,8 +215,8 @@ structure versioned, every cross-link pinned).
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
   existing CLI, not a hand-built forge API client.
-- [ ] **Offline load test** (ADR 0004 follow-on 3; spec 0035 when
-  started): `pair test`, run
+- [ ] **Offline load test** (ADR 0004 follow-on 3; in progress as
+  [spec 0035](docs/specs/0035-pair-test.md)): `pair test`, run
   once with the network denied, result recorded, `proven` derived.
   Supersedes the smoke-test item below.
 - [ ] **Produced artifacts** (ADR 0006): the `@<namespace>/<name>` id
@@ -754,6 +754,18 @@ queue entry did **not** make the spec and stay open here:
   `status` or git: `git repack -a -d --keep-unreachable` (or
   `--geometric`) under the repo claim, never dropping an object.
 
+- [ ] **No way to mark a pairing superseded** (real pairings,
+  2026-12-11): pairings are immutable, so a corrected record is a new
+  `-N` beside the old one, and the old one keeps its wrong note with
+  nothing pointing at the replacement. Candidate: an optional
+  `--supersedes ID` on `pair add`, with `show` and `status` reading the
+  link from the newer record (never rewriting the older one).
+- [ ] **A copied `model-record.json` looks like a model file** (same
+  run): a host's model directory can hold a copy of the archive's
+  record file, and a file-matching script then offers it as a pairing
+  file (`pair add` refused it at exit 2, as it should). Document that
+  matching should use only payload paths, or have `pair add` name the
+  record file in its refusal.
 - [ ] **`pull --replace` of a paired file** (spec 0033, 2026-12-11):
   the old bytes survive as a superseded copy, which keeps the pairing
   verifiable, but nothing tells the user the replace moved a paired

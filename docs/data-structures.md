@@ -5,7 +5,7 @@ built on. This is the foundation layer (spec 0001, layout decided by
 ADR 0001 — `docs/adr/0001-model-storage.md`); every later feature —
 pull, verify, remove, runtime views (shipped — views at phase
 1, the Ollama adapter), engine sources (spec 0031), pairings (spec
-0033), smoke test (planned) — reads,
+0033), the offline load test (`pair test`, spec 0035) — reads,
 writes, or deletes these same structures. Diagrams
 are Mermaid — GitHub and VS Code's markdown preview render them
 natively.
@@ -14,7 +14,8 @@ Source of truth for the schemas is the code
 (`src/llm_preserver/records/schema.py`, with `FileEntry` in
 `src/llm_preserver/records/file_entry.py`; `src/llm_preserver/archive.py`
 and `src/llm_preserver/archive_marker.py`; `src/llm_preserver/sources/models.py`
-and `src/llm_preserver/references.py`; `src/llm_preserver/pairings/models.py`)
+and `src/llm_preserver/references.py`; `src/llm_preserver/pairings/models.py`
+and `src/llm_preserver/pairings/result_file.py`)
 and ADRs 0001 and 0004; this
 document is a rendering of them. If they disagree,
 the code and ADR win — update this file.
@@ -77,6 +78,7 @@ formats archived):
     <owner>/<repo>/<YYYY-MM-DD>-<engine>[-N]/
       pairing.json                  # source of truth; never changed after it is written
       PAIRING.md                    # generated from the JSON; never parsed back
+      tests/                        # pair test results (spec 0035); one file per run, never rewritten
   runtimes/                         # (planned) preserved runtime installers/builds
   manifests/                        # (planned) regenerable archive-wide aggregates
 ```
@@ -410,6 +412,7 @@ pairings/
     2026-12-11-llama.cpp/           # <YYYY-MM-DD>-<engine>: UTC date, engine source repo's name
       pairing.json                  # source of truth (schema_version 1)
       PAIRING.md                    # generated from pairing.json; never read back
+      tests/                        # pair test results (spec 0035); absent until the first test
     2026-12-11-llama.cpp-2/         # different content, same day and engine
 ```
 
@@ -420,10 +423,12 @@ filesystem. A pairing directory is written whole or not at all: it is
 assembled in `.tmp-<pid>/`, every file fsynced, then renamed to its
 final name; if another run took that name in between, the next `-N` is
 used. Entries starting with `.` and symlinks are never read as
-pairings. Spec 0035 adds a `tests/` subdirectory for the offline load
-test; this tool ignores it.
+pairings. A pairing's `tests/` subdirectory holds its `pair test`
+results ([below](#pair-test-results-tests)); `status`, `show`, and
+`pair list` read it, `verify` and `remove` do not.
 
-**A pairing is immutable.** No command edits or deletes one. A changed
+**A pairing is immutable.** No command edits or deletes one (a test
+result is added beside it, never into it). A changed
 route is a new dated pairing. Reverse links (which pairings use this
 model file, or this source) are never stored (ADR 0004 rule 12):
 `status`, `show`, `pair list`, `remove`, and `verify` derive them by
@@ -488,12 +493,109 @@ Every model in the file forbids unknown fields when the file is this tool's own 
 Two pairings are the same route, and a second `pair add` of it returns
 the first, when files and roles, the commits, the launch line, and the
 note all match; the `id` and `created_at` do not count. Whether a
-pairing's closure is complete, and its state (`recorded`, until spec
-0035 adds `proven`), are derived when read and never stored.
+pairing's closure is complete, and its state (`proven` when any
+readable test result passed, else `recorded`), are derived when read
+and never stored.
 
 `PAIRING.md` renders the same content for a human. The launch line and
 note go in code fences longer than any backtick run inside them, and
 every shown string is scrubbed of control characters.
+
+### Pair test results (`tests/`)
+
+Spec 0035. Each `pair test` run that reaches the script writes one
+result file into the tested pairing's directory, pass or fail. A run
+whose sandbox did not start the script (no `exit-code` report from
+`bwrap --json-status-fd`) writes none:
+
+```text
+pairings/<owner>/<repo>/<pairing-id>/
+  pairing.json
+  PAIRING.md
+  tests/                            # created by the first pair test
+    .tmp-XXXXXXXX                   # random suffix; present only while a result is written
+    20261211T093000Z.json           # <YYYYMMDDTHHMMSSZ>: the run's UTC start time
+    20261211T093000Z-2.json         # a second run started in the same second
+```
+
+The name is claimed exclusively (created empty with `O_CREAT |
+O_EXCL`), the content is written to a temporary file created
+exclusively in `tests/` (`.tmp-` plus a random suffix, never a PID,
+which repeats across hosts sharing one archive) and fsynced, then
+renamed over the claimed name; no hard links, which a network share
+may refuse. A writer only ever removes its own temporary file. A `tests/` that is a symlink is refused. A result is
+never rewritten or deleted by the tool, and `pairing.json` and
+`PAIRING.md` are never touched, so a pairing stays immutable while its
+evidence accumulates beside it. `verify` does not read `tests/`, and
+`migrate --to` does not copy `pairings/`.
+
+```json
+{
+  "engine": {
+    "kind": "commit",
+    "pin": "0123456789abcdef0123456789abcdef01234567",
+    "ref_version": 1,
+    "target": "https://github.com/ggml-org/llama.cpp",
+    "target_schema_version": 2
+  },
+  "exit_code": 0,
+  "finished_at": "2026-12-11T09:31:12Z",
+  "isolation": {
+    "mechanism": "bwrap",
+    "version": "0.11.1"
+  },
+  "match": {
+    "kind": "contains",
+    "value": "Paris"
+  },
+  "model_id": "acme/tiny-chat-GGUF",
+  "outcome": "pass",
+  "pairing_id": "2026-12-11-llama.cpp",
+  "platform": {
+    "machine": "x86_64",
+    "os": "Linux"
+  },
+  "prompt": "The capital of France is",
+  "reason": null,
+  "schema_version": 1,
+  "script": "#!/usr/bin/env bash\n...",
+  "started_at": "2026-12-11T09:30:00Z",
+  "stderr_tail": "...",
+  "stdout_tail": "engine: /path/to/llama-server\nversion: ...\n Paris.\n",
+  "tool_version": "0.2.0"
+}
+```
+
+Written with sorted keys, two-space indent, and one trailing newline.
+Every object forbids unknown fields when the file is this tool's own
+version.
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | This file's format, 1. A result may also carry `min_reader_version`; it is read the way a newer `pairing.json` is (spec 0034): a newer file within this tool's reach is read with its unknown fields ignored, and one beyond it is reported as newer, never as corrupt. |
+| `pairing_id` | The tested pairing's directory name. |
+| `model_id` | The model the pairing is filed under. |
+| `engine` | The pairing's engine `commit` Reference, copied. The tool records it; it cannot check which binary the script ran. |
+| `started_at` / `finished_at` | When the script started and when the run ended, ISO-8601 UTC to the second. The file name comes from `started_at`. |
+| `outcome` | `pass` (exit 0 and the match rule met), `fail` (a non-zero exit, no match, or stdout over 16 MiB), or `timeout` (still running at `--timeout`). |
+| `reason` | One line saying why a run did not pass, for example `the script exited with status 1`, `stdout does not contain the --expect-contains text`, `output too large`, or `still running after 3600 seconds; stopped`; `null` on a pass. |
+| `exit_code` | The script's exit status; `null` on a timeout. |
+| `match` | The declared rule, `{kind, value}`: `kind` is `contains` (case-sensitive substring) or `regex` (Python `re.search`), `value` the text or pattern verbatim. Never empty, and never met by the `prompt` itself: `pair test` refuses both at exit 2, since an engine that echoed the prompt would pass. |
+| `prompt` | The `--prompt` text. |
+| `script` | The script text that ran, exactly, so a reader can check what it loaded and ran. The tool checks neither. |
+| `stdout_tail` / `stderr_tail` | The last 64 KiB of each, decoded as UTF-8 with undecodable bytes replaced. Any line the secret scan flags is replaced by `[redacted by llm-preserver: <kind>]`; a private-key block is redacted from its `BEGIN` line to its `END` line. The scan's documented misses apply here too. |
+| `isolation` | `{mechanism, version}`: the sandbox, `bwrap`, and its version. |
+| `tool_version` | The installed llm-preserver version (`unknown` when the package metadata cannot be read). |
+| `platform` | `{os, machine}`: Python's `platform.system()` and `platform.machine()`. No host name. |
+
+A pairing's state is derived from these files on every read and never
+stored: any readable `pass` makes it `proven`, otherwise it is
+`recorded`. The latest result is the one with the newest `started_at`
+(a same-second tie goes to the higher `-N`). A file that cannot be
+read (not JSON, not a valid result, a symlink, over 16 MiB, or an
+empty name left by a crash mid-write) or that needs a newer reader
+counts toward nothing and is listed as unreadable, never as a
+failure. Entries starting with `.` are ignored.
 
 ## Version numbers and how the tool reacts
 
@@ -507,6 +609,7 @@ differently to each:
 | Record schema | `model-record.json` → `record_schema_version` | `records.RECORD_SCHEMA_VERSION = 6` | **Flag, don't refuse.** `status` shows it in the completeness column; `show` warns on stderr but still renders. Read-only inspection stays useful. |
 | Sources file | `sources/sources.json` → `schema_version` + `min_reader_version` | `sources.models.SOURCES_SCHEMA_VERSION = 2`, `SOURCES_MIN_READER_VERSION = 1` | **Read within reach, never write newer** (spec 0034). A newer file whose `min_reader_version` this tool meets is read by `status`, `show`, `sources list`, `verify`, and the pairing checks, ignoring unknown fields; `sources add` / `sync` / `pin` and `pair add` refuse it at exit 1 asking for an upgrade. Beyond `min_reader_version`, every command refuses it as newer. |
 | Pairing file | `pairings/.../pairing.json` → `schema_version` + `min_reader_version` | `pairings.models.PAIRING_SCHEMA_VERSION = 1` | **Read within reach, else report as newer** (spec 0034). Within reach, the pairing is read and its unknown fields ignored. Beyond it, `verify` exits 1 (5 if anything else drifted), `pair list` lists it as `newer`, `status` marks the model it is filed under `newer pairing`, and `remove` refuses (exit 1), since it cannot prove a file unreferenced. |
+| Test result | `pairings/.../tests/<stamp>.json` → `schema_version` + `min_reader_version` | `pairings.result_file.RESULT_SCHEMA_VERSION = 1` | **Read within reach, else count as unreadable** (spec 0035). Within reach, the result is read and its unknown fields ignored. Beyond it, the file counts toward nothing: `show` and `pair list` list it as unreadable, and it never makes a pairing `proven` or reads as a failure. |
 | Reference | each `Reference` → `ref_version` | `references.REFERENCE_VERSION = 1` | Bumped when the link format changes. |
 
 **The writer rule for `min_reader_version`** (spec 0034, amending ADR
@@ -697,9 +800,11 @@ before any path is constructed.
 
 ## How the layers stack
 
-What exists today versus what each planned feature adds. Every future
+What exists today and how each layer touches the others. Every future
 layer writes into the structures above — none introduces a new
-top-level shape (that would take a new ADR).
+top-level shape (that would take a new ADR). `pair test` writes its
+evidence beside the pairing, not into the model record: the record's
+`runtime_tested` field stays unwritten.
 
 ```mermaid
 flowchart LR
@@ -712,15 +817,15 @@ flowchart LR
         RM["remove: whole-model + pattern deletion<br/>(spec 0010)"]
         VIEWS["views: disposable runtime views<br/>(spec 0002, phase 1: ollama)"]
         SRC["sources: bare engine repos,<br/>pins, submodule closure<br/>(spec 0031)"]
-    end
-
-    subgraph FUTURE ["planned layers (0000-product roadmap)"]
-        SMOKE["smoke-test spec"]
+        PAIR["pairings: engine commit +<br/>model files + launch line<br/>(spec 0033)"]
+        PTEST["pair test: offline load test,<br/>result files in tests/<br/>(spec 0035)"]
     end
 
     DL -- "writes payload files +<br/>artifact entries, hashes,<br/>pinned revisions" --> REC
     VER -- "re-hashes files against records;<br/>regenerates manifest-sha256.txt;<br/>complete vs valid" --> REC
-    SMOKE -- "writes runtime_tested" --> REC
+    PAIR -- "pins model files<br/>by SHA-256" --> REC
+    PAIR -- "pins engine commits" --> SRC
+    PTEST -- "runs a pairing offline;<br/>adds tests/ results,<br/>never edits pairing.json" --> PAIR
     VIEWS -- "reads only; generates<br/>disposable symlink/config views" --> REC
     RM -- "deletes payload + entries;<br/>whole-model or pattern subset;<br/>regenerates record + manifest" --> REC
     VER -- "git fsck + pin refs<br/>for every declared source" --> SRC

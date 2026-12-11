@@ -6,8 +6,9 @@ command order in ``--help`` is unchanged.
 
 A model id prints the record, the archived repos deriving from it, and
 every pairing that references the model's files (spec 0033 criterion
-8): engine URL and commit, dependencies, and the role each of this
-model's files plays. A URL (anything with ``://``) prints the source's
+8): its state (``proven`` or ``recorded``), its latest test result
+(spec 0035 criterion 12), engine URL and commit, dependencies, and the
+role each of this model's files plays. A URL (anything with ``://``) prints the source's
 pins and the pairings using each instead (criterion 8a; see
 :mod:`llm_preserver.cli.show_source`). Reads only; never writes.
 """
@@ -21,7 +22,7 @@ from pydantic import ValidationError
 from llm_preserver.archive import ArchiveError, inventory, require_readable_archive
 from llm_preserver.cli.app import ArchivePath, fail
 from llm_preserver.cli.show_source import looks_like_url, show_source
-from llm_preserver.cli.status_sources import NEWER, UNKNOWN, read_pairings
+from llm_preserver.cli.status_sources import NEWER, UNKNOWN, last_test_line, read_pairings
 from llm_preserver.pairings.index import IndexedPairing
 from llm_preserver.records import (
     ID_COMPONENT_RE,
@@ -148,11 +149,14 @@ def _echo_pairings(path: Path, model_id: str) -> None:
 
 
 def _pairing_lines(entry: IndexedPairing, model_id: str) -> list[str]:
-    """One pairing: id and state, engine, dependencies, this model's files by role."""
-    state = "recorded, closure incomplete" if entry.closure_incomplete else "recorded"
+    """One pairing: id and state, latest test, engine, dependencies, files by role."""
+    state = entry.tests.state
+    if entry.closure_incomplete:
+        state += ", closure incomplete"
     pairing = entry.pairing
     lines = [
         f"- {entry.model_id}/{entry.id}  {state}",
+        f"  {last_test_line(entry.tests)}",
         f"  engine: {pairing.engine.target} @ {pairing.engine.pin}",
     ]
     lines += [f"  depends: {ref.target} @ {ref.pin}" for ref in pairing.depends]

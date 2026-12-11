@@ -4,8 +4,10 @@ Archives local LLMs for long-term offline use: pulls model weights
 (GGUF quants, full Hugging Face snapshots) into a runtime-independent
 local archive along with tokenizer/config files, licenses, model
 cards, and SHA256 checksums — so "I downloaded it once" becomes
-"I can still run this in two years." (Offline smoke tests are on the
-roadmap.)
+"I can still run this in two years." It also keeps the inference
+engines' source, records which engine commit ran which model files,
+and checks offline that a declared test script still answers,
+recording the result as evidence.
 
 > ## Status
 >
@@ -21,8 +23,10 @@ roadmap.)
 - `git` 2.32 or newer, for the `sources` commands (engine source
   repos); nothing else needs it
 - Optional: an inference runtime to run archived models
-  (`ollama` and/or a `llama.cpp` build; smoke-test integration is a
-  planned feature)
+  (`ollama` and/or a `llama.cpp` build)
+- Optional, for `pair test` only: Linux with
+  [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`),
+  which runs the test with the network denied
 
 ## Quick start
 
@@ -40,6 +44,8 @@ uv run llm-preserver verify ~/models # audit: every file present, every hash int
 uv run llm-preserver sources add https://github.com/ggml-org/llama.cpp ~/models   # keep the engine's source too
 uv run llm-preserver pair add unsloth/Qwen3-4B-GGUF --engine https://github.com/ggml-org/llama.cpp \
   --commit <40-hex-sha> --file gguf/Qwen3-4B-Q4_K_M.gguf:primary ~/models   # record what ran it
+uv run llm-preserver pair test unsloth/Qwen3-4B-GGUF/<pairing-id> --script ./test.sh \
+  --prompt 'The capital of France is' --expect-contains Paris ~/models   # test it offline
 ```
 
 - **`discover`** — covers the step before an exact repo id: searches
@@ -79,9 +85,12 @@ uv run llm-preserver pair add unsloth/Qwen3-4B-GGUF --engine https://github.com/
 - **`pair`** — records which engine commit ran which archived model
   files with which launch line: `add` checks every input, scans the
   launch line and note for pasted tokens, and writes an immutable
-  pairing; `list` reads them back. `status` marks unpaired models and
-  engines, `remove` refuses paired files, and `verify` checks every
-  pairing.
+  pairing; `list` reads them back. `test` runs a declared script once
+  with the network denied (Linux, under `bwrap`) and records the
+  result beside the pairing: a pairing is `recorded` until a test
+  passes, then `proven`. `status` marks unpaired models and engines
+  and shows each pairing's state, `remove` refuses paired files, and
+  `verify` checks every pairing.
 - **`views`** — makes runtimes able to run archived models *in place*:
   a disposable tree of symlinks and generated paperwork outside the
   archive, pointing into it (the archive stays read-only). Phase 1

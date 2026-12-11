@@ -3,9 +3,10 @@
 For every pairing: ``pairing.json`` parses (a newer ``schema_version``
 is reported as newer, not as a problem); each pinned commit still
 resolves in ``sources/``; each referenced model file still exists in
-its model's record with the same SHA-256. A ``tests/`` subdirectory
-(spec 0035 adds it) inside a pairing directory is ignored. A pairing
-whose pin closure is incomplete is marked, not failed. Read-only.
+its model's record with the same SHA-256. A ``tests/`` subdirectory of
+``pair test`` results (spec 0035) inside a pairing directory is
+ignored: verify never reads results. A pairing whose pin closure is
+incomplete is marked, not failed. Read-only.
 
 API pinned here (planned ``llm_preserver.verify.pairings``):
 ``verify_pairings(root) -> report``; ``report.pairings`` holds one

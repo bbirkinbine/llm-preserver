@@ -7,9 +7,10 @@ in its declared bare repo under ``sources/``; each referenced model
 file must still be in its model's record with the SHA-256 the pairing
 pins (compared ignoring case), and on disk at its path with the
 recorded size (``lstat``: a symlink is not the file). Only
-``pairing.json`` is read, so a ``tests/`` subdirectory (spec 0035) is
-ignored. A pairing whose pin closure is incomplete is marked, never
-failed.
+``pairing.json`` is read: the ``pair test`` results in a pairing's
+``tests/`` (spec 0035) are evidence, not hashed archive content, so
+``verify`` ignores them, readable or not, and never derives ``proven``.
+A pairing whose pin closure is incomplete is marked, never failed.
 
 After ``pull --replace`` of a paired file (spec 0027) the path holds
 other bytes; the pairing is still intact when a superseded copy in the
