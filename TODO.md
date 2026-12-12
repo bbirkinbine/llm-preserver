@@ -203,7 +203,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0036) — pick one
+## Next spec (0037) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -215,10 +215,16 @@ structure versioned, every cross-link pinned).
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
   existing CLI, not a hand-built forge API client.
-- [ ] **Produced artifacts** (ADR 0006): the `@<namespace>/<name>` id
-  class, versions under `v<N>/`, the recipe schema, the admit command,
-  `pull` refusal for `@` ids, lineage in `show`, `remove` protection
-  for pinned inputs.
+- [ ] **Produced artifacts, second half** (ADR 0006 follow-on 1; the
+  first half shipped as spec 0036: the `@<namespace>/<name>` id class,
+  versions under `v<N>/`, the recipe schema, `admit`, `pull` refusal
+  for `@` ids, `remove` protection for recipe inputs, and read support
+  in `status`, `show`, `verify`, `migrate`). Spec 0037 takes the rest:
+  pairings and `pair test` on produced versions (the `produced`
+  reference in `pairing.json`; `pair add` refuses `@` paths until
+  then), storing auxiliary inputs (`--aux` records them by hash only today), copying
+  input license files, a lineage walk in `show` beyond a version's
+  direct inputs, and `views` for produced artifacts.
 
 - [ ] **Runtime views, later phases** (spec 0002; phase 1 shipped,
   PR #20 — see Shipped): LM Studio / llama.cpp / vLLM adapters over
@@ -772,9 +778,11 @@ queue entry did **not** make the spec and stay open here:
   taken out of the image (`docs/cli.md`, "Engines that run from a
   container image"). For every pairing, the binary a test ran is kept
   nowhere in the archive: a re-run from the archive alone means
-  building the engine again from the archived source at the pinned
-  commit. Candidate: admit the tested engine build as a produced
-  artifact (ADR 0006) that a test script can name.
+  rebuilding the engine from the archived source at the pinned commit
+  (ADR 0004's boundary: engines are kept as source, and binaries and
+  container images are out of scope). ADR 0006 produced artifacts do
+  not cover this: they admit models made from archived model inputs,
+  not engine builds. Archiving engine builds would need a new ADR.
 - [ ] **`pull --replace` of a paired file** (spec 0033, 2026-12-11):
   the old bytes survive as a superseded copy, which keeps the pairing
   verifiable, but nothing tells the user the replace moved a paired

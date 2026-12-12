@@ -15,8 +15,16 @@ existing archive: before the first write under ``sources/``. Its
 A ``min_reader_version`` above ``schema_version`` is a malformed marker
 that both gates refuse.
 
-Expected red (test-first): ``llm_preserver.archive_marker`` does not
-exist yet (ModuleNotFoundError naming the planned module).
+Spec 0036 criterion 16 adds marker 4 (``min_reader_version`` 4),
+raised by the first ``admit`` through
+``llm_preserver.produced.marker.raise_marker_for_produced(root)``;
+``require_produced_layout(root)`` is its write-nothing check, which
+``--plan`` runs. A sources write never lowers a marker-4 archive, and a
+marker-3 reader refuses it with "upgrade".
+
+Expected red (test-first, spec 0036): ``llm_preserver.produced`` does
+not exist (ModuleNotFoundError naming the planned module), and this
+tool still refuses marker 4.
 """
 
 from pathlib import Path
@@ -24,6 +32,7 @@ from pathlib import Path
 import pytest
 from sources_shapes import new_archive, read_marker
 
+from llm_preserver import archive_marker as marker_module
 from llm_preserver.archive import ArchiveError
 
 
@@ -80,7 +89,7 @@ def test_read_gate_refuses_a_min_reader_newer_than_this_tool(tmp_path: Path) -> 
         require_readable_archive(root)
 
 
-@pytest.mark.parametrize("version", [1, 2, 3])
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
 def test_read_gate_admits_every_marker_this_tool_knows(tmp_path: Path, version: int) -> None:
     from llm_preserver.archive_marker import require_readable_archive
 
@@ -148,3 +157,69 @@ def test_a_min_reader_above_the_schema_version_is_a_malformed_marker(
 
     with pytest.raises(ArchiveError, match=r"archive\.json"):
         getattr(archive_marker, gate)(root)
+
+
+MARKER_FOUR = {"tool": "llm-preserver", "schema_version": 4, "min_reader_version": 4}
+
+
+@pytest.mark.parametrize("version", [2, 3])
+def test_the_first_produced_write_raises_the_marker_to_four_with_min_reader_four(
+    tmp_path: Path, version: int
+) -> None:
+    from llm_preserver.produced.marker import raise_marker_for_produced
+
+    root = new_archive(tmp_path, {"tool": "llm-preserver", "schema_version": version})
+
+    raise_marker_for_produced(root)
+
+    assert read_marker(root) == MARKER_FOUR
+
+
+def test_raising_a_marker_already_at_four_changes_nothing(tmp_path: Path) -> None:
+    from llm_preserver.produced.marker import raise_marker_for_produced
+
+    root = new_archive(tmp_path)
+    raise_marker_for_produced(root)
+    before = (root / "archive.json").read_bytes()
+
+    raise_marker_for_produced(root)
+
+    assert (root / "archive.json").read_bytes() == before
+
+
+def test_the_produced_layout_check_writes_nothing(tmp_path: Path) -> None:
+    # What --plan runs (criterion 16): check the marker, raise nothing.
+    from llm_preserver.produced.marker import require_produced_layout
+
+    root = new_archive(tmp_path)
+    before = (root / "archive.json").read_bytes()
+
+    require_produced_layout(root)
+
+    assert (root / "archive.json").read_bytes() == before
+
+
+def test_a_marker_three_reader_refuses_a_marker_four_archive_with_upgrade(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Criterion 16's reason for min_reader_version 4: a tool that does
+    # not know @ directories stops instead of misreading them.
+    from llm_preserver.produced.marker import raise_marker_for_produced
+
+    root = new_archive(tmp_path)
+    raise_marker_for_produced(root)
+    monkeypatch.setattr(marker_module, "SCHEMA_VERSION", 3)
+
+    with pytest.raises(ArchiveError, match="upgrade llm-preserver"):
+        marker_module.require_readable_archive(root)
+
+
+def test_a_sources_write_never_lowers_a_marker_four_archive(tmp_path: Path) -> None:
+    from llm_preserver.archive_marker import raise_marker_for_sources
+
+    root = new_archive(tmp_path, MARKER_FOUR)
+    before = (root / "archive.json").read_bytes()
+
+    raise_marker_for_sources(root)
+
+    assert (root / "archive.json").read_bytes() == before

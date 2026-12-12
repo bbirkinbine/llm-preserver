@@ -6,8 +6,10 @@ are the cron contract: 0 clean, 1 archive/usage (including an
 ``unmigrated`` layout, spec 0017, and an unreadable ``sources.json``),
 2 unknown/ambiguous ``--repo``, 3 git missing for the source or
 pairing checks, 5 drift (a model's, an engine source's, spec 0031, or a
-pairing's, spec 0033), 130 interrupted. A ``pairing.json`` newer than
-this tool exits 1 unless something exits 5.
+pairing's, spec 0033, or a produced version's, spec 0036), 130
+interrupted. A ``pairing.json`` or produced version newer than this tool
+exits 1 unless something exits 5. ``--repo @NAMESPACE/NAME`` checks only
+that id's produced versions.
 """
 
 import sys
@@ -25,6 +27,11 @@ from llm_preserver.cli.model_errors import (
 )
 from llm_preserver.cli.repo_option import resolve_repo_alias
 from llm_preserver.cli.verify_cmd.pairings import has_pairings, run_pairing_checks
+from llm_preserver.cli.verify_cmd.produced import (
+    has_produced,
+    produced_scope,
+    run_produced_checks,
+)
 from llm_preserver.cli.verify_cmd.progress import ProgressRenderer
 from llm_preserver.cli.verify_cmd.render import (
     _echo_result,
@@ -94,15 +101,13 @@ def _echo_leftover_footer(path: Path, model: str | None) -> None:
     typer.echo(f"note: {count} abandoned {noun} in .staging/ — run 'verify --staging'")
 
 
-def _headline(report: VerifyReport, check_sources: bool, check_pairings: bool) -> str:
+def _headline(report: VerifyReport, held: list[str]) -> str:
     """The summary line, or what an archive with no models still holds."""
     if report.models:
         return _summary_line(report)
-    if not check_sources:
-        return "no models (pairings only)"
-    if check_pairings:
-        return "no models (engine sources and pairings)"
-    return "no models (engine sources only)"
+    if len(held) == 1:
+        return f"no models ({held[0]} only)"
+    return f"no models ({', '.join(held[:-1])} and {held[-1]})"
 
 
 @app.command()
@@ -152,8 +157,14 @@ def verify(
         renderer.finish_line()
         _echo_result(result)
 
+    scope = produced_scope(model)
+    events = ProgressEvents(
+        on_model_start=renderer.on_model_start,
+        on_file_start=renderer.on_file_start,
+        on_file_bytes=renderer.on_file_bytes,
+    )
     try:
-        if model is not None:
+        if model is not None and scope is None:
             split_model_id(model)
         if quick:
             typer.echo("quick check: hashes were not checked (existence and size only)")
@@ -162,11 +173,7 @@ def verify(
             model=model,
             quick=quick,
             on_result=emit,
-            events=ProgressEvents(
-                on_model_start=renderer.on_model_start,
-                on_file_start=renderer.on_file_start,
-                on_file_bytes=renderer.on_file_bytes,
-            ),
+            events=events,
         )
     except KeyboardInterrupt:
         renderer.finish_line()
@@ -174,23 +181,40 @@ def verify(
         raise typer.Exit(code=130) from None
     except ArchiveError as exc:
         raise fail(str(exc)) from exc
-    if model is not None and not report.models:
+    check_produced = has_produced(path, model, scope)
+    if model is not None and not report.models and not check_produced:
         raise reject_unknown_model(path, model)
     # Engine sources are archive-wide: a --repo audit skips them (spec
     # 0031 criterion 8), and an archive without sources/ prints as before.
     check_sources = model is None and has_sources(path)
     check_pairings = has_pairings(path)
-    # An archive holding only pairings is not empty (spec 0034 criterion 6).
-    if not report.models and not check_sources and not check_pairings:
+    held = [
+        name
+        for name, present in (
+            ("engine sources", check_sources),
+            ("pairings", check_pairings),
+            ("produced versions", check_produced),
+        )
+        if present
+    ]
+    # An archive holding only pairings (spec 0034 criterion 6) or only
+    # produced versions (spec 0036) is not empty.
+    if not report.models and not held:
         typer.echo("archive is empty (no models)")
         _echo_leftover_footer(path, model)
         return
-    typer.echo(_headline(report, check_sources, check_pairings))
+    if scope is None:
+        typer.echo(_headline(report, held))
     if report.manifests_not_rewritten:
         typer.echo(
             "note: manifests not rewritten: this archive's schema is newer than this "
             "tool's, so the manifest-sha256.txt sidecars were left as they are"
         )
+    produced_exit = (
+        run_produced_checks(path, scope, quick, events, renderer.finish_line)
+        if check_produced
+        else 0
+    )
     sources_exit = run_source_checks(path, quick) if check_sources else 0
     # Pairings are checked under --quick and --repo too (spec 0033
     # criterion 10): none of their checks hashes payload bytes.
@@ -198,10 +222,11 @@ def verify(
     # The footer is informational and prints before the drift exit — a
     # forgotten download must surface even when the audit itself fails.
     _echo_leftover_footer(path, model)
-    if report.drifted or 5 in (sources_exit, pairings_exit):
+    section_exits = [produced_exit, sources_exit, pairings_exit]
+    if report.drifted or 5 in section_exits:
         raise typer.Exit(code=5)
-    if sources_exit or pairings_exit:
-        raise typer.Exit(code=sources_exit or pairings_exit)
+    if any(section_exits):
+        raise typer.Exit(code=next(code for code in section_exits if code))
     if report.unmigrated:
         # Exit 1, not 5: nothing is damaged, but a scheduled verify must
         # go red until the layout is converted (spec 0017 criterion 3).

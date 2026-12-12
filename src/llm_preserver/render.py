@@ -136,6 +136,17 @@ def _lineage_lines(record: ModelRecord) -> list[str]:
     return [f"- Derived from: {clean_text(record.base_model)}{suffix}"]
 
 
+def _produced_lines(record: ModelRecord) -> list[str]:
+    """The version line of a produced version's record (spec 0036), else nothing."""
+    if record.produced is None:
+        return []
+    produced = record.produced
+    return [
+        f"- Produced: version {produced.version}, recipe/recipe.json SHA-256 "
+        f"{clean_text(produced.recipe_sha256)}"
+    ]
+
+
 def render_model_record(record: ModelRecord, *, file_header: bool = True) -> str:
     """Render a model record as markdown.
 
@@ -164,6 +175,7 @@ def render_model_record(record: ModelRecord, *, file_header: bool = True) -> str
         f"# {clean_text(record.name)}",
         "",
         f"- Hub id: {clean_text(record.hub_id)}",
+        *_produced_lines(record),
         *_lineage_lines(record),
         f"- Roles: {', '.join(record.roles) or '(no role)'}",
         f"- Capabilities: {_value(capabilities)}",

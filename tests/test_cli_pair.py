@@ -45,6 +45,7 @@ from pairing_shapes import (
     request,
     shelf,
 )
+from produced_shapes import OUTPUT_REL, PRODUCED_ID, admit, admit_request, make_output
 from secret_shapes import leaked, tokens
 from sources_shapes import file_policy
 from typer.testing import CliRunner, Result
@@ -160,6 +161,20 @@ def test_pair_add_plan_writes_nothing(cli: Callable[..., Result], arch: Shelf) -
     assert result.exit_code == 0, result.output
     assert envelope(result)["data"]["plan"] is True
     assert not (arch.root / "pairings").exists()
+
+
+def test_pair_add_refuses_a_file_of_a_produced_version_at_exit_two(
+    cli: Callable[..., Result], arch: Shelf, tmp_path: Path
+) -> None:
+    # Spec 0036 non-goal: pairings on produced artifacts are spec 0037's.
+    admit(arch.root, admit_request(arch, make_output(tmp_path)))
+    produced_file = f"{PRODUCED_ID}/v1/{OUTPUT_REL}"
+
+    result = cli(*add_argv(arch, "--file", f"{produced_file}:draft", "--json"))
+
+    assert result.exit_code == 2, click.unstyle(result.output)
+    assert any(produced_file in p["input"] for p in envelope(result)["data"]["problems"])
+    assert model_pairings(arch.root) == []
 
 
 def test_pair_list_shows_every_pairing_and_filters_by_model(

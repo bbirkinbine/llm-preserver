@@ -39,6 +39,9 @@ class PairingRefusedError(SourceError):
         problems: Every problem found, in the order checked.
     """
 
+    subject = "the pairing"
+    """What is refused, for the message; ``admit``'s subclass names its own."""
+
     def __init__(self, problems: list[Problem], *, next_steps: list[NextCommand]) -> None:
         """Refuse with every problem found.
 
@@ -48,7 +51,8 @@ class PairingRefusedError(SourceError):
         """
         listed = "; ".join(f"{problem.input}: {problem.detail}" for problem in problems)
         super().__init__(
-            f"refusing the pairing: {len(problems)} problem(s): {listed}", next_steps=next_steps
+            f"refusing {self.subject}: {len(problems)} problem(s): {listed}",
+            next_steps=next_steps,
         )
         self.problems = list(problems)
         self.exit_code = 5 if any(problem.code == 5 for problem in problems) else 2

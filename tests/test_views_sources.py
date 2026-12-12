@@ -13,6 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from produced_shapes import PRODUCED_ID, hand_laid_version
 
 from llm_preserver.views import scan_view_sources
 
@@ -237,6 +238,20 @@ def test_invalid_directory_name_is_skipped_whole(
 
     assert list(model.eligible) == []
     assert any("not a valid" in skip.reason for skip in model.skips)
+
+
+def test_a_produced_id_is_skipped_whole_with_a_reason_naming_spec_0037(archive: Path) -> None:
+    """Spec 0036 criterion 18: views for produced artifacts are spec 0037's.
+
+    The ``@`` id is still listed, skipped with that reason: never
+    dropped silently, never linked.
+    """
+    hand_laid_version(archive, 1)
+
+    model = by_id(scan_for(archive))[PRODUCED_ID]
+
+    assert list(model.eligible) == []
+    assert any("0037" in skip.reason for skip in model.skips), model.skips
 
 
 def test_non_gguf_artifact_skips_roll_up_per_artifact(

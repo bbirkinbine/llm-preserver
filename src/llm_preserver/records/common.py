@@ -22,7 +22,9 @@ manifest carrying a bogus digest line for itself, which
 ``sha256sum -c`` then fails forever. Only the exact root paths are
 reserved — a nested file sharing the name is a different file."""
 
-Provenance = Literal["verified", "hashed-locally", "unverified"]
+Provenance = Literal["verified", "hashed-locally", "unverified", "produced"]
+"""How a file's hash was established; ``produced`` (schema v7, spec 0036)
+marks a file the owner made and ``admit`` hashed from its archived copy."""
 FileSource = Literal["original", "generated"]
 
 _COMMIT_HASH_PATTERN = r"^[0-9a-fA-F]{40}$"

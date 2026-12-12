@@ -75,6 +75,9 @@ class RemovePlan:
             removal, for the re-run hint. Empty for whole-model.
         record: The loaded record, kept for pattern-mode record
             surgery. None for whole-model.
+        version: For a produced version's removal (spec 0036), its
+            ``N``; ``model_id`` is then ``@NAMESPACE/NAME`` and
+            ``model_dir`` the version directory. None for a hub model.
     """
 
     model_id: str
@@ -86,6 +89,7 @@ class RemovePlan:
     total_size: int
     include: tuple[str, ...] = ()
     record: ModelRecord | None = field(default=None, repr=False)
+    version: int | None = None
 
 
 def reached_through_symlink(base: Path, creator: str, name: str) -> bool:

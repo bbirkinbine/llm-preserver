@@ -135,14 +135,14 @@ def _check(
     commits = [("engine", pairing.engine)] + [("dependency", ref) for ref in pairing.depends]
     for label, ref in commits:
         try:
-            detail = _commit_problem(root, ref, declared)
+            detail = commit_problem(root, ref, declared)
         except SourceEnvError as exc:
             check.unchecked.append(_clean(f"{label} commit {ref.pin} not checked: {exc}"))
             continue
         if detail is not None:
             check.problems.append(_clean(f"{label} commit {ref.pin} of {ref.target}: {detail}"))
     for paired in pairing.files:
-        detail, kept_as = _file_problem(paired.ref, book)
+        detail, kept_as = file_problem(paired.ref, book)
         named = f"{paired.role} file {paired.ref.target}"
         if detail is not None:
             check.problems.append(_clean(f"{named}: {detail}"))
@@ -155,7 +155,7 @@ def _check(
     return check
 
 
-def _commit_problem(root: Path, ref: Reference, declared: SourcesFile) -> str | None:
+def commit_problem(root: Path, ref: Reference, declared: SourcesFile) -> str | None:
     """Why ``ref``'s commit does not resolve in ``sources/``, or None.
 
     Raises:
@@ -179,8 +179,16 @@ def _commit_problem(root: Path, ref: Reference, declared: SourcesFile) -> str | 
     return None
 
 
-def _file_problem(ref: Reference, book: RecordBook) -> tuple[str | None, str | None]:
+def file_problem(
+    ref: Reference, book: RecordBook, *, pinned_by: str = "the pairing"
+) -> tuple[str | None, str | None]:
     """Why ``ref``'s file is not archived as pinned, and the superseded copy kept instead.
+
+    Args:
+        ref: The pinned ``model-file`` reference.
+        book: The archive's records.
+        pinned_by: What pins it, as a message names it ("the pairing",
+            "the recipe").
 
     Returns:
         ``(problem, None)`` when the pinned bytes are not archived on
@@ -197,8 +205,8 @@ def _file_problem(ref: Reference, book: RecordBook) -> tuple[str | None, str | N
         return f"no longer in the record of {model_id}", None
     model_dir = book.model_dir(model_id)
     if (entry.sha256 or "").lower() == ref.pin:
-        return _not_on_disk(model_dir, entry), None
-    held = f"the record holds SHA-256 {entry.sha256 or 'none'}, the pairing pins {ref.pin}"
+        return not_on_disk(model_dir, entry), None
+    held = f"the record holds SHA-256 {entry.sha256 or 'none'}, {pinned_by} pins {ref.pin}"
     copies = [
         copy
         for copy_path, sha256 in recorded_sha256s(record).items()
@@ -209,13 +217,13 @@ def _file_problem(ref: Reference, book: RecordBook) -> tuple[str | None, str | N
     if not copies:
         return held, None
     for copy in copies:
-        if _not_on_disk(model_dir, copy) is None:
+        if not_on_disk(model_dir, copy) is None:
             return None, copy.path
-    missing = _not_on_disk(model_dir, copies[0])
+    missing = not_on_disk(model_dir, copies[0])
     return f"{held}; its superseded copy holds the pinned bytes, but {missing}", None
 
 
-def _not_on_disk(model_dir: Path, entry: FileEntry) -> str | None:
+def not_on_disk(model_dir: Path, entry: FileEntry) -> str | None:
     """Why ``entry`` is not a regular file at its path with its recorded size, or None.
 
     ``lstat``, never ``stat``: a symlink at the path is not the

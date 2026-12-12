@@ -28,6 +28,7 @@ from llm_preserver import archive, records
 from llm_preserver.archive import init_archive, inventory
 from llm_preserver.records import (
     RECORD_FILENAME,
+    RECORD_SCHEMA_VERSION,
     FileEntry,
     ModelRecord,
     load_record,
@@ -57,15 +58,9 @@ def on_disk_entry(model_dir: Path) -> dict:
     return data["artifacts"][0]["files"][0]
 
 
-# --- schema version ----------------------------------------------------
-
-
-def test_record_schema_version_is_six() -> None:
-    assert records.RECORD_SCHEMA_VERSION == 6
-
-
-def test_a_new_record_declares_schema_version_six(sample_record_dict) -> None:
-    assert ModelRecord(**sample_record_dict()).record_schema_version == 6
+# The literal schema version lives in test_records_v7.py (spec 0036
+# bumps it to 7); the stamps below assert RECORD_SCHEMA_VERSION so the
+# next bump does not have to edit them.
 
 
 # --- defaults and serialization ----------------------------------------
@@ -115,11 +110,13 @@ def test_transport_and_client_versions_round_trip_through_save_and_load(
     assert loaded.client_versions.hf_xet == XET_VERSION
 
 
-def test_a_saved_transport_record_claims_v6_on_disk(tmp_path: Path, sample_record_dict) -> None:
+def test_a_saved_transport_record_claims_the_current_schema_on_disk(
+    tmp_path: Path, sample_record_dict
+) -> None:
     save_record(record_with_transport(sample_record_dict, "client-default", XET_VERSION), tmp_path)
 
     on_disk = json.loads((tmp_path / RECORD_FILENAME).read_text(encoding="utf-8"))
-    assert on_disk["record_schema_version"] == 6
+    assert on_disk["record_schema_version"] == RECORD_SCHEMA_VERSION
 
 
 # --- v5 records --------------------------------------------------------
@@ -139,7 +136,7 @@ def test_a_v5_record_loads_with_transport_unknown(tmp_path: Path, sample_record_
     assert (tmp_path / RECORD_FILENAME).read_bytes() == before
 
 
-def test_resaving_a_v5_record_stamps_v6_and_leaves_transport_null(
+def test_resaving_a_v5_record_stamps_the_current_schema_and_leaves_transport_null(
     tmp_path: Path, sample_record_dict
 ) -> None:
     # Criterion 7: an entry the pull did not transfer is never
@@ -150,7 +147,7 @@ def test_resaving_a_v5_record_stamps_v6_and_leaves_transport_null(
     save_record(load_record(tmp_path), tmp_path)
 
     on_disk = json.loads((tmp_path / RECORD_FILENAME).read_text(encoding="utf-8"))
-    assert on_disk["record_schema_version"] == 6
+    assert on_disk["record_schema_version"] == RECORD_SCHEMA_VERSION
     entry = on_disk["artifacts"][0]["files"][0]
     assert entry["transport"] is None
     assert entry["client_versions"] is None

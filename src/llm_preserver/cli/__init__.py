@@ -1,4 +1,4 @@
-"""Typer CLI package: init, status, show, pull, discover, verify, remove, views, sources, pair.
+"""Typer CLI package: every command (init, status, show, pull, ..., pair, admit).
 
 Split from a single ``cli.py`` at the 300-line rule. The public API is
 unchanged: ``app`` (the Typer application, also the console-script
@@ -10,6 +10,7 @@ time).
 from llm_preserver.hub import HubClient
 
 from . import (  # noqa: F401  (importing registers the commands)
+    admit_cmd,
     archive_cmds,
     discover_cmd,
     migrate_cmd,

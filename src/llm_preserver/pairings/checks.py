@@ -15,6 +15,7 @@ import stat
 from pathlib import Path
 
 from llm_preserver.envelope import redact_userinfo
+from llm_preserver.records import FileEntry
 
 from .commits import CheckedCommit, check_commits
 from .inputs import RecordBook, ResolvedFile, resolve_file, split_file_arg
@@ -28,6 +29,7 @@ __all__ = [
     "PairingRefusedError",
     "Problem",
     "check_commits",
+    "check_entry_on_disk",
     "check_files",
     "check_on_disk",
     "check_secrets",
@@ -96,10 +98,8 @@ def _check_primary(
 def check_on_disk(found: ResolvedFile, findings: Findings) -> None:
     """Check ``found`` is on disk as its record says: a regular file of its size.
 
-    A record entry with no SHA-256 is an input problem (code 2); a file
-    that is missing, cannot be stat'ed, is not a regular file, or has a
-    size other than the recorded one is code 5. The bytes are not
-    re-hashed; ``verify`` does that.
+    A record entry with no SHA-256 is an input problem (code 2); the
+    on-disk checks are :func:`check_entry_on_disk`'s.
 
     Args:
         found: The resolved file and its record entry.
@@ -113,60 +113,90 @@ def check_on_disk(found: ResolvedFile, findings: Findings) -> None:
             "pair a file the record hashes (`show MODEL_ID` lists them)",
         )
         return
-    path = found.model_dir / found.path
+    check_entry_on_disk(found.text, found.entry, found.model_dir / found.path, findings)
+
+
+def check_entry_on_disk(text: str, entry: FileEntry, path: Path, findings: Findings) -> None:
+    """Check the archived file at ``path`` against its record ``entry``.
+
+    A file that is missing, cannot be stat'ed, is not a regular file, or
+    has a size other than the recorded one is code 5. The bytes are not
+    re-hashed; ``verify`` does that. Shared by ``pair add`` and
+    ``admit`` (spec 0036 criterion 3).
+
+    Args:
+        text: The argument that named the file (for the problem report).
+        entry: The record's entry for it.
+        path: Where it is archived.
+        findings: Where problems are collected.
+    """
     try:
         info = path.lstat()
     except FileNotFoundError:
-        findings.add(5, found.text, f"the record lists it but {path} is missing")
+        findings.add(5, text, f"the record lists it but {path} is missing")
         return
     except OSError as exc:
-        findings.add(5, found.text, f"cannot stat {path}: {exc.strerror or exc}")
+        findings.add(5, text, f"cannot stat {path}: {exc.strerror or exc}")
         return
     if not stat.S_ISREG(info.st_mode):
-        findings.add(5, found.text, f"{path} is not a regular file")
-    elif found.entry.size is not None and info.st_size != found.entry.size:
-        findings.add(
-            5,
-            found.text,
-            f"{path} is {info.st_size} bytes but its record says {found.entry.size}",
-        )
+        findings.add(5, text, f"{path} is not a regular file")
+    elif entry.size is not None and info.st_size != entry.size:
+        findings.add(5, text, f"{path} is {info.st_size} bytes but its record says {entry.size}")
 
 
 def read_launch(
-    launch: str | None, launch_file: Path | None, findings: Findings
+    launch: str | None,
+    launch_file: Path | None,
+    findings: Findings,
+    *,
+    flag: str = "--launch",
+    file_flag: str = "--launch-file",
+    file_label: str | None = None,
 ) -> tuple[str | None, list[tuple[str, str | None]]]:
-    """The launch line to record, and every launch text to scan for secrets.
+    """The verbatim text to record, and every text to scan for secrets.
 
-    The launch line is ``--launch`` verbatim, or ``--launch-file``'s text
+    The text is ``flag``'s value verbatim, or ``file_flag``'s file text
     with its bytes kept verbatim except one trailing newline. Given
     both, the run is refused, but both texts are still scanned so a
-    secret in either is reported in the same run.
+    secret in either is reported in the same run. ``pair add`` reads its
+    launch line here and ``admit`` its command (``--command`` /
+    ``--command-file``, spec 0036 criterion 5).
+
+    Args:
+        launch: ``flag``'s value.
+        launch_file: ``file_flag``'s file.
+        findings: Where problems are collected.
+        flag: The text flag's name, for problem reports.
+        file_flag: The file flag's name, for problem reports.
+        file_label: How problems and secret hits name the file; its
+            path when None.
 
     Returns:
-        ``(launch line, [(input name, text), ...])``; the launch line is
-        None when none was given or it is refused.
+        ``(text, [(input name, text), ...])``; the text is None when
+        none was given or it is refused.
     """
-    file_text = _read_launch_file(launch_file, findings) if launch_file is not None else None
-    scanned: list[tuple[str, str | None]] = [("--launch", launch)]
+    label = file_label if file_label is not None else str(launch_file)
+    file_text = _read_launch_file(launch_file, label, findings) if launch_file is not None else None
+    scanned: list[tuple[str, str | None]] = [(flag, launch)]
     if launch_file is not None:
-        scanned.append((str(launch_file), file_text))
+        scanned.append((label, file_text))
     if launch is not None and launch_file is not None:
-        findings.add(2, "--launch-file", "give --launch or --launch-file, not both")
+        findings.add(2, file_flag, f"give {flag} or {file_flag}, not both")
         return None, scanned
     return (file_text if launch_file is not None else launch), scanned
 
 
-def _read_launch_file(launch_file: Path, findings: Findings) -> str | None:
+def _read_launch_file(launch_file: Path, label: str, findings: Findings) -> str | None:
     try:
         if launch_file.stat().st_size > MAX_LAUNCH_FILE_BYTES:
-            findings.add(2, str(launch_file), f"larger than {MAX_LAUNCH_FILE_BYTES} bytes")
+            findings.add(2, label, f"larger than {MAX_LAUNCH_FILE_BYTES} bytes")
             return None
         text = launch_file.read_bytes().decode("utf-8")
     except OSError as exc:
-        findings.add(2, str(launch_file), f"cannot read it: {exc.strerror or exc}")
+        findings.add(2, label, f"cannot read it: {exc.strerror or exc}")
         return None
     except UnicodeDecodeError:
-        findings.add(2, str(launch_file), "not UTF-8 text")
+        findings.add(2, label, "not UTF-8 text")
         return None
     return text.removesuffix("\n")
 

@@ -15,6 +15,7 @@ from llm_preserver.archive_marker import (
     LAYOUT_VERSION,
     MARKER_FILENAME,
     SCHEMA_VERSION,
+    SOURCES_MARKER_VERSION,
     ArchiveError,
     is_archive,
     require_archive,
@@ -41,12 +42,15 @@ __all__ = [
     "inventory",
     "is_archive",
     "iter_model_dirs",
+    "real_subdirs",
     "require_archive",
     "require_readable_archive",
     "set_schema_version",
 ]
 
 SKELETON_DIRS = ("models", "runtimes", "manifests")
+PRODUCED_PREFIX = "@"
+"""The first character of a produced id's namespace directory (spec 0036)."""
 
 
 @dataclass
@@ -85,7 +89,7 @@ class ModelSummary:
     base_model: str | None = None
 
 
-def init_archive(path: Path, *, schema_version: int = SCHEMA_VERSION) -> None:
+def init_archive(path: Path, *, schema_version: int = SOURCES_MARKER_VERSION) -> None:
     """Initialize (or idempotently revisit) an archive at ``path``.
 
     Creates the skeleton (``models/``, ``runtimes/``, ``manifests/``)
@@ -96,7 +100,9 @@ def init_archive(path: Path, *, schema_version: int = SCHEMA_VERSION) -> None:
 
     Args:
         path: Archive root; created if it does not exist.
-        schema_version: The marker a *new* archive gets. ``migrate
+        schema_version: The marker a *new* archive gets: 3 by default,
+            because a fresh archive holds no produced versions (spec
+            0036 criterion 16 keeps those bytes unchanged). ``migrate
             --to`` passes :data:`LAYOUT_VERSION`, because its copy holds
             ``models/`` only (spec 0031 criterion 6a).
 
@@ -140,8 +146,12 @@ def _summarize_record(model_id: str, record: ModelRecord) -> ModelSummary:
     )
 
 
-def _summarize_model_dir(model_dir: Path, model_id: str) -> ModelSummary:
-    """Build the summary for one ``models/<creator>/<model>`` directory."""
+def summarize_model_dir(model_dir: Path, model_id: str) -> ModelSummary:
+    """Build the summary for one directory holding a model record.
+
+    A hub model's ``models/<creator>/<model>``, or a produced version's
+    ``models/@NAMESPACE/NAME/v<N>`` (spec 0036), labelled ``model_id``.
+    """
     if not (model_dir / RECORD_FILENAME).is_file():
         return ModelSummary(model_id=model_id, missing_record=True)
     try:
@@ -163,6 +173,9 @@ def iter_model_dirs(root: Path) -> list[tuple[str, Path]]:
 
     The one defensive walk of ``models/`` — shared by ``inventory``
     and verify (spec 0009) so the symlink refusals cannot drift apart.
+    A creator directory named ``@...`` holds produced versions (spec
+    0036), not hub models, and is skipped: code that splits an id as
+    ``<owner>/<repo>`` never sees one.
 
     Args:
         root: The archive root.
@@ -183,8 +196,9 @@ def iter_model_dirs(root: Path) -> list[tuple[str, Path]]:
         return []
     return [
         (f"{creator_dir.name}/{model_dir.name}", model_dir)
-        for creator_dir in sorted(_real_subdirs(models_root))
-        for model_dir in sorted(_real_subdirs(creator_dir))
+        for creator_dir in sorted(real_subdirs(models_root))
+        if not creator_dir.name.startswith(PRODUCED_PREFIX)
+        for model_dir in sorted(real_subdirs(creator_dir))
     ]
 
 
@@ -207,11 +221,11 @@ def inventory(root: Path) -> list[ModelSummary]:
             the host).
     """
     return [
-        _summarize_model_dir(model_dir, model_id) for model_id, model_dir in iter_model_dirs(root)
+        summarize_model_dir(model_dir, model_id) for model_id, model_dir in iter_model_dirs(root)
     ]
 
 
-def _real_subdirs(parent: Path) -> list[Path]:
+def real_subdirs(parent: Path) -> list[Path]:
     """List real (non-symlink) subdirectories of ``parent``.
 
     Symlinked "model directories" could point anywhere on the host, so

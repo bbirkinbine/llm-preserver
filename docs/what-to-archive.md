@@ -157,6 +157,10 @@ the upstream
 [`tools/quantize/README.md`](https://github.com/ggml-org/llama.cpp/blob/master/tools/quantize/README.md)
 as the current authority and the above as the shape of the pipeline.
 
+To keep a quant you made this way in the archive, with a recipe naming
+the archived input, the `llama.cpp` commit, and the command, use
+`admit` (see [`cli.md`](cli.md#admit--archive-a-model-you-made-with-its-recipe)).
+
 Formats outside the GGUF family — FP8 for vLLM or TensorRT-LLM, for
 instance — go through their own toolchains, but they start from the
 same place: the full-precision safetensors. The shopping list does not

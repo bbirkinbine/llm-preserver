@@ -46,6 +46,26 @@ def echo_copy_scope(archive_root: Path, dest: Path, repos: list[str]) -> None:
         f"copying {len(selected)} model {noun} ({human_size(total)}) into {dest} "
         "— the source archive is not modified"
     )
+    if not repos:
+        _echo_produced_skips(archive_root)
+
+
+def _echo_produced_skips(archive_root: Path) -> None:
+    """Name each produced id ``--to`` leaves out, so none is dropped silently.
+
+    Produced versions (spec 0036) are already in the current layout, and
+    the copy is a layout-2 archive, which cannot hold them.
+    """
+    from llm_preserver.produced.ids import produced_ids
+
+    for produced_id in produced_ids(archive_root):
+        typer.echo(
+            clean_text(
+                f"{produced_id}: not copied (produced versions are already in the current "
+                "layout, and a layout-2 copy cannot hold them)",
+                single_line=True,
+            )
+        )
 
 
 def echo_plan(plan: MigratePlan, archive_root: Path, view_dests: list[Path]) -> None:
