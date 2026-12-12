@@ -2269,7 +2269,10 @@ refuses) stop the run at once at exit 1.
 **Free the GPUs first.** The test loads the model like any other run,
 so it needs the memory the route's running service holds. Stop that
 service before the test and start it again afterwards; the tool never
-stops, starts, or frees anything.
+stops, starts, or frees anything. A service that loads models on
+demand may hold nothing while idle: check the GPUs' memory use
+(`nvidia-smi`) first, and stop only what holds the GPUs the test
+needs.
 
 ### The test sandbox
 
@@ -2472,6 +2475,48 @@ Notes on the example:
   load is reported by the script's message rather than as a timeout.
 - The `trap` stops the server on every exit; the sandbox ends any
   process left over in any case.
+
+#### Engines that run from a container image
+
+A route whose service starts the engine with `docker run` (or podman)
+cannot be tested that way. The sandbox hides the container daemon's
+socket ([above](#the-test-sandbox)), because a container the daemon
+starts would run outside the sandbox, with the network. Copy the
+engine out of the image once and run it directly instead. For a
+llama.cpp CUDA server image:
+
+```bash
+img=ghcr.io/ggml-org/llama.cpp@sha256:<digest>   # the digest the route runs
+dest=~/engines/llama.cpp-<build>
+mkdir -p "$dest"
+cid=$(docker create --pull=never "$img")
+docker cp "$cid:/app" "$dest/app"                          # llama-server and its libggml libraries
+docker cp -L "$cid:/usr/local/cuda/lib64" "$dest/cuda-lib64"  # the image's CUDA runtime
+docker rm "$cid"
+LD_LIBRARY_PATH="$dest/app:$dest/cuda-lib64" "$dest/app/llama-server" --version
+```
+
+The paths are the ones `docker image inspect` reported for the
+llama.cpp CUDA server image at build 11552 (2026-12-12): entrypoint
+`/app/llama-server`, and `LD_LIBRARY_PATH=/usr/local/cuda/lib64`.
+Check them in the image you copy from. `-L` follows the image's
+`/usr/local/cuda` symlink, so the libraries are copied, not the link.
+In the test script, export the same `LD_LIBRARY_PATH` and set
+`LLAMA_SERVER="$dest/app/llama-server"`. The GPU driver itself comes
+from the host, which the sandbox leaves visible; it must be at least
+as new as the image's CUDA runtime needs.
+
+- **Check the version line before trusting a pass.** `--version`
+  prints the build number and commit; it should name the pairing's
+  engine commit. The tool does not check it ([What a pass
+  shows](#what-a-pass-shows)).
+- **The copy is outside the archive.** The result records the script,
+  which names the copy's path, but not the copy itself. A later
+  re-run needs the copy, or the image, again.
+- **A smaller run is still a test of the pairing.** The route's
+  service may use a long context and many slots; a test can load the
+  same files with a short `--ctx-size` on the same GPUs, which needs
+  less memory and loads faster.
 
 ### Test results
 

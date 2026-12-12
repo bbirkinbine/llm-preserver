@@ -1072,6 +1072,13 @@ is in `AGENTS.md`.
   - **`test_control_one_second_reads_burst` fails 3 of 4 runs on the
     Linux host** on its own, untouched by this branch; the TODO item
     for it is worth raising.
+  After merge (2026-12-12): the first real `pair test` passed on the
+  owner's archive, a 27B GGUF route on two 24GB GPUs, in about two
+  minutes; no service had to stop, since the on-demand gateway held
+  nothing. The route runs llama.cpp from a container image, which the
+  sandbox cannot start, so the test ran `llama-server` copied out of
+  the pinned image; `docs/cli.md` now shows how, and TODO.md records
+  that the copy lives outside the archive.
 - **Session 38 (2026-12-10 to 12-11, PRs #92, #93): spec 0033
   pairings, ADR 0004 follow-on 2.** PR #92 made an archived source's
   `HEAD` follow the upstream default branch (live use: `git log` in a

@@ -270,8 +270,8 @@ queue entry did **not** make the spec and stay open here:
   passing result makes the pairing `proven`, shown by `status`,
   `show` and `pair list`. Closes the "Offline load test" item (ADR
   0004 follow-on 3) and the superseded "Smoke test" item. Linux with
-  `bwrap` only. A `pair test` against a real pairing on a real archive
-  is the owed live check.
+  `bwrap` only. The first real run passed on the owner's archive
+  (2026-12-12), leaving one pairing `proven`.
 
 - 0034 Source upkeep (PR #94): `sources sync` records a failed sync
   (`last_sync_failure`) and `status`, `sources list`, and `show` say
@@ -293,7 +293,7 @@ queue entry did **not** make the spec and stay open here:
   `verify` checks them; `status` (with `--models` / `--engines`) and
   `show` report coverage of models and engine sources. `--patch`,
   `--dirty`, and `--copy` were cut to a future spec. The first real
-  pairing on the owner's archive is owed.
+  pairings were recorded on the owner's archive (2026-12-11).
 - PR #92: an archived source's `HEAD` follows the upstream default
   branch, so `git log` works inside it; `docs/cli.md` gains "Using an
   archived source".
@@ -765,6 +765,16 @@ queue entry did **not** make the spec and stay open here:
   file (`pair add` refused it at exit 2, as it should). Document that
   matching should use only payload paths, or have `pair add` name the
   record file in its refusal.
+- [ ] **A tested engine is not in the archive** (first real `pair
+  test`, 2026-12-12): a route that starts its engine from a container
+  image (2 of the owner's 25 pairings) cannot be tested as launched,
+  since the sandbox hides the container daemon, so the test runs a copy
+  taken out of the image (`docs/cli.md`, "Engines that run from a
+  container image"). For every pairing, the binary a test ran is kept
+  nowhere in the archive: a re-run from the archive alone means
+  building the engine again from the archived source at the pinned
+  commit. Candidate: admit the tested engine build as a produced
+  artifact (ADR 0006) that a test script can name.
 - [ ] **`pull --replace` of a paired file** (spec 0033, 2026-12-11):
   the old bytes survive as a superseded copy, which keeps the pairing
   verifiable, but nothing tells the user the replace moved a paired
