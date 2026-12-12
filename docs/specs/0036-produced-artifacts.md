@@ -1,6 +1,6 @@
 # 0036 — Produced Artifacts: Admit Models You Made
 
-**Status:** shipping
+**Status:** shipped (PR #97)
 **Last updated:** 2026-12-12
 **Depends on:** 0031, 0033
 
@@ -587,7 +587,14 @@ live-staging detection was half tested. No regressions found in
 `pull_claim.py` changes. Fixes run test-first in one agent (small,
 contained); decisions logged below.
 
-(Later pass entries are appended here.)
+**Review round 2 fixed and close-out (2026-12-12).** Tool schema stamp
+out of the identity; OS metadata files are `verify` notes; every
+already-admitted result puts `verify --repo` in `next`; admit interrupt
+text; dead-holder and other-host staging tests. Final gate: lint,
+format, mypy (also linux), deps clean; 3969 passed, 15 skipped. Brian
+reconciled all 16 unattended decisions as kept and approved the
+commit, push, and PR (#97). Owed after merge: upgrade every host, then
+the first real `admit` (it raises the archive marker to 4).
 
 ## Standing decisions
 

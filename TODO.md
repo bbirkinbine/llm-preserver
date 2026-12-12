@@ -269,6 +269,16 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0036 Produced artifacts, first half (PR #97): `admit @NS/NAME`
+  archives a model the owner made as an immutable version under
+  `models/@NS/NAME/v<N>/`, with a recipe naming archived inputs, the
+  pinned tool commit, the command, configs, and hashed auxiliary
+  inputs; identical re-admission is a no-op. The first `admit` raises
+  the archive marker to 4 (older tools refuse the archive); record
+  schema 7. `status`, `show`, `verify` read versions; `pull` refuses
+  `@` ids; `remove` guards recipe inputs and removes whole versions.
+  Version 0.3.0. Owed: upgrade every host, then the first real `admit`.
+
 - 0035 Pair test (PR #95): `pair test` runs a declared script once
   under bubblewrap (loopback only, archive read-only, listed host
   daemon sockets hidden), matches stdout against one rule, and writes

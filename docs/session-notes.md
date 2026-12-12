@@ -1041,6 +1041,27 @@ is in `AGENTS.md`.
     EXL3 service ran a different engine than the one assumed.
   Owed: upgrade the tool on both hosts after merge; spec 0035
   (`pair test`).
+- **Session 41 (2026-12-12, PRs #96, #97): docs follow-up and spec 0036
+  produced artifacts.** PR #96 documented testing container-launched
+  engines with `pair test`. Spec 0036 ran unattended under Brian's
+  standing consent: the orchestrator approved spec and plan on its own
+  recommendations and logged 16 decisions, which Brian then kept.
+  `admit` archives owner-made models as immutable `@NS/NAME/v<N>`
+  versions with a checked recipe; the first `admit` raises the archive
+  marker to 4. Hard-won facts:
+  - **ADR 0006 is about models, not engine builds.** A recipe needs
+    archived model inputs, and ADR 0004's boundary keeps binaries and
+    images out; a tested engine is rebuilt from archived source.
+  - **Identity must ignore stamps that change on re-save.** Reference
+    `target_schema_version` and copied license text made an identical
+    re-admission write a duplicate version after a record re-save; it
+    took two review rounds to catch every stamp, the tool's included.
+  - **Admit limits must not exceed reader limits.** A 1 MiB config
+    passed `admit` and then failed the 1,000,000-byte metadata reader,
+    which would have made `remove` fail closed archive-wide.
+  - **Finder writes `.DS_Store` into browsed shares**, so strict
+    "unrecorded is drift" inside an immutable version needs an OS
+    metadata exception.
 - **Session 40 (2026-12-11, PR #95): spec 0035 pair test.** Before
   the spec, the owner's archive gained more engine sources and pairings
   on every route the hosts serve, which showed two gaps now in TODO.md
