@@ -12,7 +12,14 @@ rule where it matters: on the server's side of the socket.
 
 The server shrinks its send buffer (``SO_SNDBUF``) so a write returns
 only once the bytes are on their way, and logs the time of every 16 KiB
-block it writes. The reader is the installed client's own ``http_get``
+block it writes. The client pins its receive buffer (``SO_RCVBUF``) as
+well: Linux otherwise grows it toward ``tcp_rmem``'s maximum (32 MiB on
+one host), so the server can hand most of the body to the client's
+kernel without waiting on the reader, and the send log stops showing the
+reader's pacing. Unpinned, the positive control below failed 8 of 20
+runs on Linux (2026-12-12), both at its quarter-of-the-body guard and at
+the burst bound; pinned at 64 KiB it passed 20 of 20, as did the main
+test. The reader is the installed client's own ``http_get``
 through the real capped bar class (``download_bar_class`` over
 ``make_throttle``) on ``time.monotonic`` and ``time.sleep``, with the
 client read size set by ``chunk_size_for`` exactly as a capped
@@ -47,6 +54,7 @@ MIB = 1024 * 1024
 RATE = 2 * MIB
 BLOCK = 16 * 1024
 SNDBUF = 16 * 1024
+RCVBUF = 64 * 1024
 SKIP = 0.5  # initial kernel buffer fill
 WINDOW = 0.1
 MAX_WINDOW_MULTIPLE = 3.0
@@ -101,7 +109,8 @@ def send_log() -> Iterator[tuple[_SendLog, str]]:
 def bare_session() -> Iterator[None]:
     # Private read: restore whatever factory was installed, not an assumed default.
     previous = hf_http._GLOBAL_CLIENT_FACTORY
-    set_client_factory(lambda: httpx.Client(trust_env=False, timeout=30))
+    transport = httpx.HTTPTransport(socket_options=[(socket.SOL_SOCKET, socket.SO_RCVBUF, RCVBUF)])
+    set_client_factory(lambda: httpx.Client(transport=transport, trust_env=False, timeout=30))
     try:
         yield
     finally:

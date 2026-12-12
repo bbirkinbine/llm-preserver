@@ -49,24 +49,6 @@ Check items off as they ship; update when priorities shift.
   `core.gitProxy`) on every call. Reproduction scripts were in the
   session scratchpad, not the repo.
 
-- [ ] **Flaky `test_control_one_second_reads_burst`** (found
-  2026-12-10; spec 0028 `--max-rate`). The positive control in
-  `tests/test_hf_rate_burst.py` failed on CI twice the same day, on
-  `main` at `af1e5ee` and on PR #87's first run, and passed on re-run
-  both times. The burst assertion did not fail; the guard before it
-  did: `sum(windows.values()) >= len(log.body) // 4` needs at least a
-  quarter of the 3.5 MiB body sent after the 0.5 s `SKIP`, and got
-  688 KiB and 816 KiB against 896 KiB. The cap itself is not implicated:
-  the main 100 ms test has not failed. Likely cause, not yet
-  confirmed: the server pins its send buffer (`SO_SNDBUF`) but nothing
-  constrains the client's receive buffer, which Linux autotunes, so on
-  some runners more of the body lands inside the skipped half-second.
-  Reproduce in a Linux container first (the module docstring records
-  its original measurements from a `python:3.12` container), then pin
-  the client's receive buffer through the httpx transport's socket
-  options in the harness. Rejected: a larger body (slower every run,
-  margin still machine-dependent) and a lower guard (the guard exists
-  to stop the control passing with too little data to judge).
 - [ ] **`compose_replace_hint`'s `glob.escape` is unpinned** (found
   2026-11-29 by a spec 0028 mutation run; predates 0028). Replacing
   `glob.escape(hub_path)` with `hub_path` in
