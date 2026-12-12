@@ -5,6 +5,8 @@ archive on local disk only. ``show`` lives in
 :mod:`llm_preserver.cli.show_cmd` and is registered here; the status
 table's pairing column and engine-sources section live in
 :mod:`llm_preserver.cli.status_sources` (spec 0033 criteria 8, 8a).
+Produced versions (spec 0036) follow the hub models in the same table,
+one row each, labelled ``@NAMESPACE/NAME v<N>``.
 """
 
 import os
@@ -24,6 +26,7 @@ from llm_preserver.cli.show_cmd import show
 from llm_preserver.cli.status_sources import engine_section, pairing_cell, read_pairings
 from llm_preserver.lineage import group_by_lineage
 from llm_preserver.pairings.index import PairingIndex
+from llm_preserver.produced.walk import produced_summaries
 from llm_preserver.pull_preflight import human_size
 from llm_preserver.render import clean_text
 
@@ -96,12 +99,13 @@ def status(path: ArchivePath, models: ModelsOnly = False, engines: EnginesOnly =
     try:
         require_readable_archive(path)
         summaries = inventory(path) if show_models else []
+        produced = produced_summaries(path) if show_models else []
     except ArchiveError as exc:
         raise fail(str(exc)) from exc
     index, note = read_pairings(path)
     if show_models:
-        if summaries:
-            for line in _model_table(summaries, index):
+        if summaries or produced:
+            for line in _model_table(summaries, produced, index):
                 typer.echo(line)
         else:
             typer.echo("archive is empty (no models)")
@@ -119,8 +123,10 @@ def status(path: ArchivePath, models: ModelsOnly = False, engines: EnginesOnly =
         typer.echo("no engine sources (this archive has no sources/)")
 
 
-def _model_table(summaries: list[ModelSummary], index: PairingIndex | None) -> list[str]:
-    """The aligned model table, one row per model plus not-archived bases."""
+def _model_table(
+    summaries: list[ModelSummary], produced: list[ModelSummary], index: PairingIndex | None
+) -> list[str]:
+    """The aligned model table: one row per model, not-archived bases, then produced versions."""
     # Grouped by declared lineage (spec 0017 criterion 7): ADR 0003
     # made every repo its own directory, so the relationship a nested
     # path used to state has to be stated here instead. A base the
@@ -145,6 +151,19 @@ def _model_table(summaries: list[ModelSummary], index: PairingIndex | None) -> l
                 pairing_cell(index, summary.model_id),
             )
         )
+    # A produced version's pairing cell is "-": pairings of produced
+    # artifacts are spec 0037's.
+    rows += [
+        (
+            clean_text(summary.model_id, single_line=True),
+            ",".join(summary.formats) or "-",
+            ",".join(summary.roles) or _roleless_cell(summary),
+            human_size(summary.total_size),
+            _completeness(summary),
+            "-",
+        )
+        for summary in produced
+    ]
     header = ("model", "formats", "roles", "size", "completeness", "pairing")
     widths = [max(len(row[i]) for row in [header, *rows]) for i in range(len(header))]
     return [

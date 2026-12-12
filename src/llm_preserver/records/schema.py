@@ -27,6 +27,7 @@ from llm_preserver.records.common import (
     _PreservingModel,
 )
 from llm_preserver.records.file_entry import ClientVersions, FileEntry, Transport
+from llm_preserver.records.produced_info import ProducedInfo
 
 __all__ = [
     "ID_COMPONENT_RE",
@@ -42,13 +43,18 @@ __all__ = [
     "FileEntry",
     "FileSource",
     "ModelRecord",
+    "ProducedInfo",
     "Provenance",
     "Role",
     "Transport",
 ]
 
-RECORD_SCHEMA_VERSION = 6
-"""Schema v6 (spec 0030): ``FileEntry.transport`` and ``client_versions``
+RECORD_SCHEMA_VERSION = 7
+"""Schema v7 (spec 0036): ``produced`` provenance and the
+``ModelRecord.produced`` version block of a produced version's record;
+hub records carry ``produced: null``. A v6 tool still loads a hub record
+(extras are preserved) and flags it as newer.
+v6 (spec 0030): ``FileEntry.transport`` and ``client_versions``
 record how each newly fetched file's bytes were requested and with which
 client stack. A v5 tool still loads such a record (extras are preserved)
 and flags it as newer.
@@ -173,6 +179,8 @@ class ModelRecord(_PreservingModel):
             the three origins stay distinguishable. None whenever
             ``base_model`` is None.
         artifacts: Every archived form of the model.
+        produced: For a produced version's record (spec 0036), its
+            version number and recipe SHA-256; None for a hub model.
     """
 
     record_schema_version: int = RECORD_SCHEMA_VERSION
@@ -188,6 +196,7 @@ class ModelRecord(_PreservingModel):
     base_model: str | None = None
     base_model_source: BaseModelSource | None = None
     artifacts: list[ArtifactEntry] = Field(default_factory=list)
+    produced: ProducedInfo | None = None
 
     @model_validator(mode="after")
     def _check_lineage(self) -> "ModelRecord":

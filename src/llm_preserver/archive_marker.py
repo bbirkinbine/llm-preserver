@@ -18,7 +18,10 @@ model; 2 (spec 0017, ADR 0003) is one directory per source repo, the
 ``models/`` layout version; 3 (spec 0031) adds ``sources/`` and is
 written the first time a command writes there, with
 ``min_reader_version`` 2 because nothing a marker-2 reader looks at
-changes.
+changes; 4 (spec 0036) adds produced versions under ``models/@NS/NAME/``
+and is written by the first ``admit``, with ``min_reader_version`` 4,
+because a reader that does not know ``@`` directories would misread
+them as hub models.
 """
 
 import json
@@ -26,8 +29,15 @@ from pathlib import Path
 
 from llm_preserver.records import MAX_METADATA_BYTES
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 """The newest archive schema this tool reads and writes."""
+
+SOURCES_MARKER_VERSION = 3
+"""The marker the first write under ``sources/`` raises to (spec 0031);
+also what ``init`` writes for a new archive."""
+
+PRODUCED_MARKER_VERSION = 4
+"""The marker the first ``admit`` raises to (spec 0036 criterion 16)."""
 
 LAYOUT_VERSION = 2
 """The ``models/`` layout version (ADR 0003): what ``migrate`` converts to.
@@ -37,6 +47,16 @@ old archive never stamps the ``sources/`` bump."""
 
 SOURCES_MIN_READER_VERSION = 2
 """The ``min_reader_version`` a marker-3 archive carries."""
+
+MIN_READER_VERSIONS: dict[int, int] = {
+    SOURCES_MARKER_VERSION: SOURCES_MIN_READER_VERSION,
+    PRODUCED_MARKER_VERSION: PRODUCED_MARKER_VERSION,
+}
+"""The ``min_reader_version`` each marker carries, by ``schema_version``.
+
+Explicit per version, so adding a marker never changes the bytes an
+older one is written with. A version not listed (1, 2) is written
+without the field, exactly as the tools that introduced it wrote it."""
 
 MARKER_FILENAME = "archive.json"
 MARKER_TOOL = "llm-preserver"
@@ -57,13 +77,14 @@ class ArchiveNeedsMigrationError(ArchiveError):
 def marker_content(version: int) -> dict[str, object]:
     """The marker this tool writes for ``version``.
 
-    Markers below 3 are written exactly as the tools that introduced
-    them wrote them (no ``min_reader_version``), so an older tool sees
-    the same bytes it would have produced.
+    Each marker is written exactly as the tool that introduced it wrote
+    it (:data:`MIN_READER_VERSIONS`): markers below 3 carry no
+    ``min_reader_version``, so an older tool sees the same bytes it
+    would have produced.
     """
     content: dict[str, object] = {"tool": MARKER_TOOL, "schema_version": version}
-    if version >= SCHEMA_VERSION:
-        content["min_reader_version"] = SOURCES_MIN_READER_VERSION
+    if version in MIN_READER_VERSIONS:
+        content["min_reader_version"] = MIN_READER_VERSIONS[version]
     return content
 
 
@@ -199,7 +220,7 @@ def raise_marker_for_sources(root: Path) -> None:
 
     Called by every ``sources`` write, never by a ``--plan``. Writes
     ``{schema_version: 3, min_reader_version: 2}``; a marker already at
-    3 is left alone.
+    3 or above (a produced archive, marker 4) is left alone.
 
     Raises:
         ArchiveNeedsMigrationError: The archive is marker 1: its
@@ -208,9 +229,9 @@ def raise_marker_for_sources(root: Path) -> None:
             cannot be written.
     """
     current = require_sources_layout(root)
-    if current >= SCHEMA_VERSION:
+    if current >= SOURCES_MARKER_VERSION:
         return
-    write_marker(root, SCHEMA_VERSION)
+    write_marker(root, SOURCES_MARKER_VERSION)
 
 
 def require_sources_layout(root: Path) -> int:

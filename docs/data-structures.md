@@ -5,8 +5,9 @@ built on. This is the foundation layer (spec 0001, layout decided by
 ADR 0001 — `docs/adr/0001-model-storage.md`); every later feature —
 pull, verify, remove, runtime views (shipped — views at phase
 1, the Ollama adapter), engine sources (spec 0031), pairings (spec
-0033), the offline load test (`pair test`, spec 0035) — reads,
-writes, or deletes these same structures. Diagrams
+0033), the offline load test (`pair test`, spec 0035), produced
+artifacts (`admit`, spec 0036) — reads, writes, or deletes these same
+structures. Diagrams
 are Mermaid — GitHub and VS Code's markdown preview render them
 natively.
 
@@ -15,8 +16,10 @@ Source of truth for the schemas is the code
 `src/llm_preserver/records/file_entry.py`; `src/llm_preserver/archive.py`
 and `src/llm_preserver/archive_marker.py`; `src/llm_preserver/sources/models.py`
 and `src/llm_preserver/references.py`; `src/llm_preserver/pairings/models.py`
-and `src/llm_preserver/pairings/result_file.py`)
-and ADRs 0001 and 0004; this
+and `src/llm_preserver/pairings/result_file.py`;
+`src/llm_preserver/produced/recipe.py` and
+`src/llm_preserver/records/produced_info.py`)
+and ADRs 0001, 0004, and 0006; this
 document is a rendering of them. If they disagree,
 the code and ADR win — update this file.
 
@@ -41,6 +44,11 @@ graph TD
     ROOT --> MANIFESTS["manifests/<br/>derived archive-wide aggregates,<br/>regenerable, never authoritative<br/><i>(future specs)</i>"]
 
     MODELS --> CREATOR["&lt;owner&gt;/<br/>repo owner: Qwen, unsloth, ..."]
+    MODELS --> PRODNS["@&lt;namespace&gt;/&lt;name&gt;/<br/>models the owner made<br/>(spec 0036)"]
+    PRODNS --> VERSION["v&lt;N&gt;/<br/>one immutable version"]
+    VERSION --> VRECORD["model-record.json<br/>provenance produced"]
+    VERSION --> RECIPE["recipe/recipe.json<br/>+ recipe/configs/"]
+    VERSION --> VFMT["gguf/ hf-snapshot/ mlx/<br/>the outputs"]
     CREATOR --> MODEL["&lt;model&gt;/<br/>one logical model"]
 
     MODEL --> RECORD["model-record.json<br/><b>source of truth</b>"]
@@ -54,6 +62,8 @@ graph TD
     style MARKER fill:#e8f0fe,stroke:#4a76c9,color:#1a2b4a
     style SJSON fill:#e8f0fe,stroke:#4a76c9,color:#1a2b4a
     style PJSON fill:#e8f0fe,stroke:#4a76c9,color:#1a2b4a
+    style VRECORD fill:#e8f0fe,stroke:#4a76c9,color:#1a2b4a
+    style RECIPE fill:#e8f0fe,stroke:#4a76c9,color:#1a2b4a
 ```
 
 The same tree as it lands on disk (format subdirectories exist only for
@@ -61,7 +71,7 @@ formats archived):
 
 ```text
 <archive-root>/
-  archive.json                      # root marker: {"tool": "llm-preserver", "schema_version": 3, "min_reader_version": 2}
+  archive.json                      # root marker: {"tool": "llm-preserver", "schema_version": 3, "min_reader_version": 2}; 4 and 4 once a produced version exists
   models/
     <owner>/                        # the source repo's hub namespace
       <model>/                      # one dir per logical model
@@ -71,6 +81,16 @@ formats archived):
         gguf/                       # only the formats actually archived
         hf-snapshot/
         mlx/
+    @<namespace>/                   # produced artifacts (spec 0036); absent until the first admit
+      <name>/
+        v<N>/                       # one immutable version, N from 1
+          model-record.json         # schema 7: provenance "produced" + the produced block
+          MODEL-RECORD.md
+          manifest-sha256.txt       # outputs + model-record.json
+          recipe/
+            recipe.json             # how it was made; its SHA-256 is the version's identity
+            configs/                # files the command read, by base name
+          gguf/                     # the outputs, under known format directories
   sources/                          # engine source repos (spec 0031); absent until first used
     sources.json                    # declared repos and their pins: source of truth
     <host>/<owner>/<repo>.git/      # bare repo: every branch and tag, pins under refs/llm-preserver/
@@ -81,6 +101,7 @@ formats archived):
       tests/                        # pair test results (spec 0035); one file per run, never rewritten
   runtimes/                         # (planned) preserved runtime installers/builds
   manifests/                        # (planned) regenerable archive-wide aggregates
+  .staging/                         # pull staging, and admit-<pid>/ under @<namespace>/<name>/
 ```
 
 Two identity rules worth internalizing (ADR 0001, amended by ADR 0003):
@@ -110,7 +131,7 @@ a quantization), `FileEntry` one file of that artifact.
 ```mermaid
 classDiagram
     class ModelRecord {
-        record_schema_version : int, defaults to 6
+        record_schema_version : int, defaults to 7
         name : str
         hub_id : str
         roles : list~Role~ may be empty, first is primary
@@ -121,6 +142,13 @@ classDiagram
         context_length : int or None
         notes : str or None
         artifacts : list~ArtifactEntry~
+        produced : ProducedInfo or None, since v7
+    }
+
+    class ProducedInfo {
+        version : int, at least 1
+        recipe_sha256 : str, 64-hex
+        recipe_schema_version : int
     }
 
     class ArtifactEntry {
@@ -171,6 +199,7 @@ classDiagram
         verified
         hashed-locally
         unverified
+        produced
     }
 
     class FileSource {
@@ -180,6 +209,7 @@ classDiagram
     }
 
     ModelRecord "1" *-- "0..*" ArtifactEntry : artifacts
+    ModelRecord "1" *-- "0..1" ProducedInfo : produced
     ArtifactEntry "1" *-- "0..*" FileEntry : files
     ModelRecord ..> Role : roles
     ArtifactEntry ..> ArtifactFormat : format
@@ -193,11 +223,12 @@ Semantics that don't fit in a box:
 | --- | --- |
 | `roles` vs `capabilities` | `roles` is curator judgment ("why is this on the shelf") — a strict enum, first entry drives `status` grouping. It may be empty (schema v2): roles are judgment the tool never fabricates, so a freshly pulled model can carry none and groups under a "(no role)" bucket. `capabilities` is machine facts recorded from source metadata (`tools`, `vision`, ...) — free strings, because the vocabulary belongs to hubs/runtimes and will grow. |
 | `revision` | Full 40-hex commit hash only; a branch name is a moving pointer, not provenance, and fails validation. The artifact-level field tracks the most recent pull; each `FileEntry` also carries its own `revision` pin (schema v2), so a merged artifact never implies older files were resolved at a newer commit. |
-| `provenance` | `verified` = local SHA256 matched a hub-declared hash; `hashed-locally` (schema v2) = the hub published no hash to check against, so the file was hashed on download but not cross-checked; `unverified` = reserved; no command writes it. Its intended writer, cache import, was withdrawn 2026-11-05 (0000 non-goals); the value stays because removing it would be a schema change. Recorded per file (v2); an artifact is `verified` only when every file is. |
+| `provenance` | `verified` = local SHA256 matched a hub-declared hash; `hashed-locally` (schema v2) = the hub published no hash to check against, so the file was hashed on download but not cross-checked; `unverified` = reserved; no command writes it. Its intended writer, cache import, was withdrawn 2026-11-05 (0000 non-goals); the value stays because removing it would be a schema change. `produced` (schema v7, spec 0036) = a file the owner made, hashed by `admit` from its archived copy; there is no hub hash to check it against. Recorded per file (v2); an artifact is `verified` only when every file is. |
 | `FileEntry.source` | Internet Archive's original-vs-generated split: `original` files (weights, tokenizer, license) are sacred and never regenerable; `generated` files (`MODEL-RECORD.md`, future manifests) can be rebuilt from originals + record. Backup and recovery logic treat the classes differently. |
 | `FileEntry.path` | Upstream filename preserved verbatim (GGUF names encode quant type and shard position). Validated: relative, POSIX, no `..`, no backslashes or control characters — filenames are upstream-supplied and therefore untrusted. The three tool-owned root filenames (`model-record.json`, `MODEL-RECORD.md`, `manifest-sha256.txt`) are also reserved (spec 0010): a record may not name one as a payload path. |
 | `FileEntry.superseded_from` / `superseded_on` | Schema v5 (spec 0027). Set together on a copy that `--replace` or `--refresh-docs` moved aside to `<name>.superseded-YYYY-MM-DD` instead of discarding it: the path it used to occupy, and the UTC date of the replacement. `superseded_from` is checked by the same validator as `path` and may not equal it. A superseded entry keeps its original `sha256`, `size`, `provenance` and per-file `revision`, and stays in the artifact's `files`, so `verify`, the manifest and `remove` cover it unchanged. `status` leaves it out of the missing-checksum flag, and `views` never links it. |
 | `FileEntry.transport` / `client_versions` | Schema v6 (spec 0030, issue #85). How a newly fetched file's bytes were requested, and the client stack that fetched them (`{"huggingface_hub": "1.33.0", "hf_xet": "1.8.2"}`, `hf_xet` null when not installed). `transport` is `client-default` (the client chose Xet or plain HTTP inside the call, invisibly), `http` (the tool forced plain HTTP: a cap, `HF_HUB_DISABLE_XET`, or no `hf-xet`), or `http-fallback` (archived by the plain-HTTP retry after a SHA-256 mismatch). There is no `xet` value: the tool cannot observe it. Both are null for bytes from an earlier process (adopted, reused from staging, copied from the local client cache) and for every file archived before v6, and are never back-filled. Rendered as the `Transport` column of `MODEL-RECORD.md` and `show`. |
+| `produced` | Schema v7 (spec 0036). Set only in a produced version's record (`models/@<namespace>/<name>/v<N>/model-record.json`): the version number `N`, the SHA-256 of the version's `recipe/recipe.json`, and the recipe's `schema_version`. `null` on every hub record. A version's record also has `hub_id` set to the produced id, every artifact and file with provenance `produced`, `license: null` (the input licenses live in the recipe), and no roles. |
 | Nullable fields | "Unknown at this point in time", serialized as explicit `null` — never omitted — so a reader can tell "unknown" from "not part of this schema version". Schema evolution is add-a-field, never rename. |
 
 ### Example record
@@ -355,10 +386,10 @@ without the other misreading it.
 classDiagram
     class Reference {
         ref_version : int, currently 1
-        kind : commit or model-file
-        target : str, source repo URL, or owner/repo/path
+        kind : commit, model-file, or produced
+        target : str, source repo URL, a file, or @namespace/name/vN
         pin : str, 40-hex commit SHA, or 64-hex SHA-256
-        target_schema_version : int, sources.json or record schema
+        target_schema_version : int, sources.json, record, or recipe schema
     }
     class SourcePin {
         sha : str
@@ -384,19 +415,24 @@ classDiagram
     SourcePin "1" *-- "0..*" Reference : submodules
 ```
 
-Two kinds exist:
+Three kinds exist:
 
 | Kind | Introduced by | `target` | `pin` | `target_schema_version` |
 | --- | --- | --- | --- | --- |
 | `commit` | spec 0031 | The source repo's URL, as `sources.json` holds it | The full 40-hex commit SHA, lowercase | `sources.json`'s `schema_version` |
-| `model-file` | spec 0033 | `<owner>/<repo>/<path>`: an archived model id, then the file's path inside that model's directory (`acme/tiny-chat-GGUF/gguf/tiny-chat-Q4_K_M.gguf`). Id parts hold no `/`, so it splits unambiguously | The lowercase 64-hex SHA-256 the model's record held when the link was made | The record's `record_schema_version` |
+| `model-file` | spec 0033 | `<owner>/<repo>/<path>`: an archived model id, then the file's path inside that model's directory (`acme/tiny-chat-GGUF/gguf/tiny-chat-Q4_K_M.gguf`). Id parts hold no `/`, so it splits unambiguously. Since spec 0036 it may also name a file of a produced version, `@<namespace>/<name>/v<N>/<path>` (`@acme/tiny-chat-q4/v1/gguf/tiny-chat-Q4_K_M.gguf`); only recipes use that form so far, and a pairing refuses it until spec 0037 | The lowercase 64-hex SHA-256 the model's record held when the link was made | The record's `record_schema_version` |
+| `produced` | spec 0036 | One admitted version, `@<namespace>/<name>/v<N>` (`N` from 1, no leading zero) | The lowercase 64-hex SHA-256 of that version's `recipe/recipe.json` | That recipe's `schema_version` |
 
 A `model-file` reference pins the file's *bytes*, not its path. If
 `pull --replace` later puts new bytes at the path, the record keeps the
 old bytes as a superseded copy (spec 0027), and `verify` and `remove`
-find that copy by the pinned SHA-256. The `pairing` and `produced`
-kinds arrive with the specs that first use them, and are refused until
-then. `ref_version` stays 1: adding `model-file` changed no field.
+find that copy by the pinned SHA-256. A `produced` reference pins a
+version by its recipe, not only its number: removing the highest
+version frees its `N` for the next `admit`, and the recipe SHA-256
+keeps a reused number from being mistaken for the removed version. The
+`pairing` kind arrives with the spec that first uses it, and is refused
+until then. `ref_version` stays 1: adding `model-file` and `produced`
+changed no field.
 
 ## Pairings (`pairings/`)
 
@@ -597,6 +633,147 @@ empty name left by a crash mid-write) or that needs a newer reader
 counts toward nothing and is listed as unreadable, never as a
 failure. Entries starting with `.` are ignored.
 
+## Produced artifacts
+
+Spec 0036 (ADR 0006 follow-on 1, first half) lets the owner archive a
+model they made from archived ones (a quant, a merge, a fine-tune)
+with `admit`. The tool never produces anything; it records what was
+declared after checking every named input. A produced id is
+`@<namespace>/<name>`: both parts follow the hub id component rule,
+and the leading `@` keeps it apart from every hub id. An id differing
+from an archived one only by case is refused.
+
+```text
+models/
+  @<namespace>/
+    <name>/
+      v1/                           # one version per admission; never rewritten
+        model-record.json           # record schema 7, provenance "produced", the produced block
+        MODEL-RECORD.md             # generated from the JSON
+        manifest-sha256.txt         # sha256sum -c lines: the outputs and model-record.json
+        recipe/
+          recipe.json               # the recipe (canonical bytes, below)
+          configs/                  # each --config the command read, by base name
+        gguf/ | hf-snapshot/ | mlx/ # the outputs, copied in and locked a-w
+      v2/
+.staging/
+  @<namespace>/<name>/
+    .llm-preserver-pull.json        # the spec 0025 claim, held while an admit runs
+    admit-<pid>/                    # a version being assembled; left only by a killed run
+```
+
+`iter_model_dirs` skips every `@` directory, so code that splits an id
+as `<owner>/<repo>` never sees one; `status`, `show`, `verify`,
+`remove`, `migrate`, and `views` walk produced versions through
+`produced/walk.py`. Only real directories named `v<N>` (`N` from 1, no
+leading zero) count as versions. Anything else under `@<namespace>/`
+(a `v2 copy/`, a `v01/`, a symlink, a loose file, an id directory
+whose name breaks the id rule) is a stray, which `verify` reports as
+drift (`produced_strays`). A version is never changed: a
+different recipe or different output bytes make a new version, and a
+version leaves only through `remove @<namespace>/<name> --version N`,
+whole.
+
+### `recipe/recipe.json`
+
+How a version was made. It pins every input and names the tool, and
+holds no timestamp, version number, id, output list, or local path, so
+the same recipe always has the same bytes. A recipe for a quant made
+from an archived F16 GGUF with llama.cpp's `llama-quantize`:
+
+```json
+{
+  "aux": [
+    {
+      "name": "imatrix.dat",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4718592,
+      "stored": false
+    }
+  ],
+  "command": "llama-quantize --imatrix imatrix.dat tiny-chat-F16.gguf tiny-chat-Q4_K_M.gguf Q4_K_M",
+  "configs": [],
+  "inputs": [
+    {
+      "file": {
+        "kind": "model-file",
+        "pin": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "ref_version": 1,
+        "target": "acme/tiny-chat/gguf/tiny-chat-F16.gguf",
+        "target_schema_version": 7
+      },
+      "version": null
+    }
+  ],
+  "licenses": [
+    {
+      "license": "apache-2.0",
+      "model_id": "acme/tiny-chat",
+      "via": null
+    }
+  ],
+  "min_reader_version": 1,
+  "note": null,
+  "reproducible": "unknown",
+  "schema_version": 1,
+  "tool": {
+    "kind": "commit",
+    "pin": "0123456789abcdef0123456789abcdef01234567",
+    "ref_version": 1,
+    "target": "https://github.com/ggml-org/llama.cpp",
+    "target_schema_version": 2
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | The recipe format, `RECIPE_SCHEMA_VERSION = 1`. |
+| `min_reader_version` | The oldest format a reader must understand (ADR 0004 rule 12, the shared reader verdict); this tool writes 1. |
+| `inputs` | One entry per `--input`. `file` is a `model-file` [`Reference`](#reference-the-typed-pinned-cross-link) pinning the file's SHA-256 as its record held it. `version` is `null` for a hub model's file; for a file of a produced version it is a `produced` reference to that version, pinned by its recipe SHA-256. |
+| `tool` | A `commit` reference: the tool's declared source URL and full commit. `admit` pins the commit with `sources pin`, so a sync or gc never drops it. |
+| `command` | The command, verbatim, never parsed. |
+| `configs` | `{name, sha256}` per config file, stored under `recipe/configs/<name>`. |
+| `aux` | `{name, sha256, size, stored}` per auxiliary input (an imatrix, a calibration set). `stored` is always `false`: no copy is kept (ADR 0006 rule 3; storing one is spec 0037's). |
+| `reproducible` | `deterministic`, `nondeterministic`, or `unknown`: the owner's claim, recorded, never checked. |
+| `note` | Free text, verbatim, or `null`. |
+| `licenses` | `{model_id, license, via}` for every input model, the license as its record states it (`null` when it records none), carried and never judged (ADR 0006 rule 6). An input from a produced version carries that version's recipe licenses forward, each with `via` naming the version (`@<namespace>/<name>/v<N>`); the version itself adds no entry. |
+
+**Canonical bytes.** The file's bytes are exactly the canonical form:
+sorted-key, two-space-indented, ASCII-escaped JSON plus one newline
+(the `pairing.json` writer's form), with every list sorted (each item
+by its own JSON). **The SHA-256 of those bytes is the recipe's
+identity.** The version's record stores it in `produced.recipe_sha256`;
+the recipe does not contain its own hash. With `N`, it identifies the
+version.
+
+**"The same recipe" ignores record re-saves.** Re-admission is a no-op
+when a version has the same recipe content and the same output paths
+and hashes (the second run copies and writes nothing). The content is
+compared through `identity_sha256`: the canonical bytes with every
+reference's `target_schema_version` zeroed (each input's `file`, each
+input's `version`, and the `tool` commit) and `licenses` dropped,
+because these change when an input record is re-saved (a schema stamp,
+a respelled license) or a later tool stamps a newer `sources.json`
+format, without the pinned bytes changing. The stored recipe keeps
+every field, and `produced.recipe_sha256` stays the hash of the stored
+bytes.
+
+**Size limits.** A config is at most 1 MiB, both for `admit` and for
+every reader (`MAX_CONFIG_BYTES`). A `recipe.json` is read up to 8 MiB
+(`MAX_RECIPE_BYTES`), above the 1 MiB command limit with room for JSON
+escaping and a note, and `admit` refuses a recipe whose canonical bytes
+would exceed it. Records keep the 1,000,000-byte `MAX_METADATA_BYTES`.
+So every reader (`show`, `verify`, the `remove` recipe guard) reads
+whatever `admit` wrote.
+
+**Checked on read.** `verify` re-hashes `recipe/recipe.json` against the
+record and each config against the recipe, re-hashes every output, and
+checks that the manifest matches the record, that nothing unrecorded
+sits inside the version, that each input is still archived with its
+pinned SHA-256, and that the tool commit is still in `sources/`. Every
+finding is drift, because a version never changes.
+
 ## Version numbers and how the tool reacts
 
 The structures are versioned independently, and the tool reacts
@@ -604,12 +781,13 @@ differently to each:
 
 | Version | Lives in | Constant | On a *newer* value |
 | --- | --- | --- | --- |
-| Archive schema | `archive.json` → `schema_version` | `archive_marker.SCHEMA_VERSION = 3` | **Refuse writes.** `pull`, `discover`, `remove`, `migrate`, `init` on an existing archive, `sources add` / `sync` / `pin`, and `pair add` error and tell the user to upgrade. |
+| Archive schema | `archive.json` → `schema_version` | `archive_marker.SCHEMA_VERSION = 4` | **Refuse writes.** `pull`, `discover`, `remove`, `migrate`, `init` on an existing archive, `sources add` / `sync` / `pin`, `pair add`, `pair test`, and `admit` error and tell the user to upgrade. |
 | Minimum reader | `archive.json` → `min_reader_version` | (compared with `SCHEMA_VERSION`) | **Refuse reads.** `status`, `show`, `verify`, `views`, `sources list`, and `pair list` refuse only when this is newer than the tool. A marker without the field reads as `min_reader_version == schema_version`. |
-| Record schema | `model-record.json` → `record_schema_version` | `records.RECORD_SCHEMA_VERSION = 6` | **Flag, don't refuse.** `status` shows it in the completeness column; `show` warns on stderr but still renders. Read-only inspection stays useful. |
+| Record schema | `model-record.json` → `record_schema_version` | `records.RECORD_SCHEMA_VERSION = 7` | **Flag, don't refuse.** `status` shows it in the completeness column; `show` warns on stderr but still renders. Read-only inspection stays useful. |
 | Sources file | `sources/sources.json` → `schema_version` + `min_reader_version` | `sources.models.SOURCES_SCHEMA_VERSION = 2`, `SOURCES_MIN_READER_VERSION = 1` | **Read within reach, never write newer** (spec 0034). A newer file whose `min_reader_version` this tool meets is read by `status`, `show`, `sources list`, `verify`, and the pairing checks, ignoring unknown fields; `sources add` / `sync` / `pin` and `pair add` refuse it at exit 1 asking for an upgrade. Beyond `min_reader_version`, every command refuses it as newer. |
 | Pairing file | `pairings/.../pairing.json` → `schema_version` + `min_reader_version` | `pairings.models.PAIRING_SCHEMA_VERSION = 1` | **Read within reach, else report as newer** (spec 0034). Within reach, the pairing is read and its unknown fields ignored. Beyond it, `verify` exits 1 (5 if anything else drifted), `pair list` lists it as `newer`, `status` marks the model it is filed under `newer pairing`, and `remove` refuses (exit 1), since it cannot prove a file unreferenced. |
 | Test result | `pairings/.../tests/<stamp>.json` → `schema_version` + `min_reader_version` | `pairings.result_file.RESULT_SCHEMA_VERSION = 1` | **Read within reach, else count as unreadable** (spec 0035). Within reach, the result is read and its unknown fields ignored. Beyond it, the file counts toward nothing: `show` and `pair list` list it as unreadable, and it never makes a pairing `proven` or reads as a failure. |
+| Recipe | `models/@<namespace>/<name>/v<N>/recipe/recipe.json` → `schema_version` + `min_reader_version` | `produced.recipe.RECIPE_SCHEMA_VERSION = 1` | **Read within reach, else report as newer** (spec 0036). Within reach, the recipe is read and its unknown fields ignored. Beyond it, `verify` reports the version as newer, not checked, and exits 1 (5 if anything else drifted); `show` lists it as `newer, not shown`; `remove` refuses (exit 1) unless that version is the one being removed; `admit` stops on an input from it (exit 1, "upgrade llm-preserver"), as for a newer record. |
 | Reference | each `Reference` → `ref_version` | `references.REFERENCE_VERSION = 1` | Bumped when the link format changes. |
 
 **The writer rule for `min_reader_version`** (spec 0034, amending ADR
@@ -631,17 +809,28 @@ The archive marker's history:
 | 1 | spec 0001 | `{"tool": "llm-preserver", "schema_version": 1}` | Third-party artifacts grouped under the original model. |
 | 2 | spec 0017, ADR 0003 | `{"tool": "llm-preserver", "schema_version": 2}` | One directory per source repo: the `models/` layout version (`LAYOUT_VERSION = 2`). |
 | 3 | spec 0031 | `{"tool": "llm-preserver", "schema_version": 3, "min_reader_version": 2}` | Adds `sources/`. `min_reader_version` is 2 because nothing a marker-2 reader looks at changes. |
+| 4 | spec 0036 | `{"tool": "llm-preserver", "schema_version": 4, "min_reader_version": 4}` | Adds produced versions under `models/@<namespace>/<name>/`. `min_reader_version` is 4 because a reader that does not know `@` directories would misread them: `verify` would report each version directory as drift, and `migrate --to` would crash on the id. |
+
+Each marker carries the `min_reader_version` the tool that introduced
+it wrote, from an explicit table (`archive_marker.MIN_READER_VERSIONS =
+{3: 2, 4: 4}`); markers 1 and 2 carry none. Adding a marker never
+changes the bytes an older one is written with.
 
 When each is written:
 
-- `init` on a new archive writes 3.
+- `init` on a new archive writes 3 (`SOURCES_MARKER_VERSION`), not 4:
+  a new archive holds no produced versions.
 - A marker-2 archive is raised to 3 the first time a command writes
   `sources/` (never on `--plan`). Until then it stays 2, byte for byte.
+  A marker already at 3 or 4 is left alone.
+- A marker-2 or marker-3 archive is raised to 4 by the first `admit`,
+  just before the first version directory appears (never on `--plan`).
+  An archive with no produced versions keeps its marker bytes.
 - `migrate` raises a marker to `LAYOUT_VERSION` (2) and never further,
   and never lowers one. A new `migrate --to` destination is initialized
   at 2, since the copy holds `models/` only.
-- A `sources` write on a marker-1 archive is refused at exit 1 with
-  `migrate` as the next step.
+- A `sources` write or an `admit` on a marker-1 archive is refused at
+  exit 1 with `migrate` as the next step.
 - A full `verify` on an archive whose `schema_version` is newer than
   the tool leaves the `manifest-sha256.txt` sidecars alone and says so:
   a read must not write files in a format the tool may not know.
@@ -650,7 +839,10 @@ Tools released before marker 3 (`v0.1.0` and earlier) predate
 `min_reader_version` and refuse every command on a marker-3 archive.
 From marker 3 on, a later release can add structures while keeping
 `min_reader_version` at 3 or below, and this release can still read
-the result.
+the result. Marker 4 is the first to raise `min_reader_version` past
+that: tools released before spec 0036 (`v0.2.x` and earlier) refuse
+every command, reads included, on an archive holding produced
+versions, so every host that uses the archive upgrades.
 
 Schema v2 (spec 0003) widened v1: per-file `provenance` and
 `revision`, the `hashed-locally` provenance state, and optional-empty
@@ -659,7 +851,11 @@ optional field, a new enum value, a relaxed constraint), never a
 rename. v3 (spec 0017) added `base_model` and `base_model_source`; v4
 (issue #69) added the `diffusion`, `video` and `image` roles; v5
 (spec 0027) added `FileEntry.superseded_from` and `superseded_on`; v6
-(spec 0030) added `FileEntry.transport` and `client_versions`. An older
+(spec 0030) added `FileEntry.transport` and `client_versions`; v7
+(spec 0036) added the `produced` provenance value and
+`ModelRecord.produced`. Every record this tool saves is stamped 7,
+hub records included, so a host that has not upgraded shows `newer
+record schema` on a hub record this tool re-saved. An older
 tool still loads a newer record, because unknown fields are preserved,
 and flags it as written by a newer tool.
 
@@ -747,6 +943,42 @@ designed and cut, because the transfer client lays down its `.cache/`
 scaffolding before the first network request, making a live pull's
 staging leaf indistinguishable from dead leftovers.
 
+**`admit` writes a version whole** (spec 0036). Under the id's claim
+(`.staging/@<namespace>/<name>/.llm-preserver-pull.json`, the spec
+0025 marker), it builds the version in
+`.staging/@<namespace>/<name>/admit-<pid>/`:
+
+1. If an existing version holds the same recipe content
+   (`identity_sha256`) and records exactly these output paths at these
+   sizes, the owner's files are hashed in place, read-only, and
+   compared with its record (`produced/match.py`). On a match whose
+   outputs are still on disk at their recorded sizes, that version is
+   reported and nothing is copied or written. A match whose outputs are
+   missing or resized is named as damaged, and a new version is written
+   beside it.
+2. Each output is copied in and fsynced, hashed from that copy (never
+   from the owner's file), and locked `a-w`, with one `output-copy` and
+   one `output-hash` event per output.
+3. `recipe/recipe.json` (canonical bytes) and `recipe/configs/` are
+   written, then `manifest-sha256.txt`, then `MODEL-RECORD.md` and
+   `model-record.json` last (`save_record`).
+4. The archive marker is raised to 4 if it is lower.
+5. The directory is renamed to `models/@<namespace>/<name>/v<N>/` and
+   the parent directory fsynced. A `v<N>` that already exists is
+   refused at exit 3 rather than renamed over (`os.rename` would
+   replace an empty directory on Linux).
+
+The rename is the commit point: the version appears complete or not at
+all, so the record inside needs no atomic write of its own. A failure
+or an interrupt removes the staging directory, and a failure before the
+rename also removes any `models/@<namespace>/<name>/` or
+`models/@<namespace>/` this run created that is still empty; only a
+hard kill leaves
+`admit-<pid>/`, which is never deleted automatically and which the
+next `admit` of the id names. The tool commit is pinned with `sources
+pin` before staging begins, so a failed admission can leave a pin, and
+a pin never hurts.
+
 **Removal inverts the convention** (spec 0010), because deletion is the
 mirror of writing. `remove` of a whole model deletes the record
 *first*, then the payload: a crash then leaves an unrecorded directory
@@ -758,6 +990,9 @@ de-listed files: a crash leaves informational `unrecorded` strays a
 re-run of the same command sweeps up. Either way the source of truth is
 touched first on the way out, so the transient state is always
 "regenerable debris," never "truth missing its support."
+`remove @<namespace>/<name> --version N` follows the whole-model order
+on the version directory (record first), then removes the
+`@<namespace>/<name>` and `@<namespace>` directories if they are empty.
 
 `init` is idempotent and defensive: re-running on an existing archive
 changes nothing; a non-empty directory that is *not* an archive is
@@ -772,9 +1007,9 @@ commands use the stricter write gate (`schema_version`).
 
 ```mermaid
 flowchart TD
-    CMD["status / show &lt;path&gt;"] --> GATE{"archive.json exists, valid,<br/>min_reader_version ≤ 3?"}
+    CMD["status / show &lt;path&gt;"] --> GATE{"archive.json exists, valid,<br/>min_reader_version ≤ 4?"}
     GATE -- no --> ERR["error, exit 1<br/>(newer schema → 'upgrade llm-preserver')"]
-    GATE -- yes --> WALK["walk models/&lt;owner&gt;/&lt;repo&gt;/<br/>records only — payload files<br/>never stat-ed or hashed"]
+    GATE -- yes --> WALK["walk models/&lt;owner&gt;/&lt;repo&gt;/<br/>(@ dirs skipped; produced versions<br/>walked separately)<br/>records only — payload files<br/>never stat-ed or hashed"]
 
     WALK --> HASREC{"model-record.json<br/>present?"}
     HASREC -- no --> S1["summary: <b>no record</b>"]
@@ -795,8 +1030,12 @@ flowchart TD
 Defensive reads, because an archive may not be one the user authored
 (a copied NAS share): metadata files are size-capped (1 MB), symlinked
 markers/records/model-directories are refused, and `show`'s
-`<owner>/<repo>` argument is validated against a strict pattern
-before any path is constructed.
+`<owner>/<repo>` (or `@<namespace>/<name>`) argument is validated
+against a strict pattern before any path is constructed. Produced
+versions are read through `produced/index.py`: a version whose record
+or recipe cannot be read is listed apart with the reason, never
+raised, and one that needs a newer reader is marked newer and not
+checked.
 
 ## How the layers stack
 
@@ -819,6 +1058,7 @@ flowchart LR
         SRC["sources: bare engine repos,<br/>pins, submodule closure<br/>(spec 0031)"]
         PAIR["pairings: engine commit +<br/>model files + launch line<br/>(spec 0033)"]
         PTEST["pair test: offline load test,<br/>result files in tests/<br/>(spec 0035)"]
+        ADMIT["admit: produced versions<br/>+ recipe under models/@ns/name/vN<br/>(spec 0036)"]
     end
 
     DL -- "writes payload files +<br/>artifact entries, hashes,<br/>pinned revisions" --> REC
@@ -829,6 +1069,9 @@ flowchart LR
     VIEWS -- "reads only; generates<br/>disposable symlink/config views" --> REC
     RM -- "deletes payload + entries;<br/>whole-model or pattern subset;<br/>regenerates record + manifest" --> REC
     VER -- "git fsck + pin refs<br/>for every declared source" --> SRC
+    ADMIT -- "pins inputs by SHA-256;<br/>writes a version's record" --> REC
+    ADMIT -- "pins the tool commit" --> SRC
+    RM -- "refuses files a recipe pins;<br/>removes a version whole" --> ADMIT
 ```
 
 Related vocabulary verify uses (adopted from BagIt, ADR 0001; spec

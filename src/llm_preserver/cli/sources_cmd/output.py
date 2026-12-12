@@ -65,21 +65,39 @@ def event_sink(json_mode: bool) -> EventSink:
             typer.echo(event_line(event, fields), err=True)
             return
         url = str(fields.get("url", ""))
-        text = {"fetch-start": f"fetching {url} ...", "fetch-end": f"fetched {url}"}.get(
-            event, event
-        )
+        path = str(fields.get("path", ""))
+        text = {
+            "fetch-start": f"fetching {url} ...",
+            "fetch-end": f"fetched {url}",
+            "output-copy": f"copying {path} ...",
+            "output-hash": f"hashing {path} ...",
+        }.get(event, event)
         typer.echo(_clean(text), err=True)
 
     return emit
 
 
-def run_command(schema: str, json_mode: bool, body: Callable[[], Outcome]) -> None:
+INTERRUPTED = "nothing after the last fetch ran"
+"""What an interrupted ``sources`` command says it left undone."""
+
+
+def run_command(
+    schema: str,
+    json_mode: bool,
+    body: Callable[[], Outcome],
+    *,
+    interrupted: str | Callable[[], str] = INTERRUPTED,
+) -> None:
     """Run ``body`` and render its outcome; raise ``typer.Exit`` on failure.
 
     Args:
         schema: The envelope's ``schema`` (``llm-preserver.sources.<sub>/1``).
         json_mode: Render the ``--json`` envelope instead of human text.
         body: Builds the outcome; may raise :class:`SourceError`.
+        interrupted: What an interrupt or signal left undone, after
+            ``interrupted;`` or ``stopped by SIG...;`` in the message;
+            a callable is asked only once the run has stopped, for a
+            command whose answer depends on how far it got.
 
     SIGTERM and SIGHUP unwind ``body`` like Ctrl-C (git's process group
     is killed, claims are released) and exit ``128 + signal``. An
@@ -96,11 +114,11 @@ def run_command(schema: str, json_mode: bool, body: Callable[[], Outcome]) -> No
         # and every claim released on the way out (like Ctrl-C).
         name = signal.Signals(exc.signum).name
         outcome = Outcome(
-            message=f"stopped by {name}; nothing after the last fetch ran",
+            message=f"stopped by {name}; {_undone(interrupted)}",
             exit_code=128 + exc.signum,
         )
     except KeyboardInterrupt:
-        outcome = Outcome(message="interrupted; nothing after the last fetch ran", exit_code=130)
+        outcome = Outcome(message=f"interrupted; {_undone(interrupted)}", exit_code=130)
     except OSError as exc:
         where = f" at {exc.filename}" if exc.filename else ""
         outcome = Outcome(
@@ -119,6 +137,11 @@ def run_command(schema: str, json_mode: bool, body: Callable[[], Outcome]) -> No
         _render_human(result, outcome.lines)
     if result.exit_code:
         raise typer.Exit(code=result.exit_code)
+
+
+def _undone(interrupted: str | Callable[[], str]) -> str:
+    """What an interrupted command says it left undone."""
+    return interrupted() if callable(interrupted) else interrupted
 
 
 def _render_human(result: CommandResult, lines: list[str]) -> None:

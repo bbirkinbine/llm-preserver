@@ -10,7 +10,7 @@ from typing import Annotated
 
 import typer
 
-from llm_preserver.archive import ArchiveError, require_archive
+from llm_preserver.archive import PRODUCED_PREFIX, ArchiveError, require_archive
 from llm_preserver.cli.app import ArchivePath, app, fail
 from llm_preserver.cli.pull_exec import (
     MAX_RATE_HELP,
@@ -131,6 +131,16 @@ def pull(
             "error [user input]: --model is gone; a pull now lands in the directory named by "
             "the repo id you type. Pull the repo id you want archived "
             f"(for {model}, run: pull {model})",
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    if repo_id.startswith(PRODUCED_PREFIX):
+        # Spec 0036 criterion 19: an @ id names a produced artifact, which
+        # never came from a hub; refused before any client is built.
+        typer.echo(
+            f"error [user input]: {clean_text(repo_id, single_line=True)} is a produced "
+            "artifact id (@NAMESPACE/NAME), not a hub repo; produced artifacts enter the "
+            "archive with 'admit', never 'pull'",
             err=True,
         )
         raise typer.Exit(code=2)

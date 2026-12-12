@@ -151,6 +151,17 @@ def test_a_role_outside_criterion_2_is_refused() -> None:
         PairingFile.model_validate(content)
 
 
+def test_a_paired_file_of_a_produced_version_is_refused_until_spec_0037() -> None:
+    # Spec 0036 non-goal: the reference accepts the target, a pairing does not.
+    from llm_preserver.pairings.models import PairingFile
+
+    content = copy.deepcopy(sample())
+    content["files"][1]["ref"] = file_ref("@acme/tiny-chat-q4/v1/gguf/x.gguf", MMPROJ_SHA)  # type: ignore[index]
+
+    with pytest.raises(ValidationError):
+        PairingFile.model_validate(content)
+
+
 @pytest.mark.parametrize(
     "content",
     [

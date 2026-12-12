@@ -46,6 +46,7 @@ __all__ = [
     "PullInProgressError",
     "claim_pull",
     "claim_repo",
+    "holder_may_be_running",
     "require_no_marker_collision",
 ]
 
@@ -196,6 +197,17 @@ def _refuse_unless_stale(marker: Path, holder: Holder, repo_id: str, activity: s
             f"{held}. Wait for it to finish; if no {activity} of {repo_id} is running "
             "(the pid now belongs to another process), delete that marker file and re-run"
         )
+
+
+def holder_may_be_running(holder: Holder) -> bool:
+    """False only when ``holder`` is provably gone: this host, a pid not running.
+
+    The same judgment a claim makes before clearing a stale marker,
+    for readers that only describe what a marker's holder left behind.
+    """
+    if holder.hostname != _this_host():
+        return True
+    return holder.pid != os.getpid() and _holder_running(holder.pid)
 
 
 def _holder_running(pid: int) -> bool:

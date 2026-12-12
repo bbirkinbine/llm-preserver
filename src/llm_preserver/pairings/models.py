@@ -64,6 +64,9 @@ class PairedFile(BaseModel):
     def _model_file_kind(self) -> "PairedFile":
         if self.ref.kind != "model-file":
             raise ValueError(f"a paired file needs a model-file reference, not {self.ref.kind}")
+        if self.ref.target.startswith("@"):
+            # Pairings on produced versions are spec 0037's (spec 0036 non-goal).
+            raise ValueError("a paired file must be a hub model's file; produced versions are not")
         return self
 
 

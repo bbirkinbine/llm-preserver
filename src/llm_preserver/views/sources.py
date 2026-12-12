@@ -12,6 +12,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from llm_preserver.archive import iter_model_dirs
+from llm_preserver.produced.ids import produced_ids
 from llm_preserver.records import ID_COMPONENT_RE, RECORD_FILENAME, load_record
 from llm_preserver.views.types import (
     ModelViewSources,
@@ -22,6 +23,8 @@ from llm_preserver.views.types import (
 
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 _SHARD_RE = re.compile(r"-\d+-of-\d+\.gguf$", re.IGNORECASE)
+
+PRODUCED_SKIP_REASON = "produced artifact — views for produced artifacts arrive with spec 0037"
 
 _NON_GGUF_REASONS = {
     "hf-snapshot": "safetensors snapshot only — no GGUF archived (Ollama runs GGUF)",
@@ -38,18 +41,26 @@ def scan_view_sources(archive_root: Path) -> ViewSourceScan:
     Returns:
         One :class:`ModelViewSources` per model directory, in model-id
         order — eligible GGUF files with recorded digests, plus a
-        reasoned skip for everything else.
+        reasoned skip for everything else. A produced id
+        (``@NAMESPACE/NAME``, spec 0036) is listed and skipped whole:
+        views for produced artifacts are spec 0037's.
 
     Raises:
         ArchiveError: If ``models/`` is a symlink (from the shared walk).
     """
     archive_resolved = archive_root.resolve()
-    return ViewSourceScan(
-        models=[
-            _scan_model(model_id, model_dir, archive_resolved)
-            for model_id, model_dir in iter_model_dirs(archive_root)
-        ]
-    )
+    models = [
+        _scan_model(model_id, model_dir, archive_resolved)
+        for model_id, model_dir in iter_model_dirs(archive_root)
+    ]
+    models += [
+        ModelViewSources(
+            model_id=str(produced_id),
+            skips=[ViewSourceSkip(path=".", reason=PRODUCED_SKIP_REASON)],
+        )
+        for produced_id in produced_ids(archive_root)
+    ]
+    return ViewSourceScan(models=sorted(models, key=lambda model: model.model_id))
 
 
 def _scan_model(model_id: str, model_dir: Path, archive_resolved: Path) -> ModelViewSources:

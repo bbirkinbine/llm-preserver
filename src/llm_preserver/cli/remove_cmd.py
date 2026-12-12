@@ -1,6 +1,7 @@
 """The remove command (spec 0010): the archive's one deletion path.
 
-Whole-model or pattern-scoped, always preview-then-confirm (the preview
+Whole-model, pattern-scoped, or one produced version whole (spec 0036,
+``--version``, in ``remove_produced``); always preview-then-confirm (the preview
 is the only safety mechanism — there is no undo). ``--yes`` skips the
 question, never the disclosure, so a script's log still records what
 was deleted. Exit codes carry the scripting contract (0009 stance):
@@ -19,6 +20,12 @@ import typer
 from llm_preserver.archive import ArchiveError
 from llm_preserver.cli.app import ArchivePath, app, fail
 from llm_preserver.cli.model_errors import reject_unknown_model, split_model_id
+from llm_preserver.cli.remove_produced import (
+    check_version_flags,
+    plan_produced_removal,
+    print_version_preview,
+    version_result_line,
+)
 from llm_preserver.layout import UnmigratedArchiveError
 from llm_preserver.pull_preflight import human_size
 from llm_preserver.remove import (
@@ -61,7 +68,9 @@ def _echo(line: str) -> None:
 
 def _print_preview(plan: RemovePlan) -> None:
     """Show exactly what a confirmed removal will delete."""
-    if plan.whole_model:
+    if plan.version is not None:
+        print_version_preview(plan)
+    elif plan.whole_model:
         _print_whole_preview(plan)
     else:
         _print_pattern_preview(plan)
@@ -115,6 +124,8 @@ def _print_pattern_preview(plan: RemovePlan) -> None:
 
 def _result_line(plan: RemovePlan) -> str:
     """The audit-trail line printed after a completed removal."""
+    if plan.version is not None:
+        return version_result_line(plan)
     noun = "file" if len(plan.files) == 1 else "files"
     if not plan.whole_model:
         return (
@@ -143,7 +154,9 @@ def _echo_err(line: str) -> None:
     typer.echo(clean_text(line, single_line=True), err=True)
 
 
-def _rerun_command(model_id: str, archive_path: Path, include: list[str]) -> str:
+def _rerun_command(
+    model_id: str, archive_path: Path, include: list[str], version: int | None
+) -> str:
     """The paste-ready command that re-runs an interrupted removal.
 
     Absolute archive path (works from any directory), patterns scrubbed
@@ -153,12 +166,16 @@ def _rerun_command(model_id: str, archive_path: Path, include: list[str]) -> str
     parts = ["llm-preserver", "remove", model_id, str(archive_path.resolve())]
     for pattern in include:
         parts.extend(["--include", pattern])
+    if version is not None:
+        parts.extend(["--version", str(version)])
     return " ".join(shlex.quote(clean_text(part, single_line=True)) for part in parts)
 
 
 @app.command()
 def remove(
-    model_id: Annotated[str, typer.Argument(help="The <creator>/<model> to remove.")],
+    model_id: Annotated[
+        str, typer.Argument(help="The <creator>/<model>, or @NAMESPACE/NAME, to remove.")
+    ],
     path: ArchivePath,
     include: Annotated[
         list[str] | None,
@@ -172,12 +189,30 @@ def remove(
         bool,
         typer.Option("--yes", help="Skip the confirmation prompt (scripted use)."),
     ] = False,
+    version: Annotated[
+        int | None,
+        typer.Option(
+            "--version",
+            help="Remove this version N of a produced @NAMESPACE/NAME id, whole "
+            "(record, recipe, files). Required for an @ id; refused for a hub id.",
+        ),
+    ] = None,
 ) -> None:
-    """Delete a model, or a pattern-scoped subset of its files, from the archive."""
+    """Delete a model, a pattern-scoped subset of its files, or one produced version."""
     patterns = list(include or [])
+    check_version_flags(model_id, version, patterns)  # exit 2 on flag misuse
+    if version is not None:
+        plan = plan_produced_removal(path, model_id, version)
+    else:
+        plan = _plan_hub(path, model_id, patterns)
+    _confirm_and_remove(path, plan, patterns, yes=yes)
+
+
+def _plan_hub(path: Path, model_id: str, patterns: list[str]) -> RemovePlan:
+    """Plan a hub model's removal, mapping each fault to its exit code."""
     split_model_id(model_id)  # exit 1 on a malformed id, before any path use
     try:
-        plan = plan_removal(path, model_id, patterns or None)
+        return plan_removal(path, model_id, patterns or None)
     except ModelNotFound:
         raise reject_unknown_model(path, model_id) from None
     except PairedFilesError as exc:
@@ -190,6 +225,9 @@ def remove(
     except ArchiveError as exc:
         raise fail(str(exc)) from exc
 
+
+def _confirm_and_remove(path: Path, plan: RemovePlan, patterns: list[str], *, yes: bool) -> None:
+    """Preview, confirm unless ``yes``, then carry out the plan."""
     _print_preview(plan)
 
     if not yes:
@@ -220,7 +258,7 @@ def remove(
     try:
         execute_removal(path, plan, on_file=progress.on_file)
     except KeyboardInterrupt:
-        typer.echo(_rerun_command(model_id, path, patterns))
+        typer.echo(_rerun_command(plan.model_id, path, patterns, plan.version))
         raise typer.Exit(code=130) from None
     except RemoveError as exc:
         # A symlinked rewrite target refused mid-execute, or similar.

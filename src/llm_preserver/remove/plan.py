@@ -31,6 +31,7 @@ from llm_preserver.remove.models import (
     reached_through_symlink,
 )
 from llm_preserver.remove.pairing_guard import refuse_paired_files
+from llm_preserver.remove.recipe_guard import refuse_recipe_pinned_files
 
 
 def _try_load(model_dir: Path) -> ModelRecord | None:
@@ -66,13 +67,16 @@ def plan_removal(root: Path, model_id: str, include: Sequence[str] | None) -> Re
         RemoveError: If the model directory is reached through a
             symlink, pattern removal targets a model with no readable
             record, or a pairing cannot be read or is newer than this
-            tool (no file can then be proven unreferenced, spec 0033).
+            tool (no file can then be proven unreferenced, spec 0033),
+            or a produced version cannot be read or is newer (spec 0036).
         RemoveUserError: If a pattern matches nothing, or matches every
             archived file.
         ModelNotFound: If neither a model directory nor staging
             leftovers exist for ``model_id``.
         PairedFilesError: If a pairing references a planned file
             (spec 0033 criterion 9); a ``RemoveUserError``.
+        RecipePinnedError: If a produced version's recipe pins a planned
+            file (spec 0036 criterion 20); a ``RemoveUserError``.
     """
     require_archive(root)
     # remove relocates content too: it rewrites the very source_repo
@@ -94,7 +98,7 @@ def plan_removal(root: Path, model_id: str, include: Sequence[str] | None) -> Re
     # container, the creator dir, or the leaf. A leaf-only check misses
     # ``models/<symlinked-creator>/<model>``, whose ``rmtree`` would
     # delete the symlink's target outside the archive. This is the same
-    # posture ``iter_model_dirs`` enforces via ``_real_subdirs``.
+    # posture ``iter_model_dirs`` enforces via ``real_subdirs``.
     if reached_through_symlink(models_root, creator, name):
         raise RemoveError(f"{model_dir} is (or is reached through) a symlink; refusing to remove")
 
@@ -122,6 +126,8 @@ def plan_removal(root: Path, model_id: str, include: Sequence[str] | None) -> Re
     # deleted, by either granularity.
     record = plan.record if plan.record is not None else _try_load(model_dir)
     refuse_paired_files(root, model_id, plan.files, record)
+    # Spec 0036 criterion 20: nor one a produced version's recipe pins.
+    refuse_recipe_pinned_files(root, model_id, plan.files, record)
     return plan
 
 

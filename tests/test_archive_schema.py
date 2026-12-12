@@ -4,6 +4,11 @@ Retargeted by spec 0031: the marker is now 3 over layout 2, and ``init``
 writes ``min_reader_version``. The read/write gate split itself is
 pinned in ``test_archive_marker_gates.py``.
 
+Retargeted by spec 0036: the tool now reads and writes marker 4 (the
+first ``admit`` raises it), but ``init`` still writes marker 3, byte for
+byte as before (criterion 16), because a fresh archive holds no
+produced artifacts.
+
 ADR 0003 moves both version numbers: archive ``schema_version`` 1 -> 2,
 because a tool that only knows the nested layout must refuse a
 converted archive rather than misread it.
@@ -38,28 +43,31 @@ def write_marker(root: Path, version: int) -> None:
     )
 
 
-def test_archive_schema_version_is_three_over_layout_two() -> None:
-    # Spec 0031 bumps the marker to 3 for sources/ (ADR 0004 rule 12);
-    # the models/ layout stays at ADR 0003's 2, the only version
-    # migrate may stamp (criterion 6a). Imported from the planned
-    # archive_marker module, where the plan moves the marker code.
-    from llm_preserver.archive_marker import LAYOUT_VERSION
-    from llm_preserver.archive_marker import SCHEMA_VERSION as MARKER_SCHEMA_VERSION
+def test_this_tool_writes_and_reads_a_marker_four_archive(tmp_path: Path) -> None:
+    # Spec 0036 criterion 16: the first admit raises the marker to 4
+    # with min_reader_version 4, so this tool must pass both gates on it.
+    from llm_preserver.archive import require_readable_archive
 
-    assert MARKER_SCHEMA_VERSION == 3
-    assert SCHEMA_VERSION == MARKER_SCHEMA_VERSION  # still re-exported by archive
-    assert LAYOUT_VERSION == 2
+    for name in ("models", "runtimes", "manifests"):
+        (tmp_path / name).mkdir()
+    (tmp_path / MARKER_FILENAME).write_text(
+        json.dumps({"tool": "llm-preserver", "schema_version": 4, "min_reader_version": 4}),
+        encoding="utf-8",
+    )
+
+    require_archive(tmp_path)  # no raise
+    require_readable_archive(tmp_path)  # no raise
 
 
-def test_init_writes_a_marker_at_the_current_schema(tmp_path: Path) -> None:
+def test_init_writes_the_marker_three_bytes_unchanged(tmp_path: Path) -> None:
+    # A fresh archive holds nothing a marker-2 reader cannot read (spec
+    # 0031 criterion 6a), and spec 0036 criterion 16 keeps these bytes
+    # exactly as the marker-3 tool wrote them.
     init_archive(tmp_path)
 
-    marker = json.loads((tmp_path / MARKER_FILENAME).read_text(encoding="utf-8"))
-
-    assert marker["schema_version"] == SCHEMA_VERSION
-    # A fresh archive holds nothing a marker-2 reader cannot read
-    # (spec 0031 criterion 6a).
-    assert marker.get("min_reader_version") == 2
+    assert (tmp_path / MARKER_FILENAME).read_bytes() == (
+        b'{\n  "tool": "llm-preserver",\n  "schema_version": 3,\n  "min_reader_version": 2\n}\n'
+    )
 
 
 def test_an_archive_marked_newer_than_this_tool_is_still_refused(tmp_path: Path) -> None:

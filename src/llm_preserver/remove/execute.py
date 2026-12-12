@@ -63,6 +63,9 @@ def _execute_whole(plan: RemovePlan, on_file: Callable[[str], None] | None) -> N
                 unlink_locked(leftover)
         shutil.rmtree(model_dir, ignore_errors=True)
         _prune_empty_dir(model_dir.parent)
+        if plan.version is not None:
+            # A version sits one level deeper: models/@NAMESPACE/NAME/v<N>.
+            _prune_empty_dir(model_dir.parent.parent)
     if plan.staging_dir is not None and plan.staging_dir.exists():
         shutil.rmtree(plan.staging_dir)
         _prune_empty_dir(plan.staging_dir.parent)
@@ -121,7 +124,7 @@ def _prune_empty_subdirs(model_dir: Path) -> None:
 
 
 def _prune_empty_dir(directory: Path) -> None:
-    """Remove ``directory`` (a creator dir) only if it is now empty."""
+    """Remove ``directory`` (a creator, or produced id or namespace, dir) only if empty."""
     try:
         if directory.is_dir() and not any(directory.iterdir()):
             directory.rmdir()

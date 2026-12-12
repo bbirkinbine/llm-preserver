@@ -10,7 +10,10 @@ every pairing that references the model's files (spec 0033 criterion
 (spec 0035 criterion 12), engine URL and commit, dependencies, and the
 role each of this model's files plays. A URL (anything with ``://``) prints the source's
 pins and the pairings using each instead (criterion 8a; see
-:mod:`llm_preserver.cli.show_source`). Reads only; never writes.
+:mod:`llm_preserver.cli.show_source`). A produced id
+(``@NAMESPACE/NAME``) prints every version and its recipe instead (spec
+0036 criterion 18; see :mod:`llm_preserver.cli.show_produced`). Reads
+only; never writes.
 """
 
 from pathlib import Path
@@ -19,8 +22,14 @@ from typing import Annotated
 import typer
 from pydantic import ValidationError
 
-from llm_preserver.archive import ArchiveError, inventory, require_readable_archive
+from llm_preserver.archive import (
+    PRODUCED_PREFIX,
+    ArchiveError,
+    inventory,
+    require_readable_archive,
+)
 from llm_preserver.cli.app import ArchivePath, fail
+from llm_preserver.cli.show_produced import show_produced
 from llm_preserver.cli.show_source import looks_like_url, show_source
 from llm_preserver.cli.status_sources import NEWER, UNKNOWN, last_test_line, read_pairings
 from llm_preserver.pairings.index import IndexedPairing
@@ -74,18 +83,24 @@ def show(
         str,
         typer.Argument(
             metavar="TARGET",
-            help="A model id (<creator>/<model>) or a declared engine source URL.",
+            help=(
+                "A model id (<creator>/<model>), a produced id (@NAMESPACE/NAME), "
+                "or a declared engine source URL."
+            ),
         ),
     ],
     path: ArchivePath,
 ) -> None:
-    """Print everything archived for one model (<creator>/<model>), or one source URL's pins."""
+    """Print everything archived for one model, produced id (every version), or source URL."""
     try:
         require_readable_archive(path)
     except ArchiveError as exc:
         raise fail(str(exc)) from exc
     if looks_like_url(target):
         show_source(path, target)
+        return
+    if target.startswith(PRODUCED_PREFIX):
+        show_produced(path, target)
         return
     record = _load_model_record(path, target)
     if record.record_schema_version > RECORD_SCHEMA_VERSION:
