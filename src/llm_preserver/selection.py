@@ -17,12 +17,12 @@ from pathlib import PurePosixPath
 from pydantic import ValidationError
 
 from llm_preserver.hub import PullUserError, RepoFile
+from llm_preserver.license_stems import LICENSE_STEMS
 from llm_preserver.records import ID_COMPONENT_RE, ArtifactFormat, FileEntry
 
-_DOC_BASENAMES = frozenset({"readme", "license", "licence", "notice", "copying", "use_policy"})
-"""Doc-file stems (case-insensitive): README / model card and license
-material, always pulled alongside the selected artifacts. ``use_policy``
-covers Meta-Llama repos, which ship license terms in USE_POLICY.md."""
+_DOC_BASENAMES = LICENSE_STEMS | {"readme"}
+"""Doc-file stems (case-insensitive): README / model card and the license material of
+:data:`~llm_preserver.license_stems.LICENSE_STEMS`, always pulled with the selection."""
 
 _WEIGHT_SUFFIXES = frozenset(
     {

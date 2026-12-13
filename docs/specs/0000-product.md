@@ -207,9 +207,10 @@ Planned features, spec pending (in rough priority order):
   and fine-tunes, admitted with a recipe and versioned. The first half
   (`admit`, `@NAMESPACE/NAME/v<N>` versions) shipped as
   `0036-produced-artifacts.md` (PR #97); pairings and `pair test` on
-  produced versions as `0037-pairings-on-produced-versions.md`. Queued:
-  stored auxiliary inputs, copied input license files, and the lineage
-  walk in `show` (0038); `views` for produced versions (0039).
+  produced versions as `0037-pairings-on-produced-versions.md`; stored
+  auxiliary inputs and copied input license files as
+  `0038-stored-aux-and-license-files.md`. Queued: the lineage walk in
+  `show` (0039); `views` for produced versions (0040).
 - **Agent-first output** (ADR 0005) — `--json` on new commands from
   their first version; existing commands adopt it as queued in
   TODO.md.

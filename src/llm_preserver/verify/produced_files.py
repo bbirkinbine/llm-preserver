@@ -5,10 +5,12 @@ directory must hold exactly what its record and recipe name: the
 outputs (checked by :func:`llm_preserver.verify.files._check_recorded_files`,
 as hub payload is), ``recipe/recipe.json`` hashing to the SHA-256 the
 record stores, each stored config hashing to the SHA-256 the recipe
-pins, a ``manifest-sha256.txt`` that matches the record, and nothing
-else but OS metadata files (``.DS_Store``, ``Thumbs.db``, ``._*``),
-which are noted, not drift. The recipe, the configs and the record are small, so they are
-hashed under ``--quick`` too. Nothing here writes.
+pins, a ``manifest-sha256.txt`` that matches the record, the copies the
+recipe stores (spec 0038; checked by
+:mod:`llm_preserver.verify.produced_stored`), and nothing else but OS
+metadata files (``.DS_Store``, ``Thumbs.db``, ``._*``), which are
+noted, not drift. The recipe, the configs and the record are small, so
+they are hashed under ``--quick`` too. Nothing here writes.
 """
 
 import hashlib
@@ -23,6 +25,7 @@ from llm_preserver.produced.recipe import (
     RECIPE_DIRNAME,
     recipe_path,
 )
+from llm_preserver.produced.stored_copies import stored_rels
 from llm_preserver.produced.walk import is_os_metadata
 from llm_preserver.records import (
     MANIFEST_FILENAME,
@@ -98,6 +101,7 @@ def _unexpected(entry: IndexedVersion) -> list[str]:
     expected = set(TOOL_OWNED_ROOT_FILENAMES) | {RECIPE_REL}
     expected |= {item.path for artifact in entry.record.artifacts for item in artifact.files}
     expected |= {f"{CONFIGS_REL}/{config.name}" for config in entry.recipe.configs}
+    expected |= stored_rels(entry.recipe)
     found = []
     for directory, dirnames, filenames in os.walk(entry.path, followlinks=False):
         base = Path(directory)

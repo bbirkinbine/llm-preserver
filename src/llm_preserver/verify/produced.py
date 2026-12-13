@@ -4,12 +4,16 @@ For every version under ``models/@NAMESPACE/NAME/v<N>/``: each output
 is checked against the version's record as hub payload is (existence,
 size, then a re-hash; ``--quick`` stops at size); the recipe, each
 stored config, the manifest and the absence of unrecorded files are
-checked by :mod:`llm_preserver.verify.produced_files`; each recipe input
+checked by :mod:`llm_preserver.verify.produced_files`; each copy the
+recipe stores (``recipe/aux/<name>``, spec 0038) is checked like an
+output by :mod:`llm_preserver.verify.produced_stored`; each recipe input
 must still be archived with its pinned SHA-256 (a superseded copy that
 keeps it counts, as for pairings) and the tool commit must still
 resolve in ``sources/``, through the same checks ``verify`` runs on
 pairings. A version whose record or recipe needs a newer reader is
-reported as newer and not checked, as a newer ``pairing.json`` is.
+reported as newer and not checked, as a newer ``pairing.json`` is; a
+recipe input whose version needs a newer reader leaves the version not
+fully checked (spec 0038 criterion 10), as it does a pairing.
 Anything under ``models/@NAMESPACE/`` that is no valid id or ``v<N>``
 directory (a ``v2 copy``, a loose file, a symlink) is a stray.
 
@@ -26,6 +30,7 @@ from llm_preserver.pairings.inputs import RecordBook
 from llm_preserver.produced.ids import ProducedId
 from llm_preserver.produced.index import IndexedVersion, scan_recipes
 from llm_preserver.produced.recipe import RecipeInput
+from llm_preserver.produced.stored_copies import stored_copies
 from llm_preserver.produced.walk import produced_metadata, produced_strays
 from llm_preserver.render import clean_text
 from llm_preserver.sources.errors import SourceEnvError
@@ -41,6 +46,7 @@ from llm_preserver.verify.produced_files import (
     unrecorded_problems,
 )
 from llm_preserver.verify.produced_refs import check_produced_ref
+from llm_preserver.verify.produced_stored import stored_problems
 
 
 @dataclass
@@ -55,11 +61,12 @@ class VersionCheck:
             empty when intact.
         newer: True when its record or recipe needs a newer reader
             (reported, not checked).
-        unchecked: Why the tool commit could not be checked (git
-            missing or timed out); empty when every check ran.
+        unchecked: What could not be checked: the tool commit (git
+            missing or timed out), or an input whose version needs a
+            newer reader; empty when every check ran.
         notes: Information that is not a problem: a replaced input
-            whose pinned bytes a superseded copy still holds, or an
-            input whose version needs a newer reader (not checked).
+            whose pinned bytes a superseded copy still holds, or an OS
+            metadata file a file browser left inside the version.
     """
 
     id: str
@@ -101,9 +108,11 @@ def verify_produced(
     Args:
         root: The archive root.
         produced_id: Check only this id's versions (``--repo``).
-        quick: Check outputs by existence and size only; the recipe,
-            configs and manifest are still hashed (they are small).
-        events: Optional live-progress hooks for output hashing.
+        quick: Check outputs and stored aux copies by existence and size
+            only; the recipe, configs and manifest are still hashed
+            (they are small).
+        events: Optional live-progress hooks for output and stored-copy
+            hashing.
 
     Returns:
         One check per version directory, and the strays.
@@ -143,11 +152,14 @@ def _check(
     check = VersionCheck(str(entry.produced_id), entry.version, entry.path)
     if events.on_model_start is not None:
         files = [item for artifact in entry.record.artifacts for item in artifact.files]
+        copies = stored_copies(entry.recipe)
         label = f"{entry.produced_id} v{entry.version}"
-        events.on_model_start(label, len(files), sum(item.size or 0 for item in files))
+        size = sum(item.size or 0 for item in files) + sum(copy.size for copy in copies)
+        events.on_model_start(label, len(files) + len(copies), size)
     problems, unhashed, _, _ = _check_recorded_files(entry.path, entry.record, quick, events)
     check.problems += [f"{problem.path}: {problem.detail}" for problem in problems]
     check.problems += [f"{rel}: recorded without a SHA-256" for rel in unhashed]
+    check.problems += stored_problems(entry, quick, events)
     check.problems += recipe_problems(entry)
     check.problems += manifest_problems(entry)
     check.problems += unrecorded_problems(entry)
@@ -183,7 +195,10 @@ def _check_input(root: Path, item: RecipeInput, book: RecordBook, check: Version
         return
     outcome = check_produced_ref(root, ref, item.version, named, "the recipe")
     check.problems += outcome.problems
-    check.notes += outcome.notes
+    # An input whose version needs a newer reader was not checked: the
+    # version is not fully checked (exit 3), never intact (spec 0038 10).
+    held = check.unchecked if outcome.newer else check.notes
+    held += outcome.notes
 
 
 def _clean(text: str) -> str:

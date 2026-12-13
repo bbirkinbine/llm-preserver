@@ -109,7 +109,8 @@ def print_version_preview(plan: RemovePlan) -> None:
     typer.echo(clean_text(_label(plan), single_line=True))
     for planned in plan.files:
         size = human_size(planned.size) if planned.size is not None else "size unknown"
-        typer.echo(clean_text(f"  {planned.path}   {size}", single_line=True))
+        kind = "  (recipe copy)" if planned.recipe_copy else ""
+        typer.echo(clean_text(f"  {planned.path}   {size}{kind}", single_line=True))
     if not plan.record_readable:
         typer.echo("  (record or recipe unreadable or newer; files read from disk)")
     noun = "file" if len(plan.files) == 1 else "files"

@@ -1,15 +1,20 @@
 """Planning the removal of one produced version, whole (spec 0036 criterion 20).
 
-A version is ``models/@NAMESPACE/NAME/v<N>``: its record, its recipe
-and its output files. It changes only by being removed whole, so the
-plan always covers the whole directory, and
+A version is ``models/@NAMESPACE/NAME/v<N>``: its record, its recipe,
+its output files, and the copies its recipe stores (``recipe/aux/``
+and ``recipe/licenses/``, spec 0038), which the plan lists and counts
+as recipe copies, with their recipe sizes. It changes only by being
+removed whole, so the plan always covers the
+whole directory, and
 :func:`llm_preserver.remove.execute_removal` deletes it in the hub
 model's crash-safe order (record first), then the ``@NAMESPACE/NAME``
 and ``@NAMESPACE`` directories once they are empty.
 
 A version whose own record or recipe is unreadable, damaged or newer
 is still removable whole, as a degraded hub model is: its file list is
-then read from disk. Only another version's recipe pinning it, a
+then read from disk, the outputs as unrecorded files and anything under
+``recipe/aux/`` or ``recipe/licenses/`` as recipe copies, each with its
+size on disk. Only another version's recipe pinning it, a
 pairing using one of its files (spec 0037), or a recipe or pairing that
 cannot be read, blocks the removal. Removing the highest version
 frees its ``N`` for the next ``admit``; every reference to a version
@@ -24,6 +29,7 @@ from llm_preserver.layout import require_migrated_archive
 from llm_preserver.produced.ids import ProducedId, existing_versions, version_dir
 from llm_preserver.produced.index import IndexedVersion, load_version
 from llm_preserver.produced.recipe import RECIPE_DIRNAME
+from llm_preserver.produced.stored_copies import is_stored_copy_path, stored_copies
 from llm_preserver.records import TOOL_OWNED_ROOT_FILENAMES
 from llm_preserver.remove.models import (
     PlannedFile,
@@ -105,8 +111,12 @@ def plan_version_removal(root: Path, produced_id: str, version: int) -> RemovePl
             for artifact in entry.record.artifacts
             for item in artifact.files
         ]
+        files += [
+            PlannedFile(copy.rel, copy.size, unrecorded=False, recipe_copy=True)
+            for copy in stored_copies(entry.recipe)
+        ]
     else:
-        files = _disk_outputs(directory)
+        files = _disk_files(directory)
     return RemovePlan(
         model_id=str(parsed),
         whole_model=True,
@@ -119,14 +129,21 @@ def plan_version_removal(root: Path, produced_id: str, version: int) -> RemovePl
     )
 
 
-def _disk_outputs(directory: Path) -> list[PlannedFile]:
-    """Every real output file on disk, for a version whose record or recipe cannot be read."""
+def _disk_files(directory: Path) -> list[PlannedFile]:
+    """The files on disk of a version whose record or recipe cannot be read.
+
+    Every real output file (unrecorded) and every recipe copy under
+    ``recipe/aux/`` or ``recipe/licenses/``, each with its size on
+    disk; the record, manifest, recipe and configs are not listed.
+    """
     found: list[PlannedFile] = []
     for path in sorted(directory.rglob("*")):
         if not path.is_file() or path.is_symlink():
             continue
         rel = path.relative_to(directory).as_posix()
-        if rel in TOOL_OWNED_ROOT_FILENAMES or rel.split("/", 1)[0] == RECIPE_DIRNAME:
-            continue
-        found.append(PlannedFile(rel, path.stat().st_size, unrecorded=True))
+        size = path.stat().st_size
+        if is_stored_copy_path(rel):
+            found.append(PlannedFile(rel, size, unrecorded=False, recipe_copy=True))
+        elif rel not in TOOL_OWNED_ROOT_FILENAMES and rel.split("/", 1)[0] != RECIPE_DIRNAME:
+            found.append(PlannedFile(rel, size, unrecorded=True))
     return found

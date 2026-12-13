@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from llm_preserver.envelope import NextCommand
+from llm_preserver.produced.recipe import RecipeAux, RecipeLicenseFile, stored_aux_rel
 from llm_preserver.sources.pin import PinResult
 from llm_preserver.sources.pin_records import partial_exit_code
 
@@ -30,6 +31,8 @@ class AdmitRequest:
         configs: Config files the command read, one per ``--config``.
         aux: Auxiliary inputs (recorded by hash, never copied), one
             per ``--aux``.
+        store_aux: Auxiliary inputs recorded by hash and copied into the
+            version's ``recipe/aux/`` (spec 0038), one per ``--store-aux``.
         reproducible: The ``--reproducible`` text, checked by ``admit``.
     """
 
@@ -42,6 +45,7 @@ class AdmitRequest:
     note: str | None = None
     configs: list[Path] = field(default_factory=list)
     aux: list[Path] = field(default_factory=list)
+    store_aux: list[Path] = field(default_factory=list)
     reproducible: str = "unknown"
 
 
@@ -87,6 +91,18 @@ class AdmitResult:
         pins: ``sources pin``'s result for the tool commit.
         leftover_staging: Staging directories a killed ``admit`` of this
             id left behind; never deleted automatically.
+        stored_aux: The aux inputs this run stored under ``recipe/aux/``
+            (or would store, for a plan); empty when already admitted.
+        license_files: The license copies this run made under
+            ``recipe/licenses/`` (or would make, for a plan), one per
+            recipe entry; empty when already admitted.
+        models_without_license_files: The input models with no license
+            file to copy (hub ids, or ``@NAMESPACE/NAME/v<N>`` for a
+            produced input); the recipe still carries their licenses.
+        unhashed_license_files: The license copies whose record entry
+            holds no SHA-256, so they could not be checked against it
+            (the CLI notes each; not in ``to_dict()``; empty when
+            already admitted, since nothing was copied).
         archive: The archive root, for the ``next`` commands.
     """
 
@@ -101,6 +117,10 @@ class AdmitResult:
     damaged_matches: list[int] = field(default_factory=list)
     pins: list[PinResult] = field(default_factory=list)
     leftover_staging: list[str] = field(default_factory=list)
+    stored_aux: list[RecipeAux] = field(default_factory=list)
+    license_files: list[RecipeLicenseFile] = field(default_factory=list)
+    models_without_license_files: list[str] = field(default_factory=list)
+    unhashed_license_files: list[RecipeLicenseFile] = field(default_factory=list)
     archive: Path | None = None
 
     @property
@@ -185,4 +205,17 @@ class AdmitResult:
             "outputs": [output.to_dict() for output in self.outputs],
             "pins": [pin.to_dict() for pin in self.pins],
             "leftover_staging": list(self.leftover_staging),
+            "stored_aux": [stored_aux_dict(aux) for aux in self.stored_aux],
+            "license_files": [item.model_dump(mode="json") for item in self.license_files],
+            "models_without_license_files": list(self.models_without_license_files),
         }
+
+
+def stored_aux_dict(aux: RecipeAux) -> dict[str, object]:
+    """``{name, path, size, sha256}`` of one stored aux input, for the envelope."""
+    return {
+        "name": aux.name,
+        "path": stored_aux_rel(aux.name),
+        "size": aux.size,
+        "sha256": aux.sha256,
+    }

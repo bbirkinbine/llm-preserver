@@ -41,7 +41,11 @@ from produced_shapes import (
     version_path,
 )
 
+from llm_preserver.produced.recipe import RECIPE_MIN_READER_VERSION, RECIPE_SCHEMA_VERSION
 from llm_preserver.records import load_record
+
+NEWER_RECIPE_SCHEMA = RECIPE_SCHEMA_VERSION + 1
+"""A ``recipe.json`` format one past this tool's: what a newer tool writes."""
 
 
 @pytest.fixture
@@ -106,7 +110,10 @@ def test_the_recipe_carries_its_own_schema_and_min_reader_versions(
 ) -> None:
     recipe = read_json(recipe_file(admitted(arch, tmp_path)))
 
-    assert (recipe["schema_version"], recipe["min_reader_version"]) == (1, 1)
+    assert (recipe["schema_version"], recipe["min_reader_version"]) == (
+        RECIPE_SCHEMA_VERSION,
+        RECIPE_MIN_READER_VERSION,
+    )
 
 
 def test_the_command_is_stored_verbatim(arch: Shelf, tmp_path: Path) -> None:
@@ -213,7 +220,9 @@ def test_a_newer_recipe_that_keeps_min_reader_low_still_loads(arch: Shelf, tmp_p
     from llm_preserver.produced.recipe import load_recipe
 
     content = read_json(recipe_file(admitted(arch, tmp_path)))
-    content.update(schema_version=2, min_reader_version=1, future_field={"from": "later"})
+    content.update(
+        schema_version=NEWER_RECIPE_SCHEMA, min_reader_version=1, future_field={"from": "later"}
+    )
     copy = tmp_path / "copy"
     recipe_file(copy).parent.mkdir(parents=True)
     recipe_file(copy).write_text(json.dumps(content), encoding="utf-8")
@@ -224,8 +233,11 @@ def test_a_newer_recipe_that_keeps_min_reader_low_still_loads(arch: Shelf, tmp_p
 @pytest.mark.parametrize(
     ("change", "error_name"),
     [
-        ({"schema_version": 2}, "RecipeNewerError"),
-        ({"schema_version": 2, "min_reader_version": 2}, "RecipeNewerError"),
+        ({"schema_version": NEWER_RECIPE_SCHEMA}, "RecipeNewerError"),
+        (
+            {"schema_version": NEWER_RECIPE_SCHEMA, "min_reader_version": NEWER_RECIPE_SCHEMA},
+            "RecipeNewerError",
+        ),
         (None, "RecipeReadError"),
     ],
 )

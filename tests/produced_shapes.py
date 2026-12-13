@@ -193,16 +193,20 @@ def _refresh_manifest(version_dir: Path) -> None:
 def plant_newer_recipe(version_dir: Path) -> None:
     """Make a version look admitted by a newer tool: a recipe needing a newer reader.
 
-    The recipe gets ``schema_version`` / ``min_reader_version`` 2 and an
-    unknown field; the record's version block and the manifest are
-    updated to match, so nothing but the recipe's newness differs.
+    The recipe gets ``schema_version`` / ``min_reader_version`` one past
+    this tool's ``RECIPE_SCHEMA_VERSION`` and an unknown field; the
+    record's version block and the manifest are updated to match, so
+    nothing but the recipe's newness differs.
     """
+    from llm_preserver.produced.recipe import RECIPE_SCHEMA_VERSION
+
+    newer = RECIPE_SCHEMA_VERSION + 1
     recipe = read_recipe(version_dir)
-    recipe.update(schema_version=2, min_reader_version=2, future_field={"from": "later"})
+    recipe.update(schema_version=newer, min_reader_version=newer, future_field={"from": "later"})
     data = _write_json(version_dir / "recipe" / "recipe.json", recipe)
     record = read_record(version_dir)
     record["produced"].update(
-        recipe_sha256=hashlib.sha256(data).hexdigest(), recipe_schema_version=2
+        recipe_sha256=hashlib.sha256(data).hexdigest(), recipe_schema_version=newer
     )
     _write_json(version_dir / "model-record.json", record)
     _refresh_manifest(version_dir)

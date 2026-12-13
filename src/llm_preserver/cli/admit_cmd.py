@@ -2,7 +2,9 @@
 
 A leftover staging directory from a killed run is named on stderr in
 both modes (and listed in the envelope's ``data.leftover_staging``);
-it never changes the exit code and is never deleted. Each output's copy
+it never changes the exit code and is never deleted. So is an input
+model with no license file to copy (``data.models_without_license_files``)
+and a license file whose record holds no SHA-256 (spec 0038). Each output's copy
 and hash is one progress event on stderr (a JSON line under ``--json``).
 An interrupt says whether the version had already appeared: once the
 rename has happened the version is admitted, whatever came after.
@@ -25,6 +27,7 @@ from llm_preserver.cli.sources_cmd.output import Outcome, current_policy, event_
 from llm_preserver.produced.admit import AdmitRequest, AdmitResult, admit
 from llm_preserver.produced.checks import AdmitRefusedError
 from llm_preserver.produced.ids import ProducedId, existing_versions
+from llm_preserver.produced.recipe import stored_aux_rel
 from llm_preserver.render import clean_text
 
 SCHEMA = "llm-preserver.admit/1"
@@ -62,6 +65,14 @@ AuxOption = Annotated[
         "recorded, not stored. Repeatable.",
     ),
 ]
+StoreAuxOption = Annotated[
+    list[Path] | None,
+    typer.Option(
+        "--store-aux",
+        help="An auxiliary input to keep: hashed, recorded, and a copy stored in the "
+        "version under recipe/aux/ by its base name. Repeatable.",
+    ),
+]
 ReproducibleOption = Annotated[
     str,
     typer.Option(
@@ -97,6 +108,7 @@ def admit_command(
     note: Annotated[str | None, typer.Option("--note", help="Free text stored verbatim.")] = None,
     configs: ConfigOption = None,
     aux: AuxOption = None,
+    store_aux: StoreAuxOption = None,
     reproducible: ReproducibleOption = "unknown",
     plan: PlanOption = False,
     json_output: JsonOption = False,
@@ -121,6 +133,7 @@ def admit_command(
         note=note,
         configs=list(configs or []),
         aux=list(aux or []),
+        store_aux=list(store_aux or []),
         reproducible=reproducible,
     )
 
@@ -152,15 +165,8 @@ def admit_command(
                 exit_code=exc.exit_code,
                 next_steps=exc.next_steps,
             )
-        for leftover in result.leftover_staging:
-            typer.echo(
-                clean_text(
-                    f"note: {leftover} is left from a killed admit; it is never deleted "
-                    "automatically (inspect it, then remove it by hand)",
-                    single_line=True,
-                ),
-                err=True,
-            )
+        for line in _notes(result):
+            typer.echo(clean_text(line, single_line=True), err=True)
         return Outcome(
             message=_message(result),
             data=result.to_dict(),
@@ -178,6 +184,27 @@ def _versions(root: Path, text: str) -> list[int]:
         return existing_versions(root.absolute(), ProducedId.parse(text))
     except (ValueError, OSError):
         return []
+
+
+def _notes(result: AdmitResult) -> list[str]:
+    """The stderr ``note:`` lines, printed in both modes; none changes the exit code."""
+    notes = [
+        f"note: {leftover} is left from a killed admit; it is never deleted "
+        "automatically (inspect it, then remove it by hand)"
+        for leftover in result.leftover_staging
+    ]
+    notes += [
+        f"note: input {model} has no license file to copy; the recipe carries its "
+        "license as its record states it"
+        for model in result.models_without_license_files
+    ]
+    recorded = "would be recorded" if result.plan else "is recorded"
+    notes += [
+        f"note: {item.model_id}/{item.source_path}: its record holds no SHA-256, so it "
+        f"could not be checked against its record; its copy's own hash {recorded}"
+        for item in result.unhashed_license_files
+    ]
+    return notes
 
 
 def _message(result: AdmitResult) -> str:
@@ -204,4 +231,15 @@ def _lines(result: AdmitResult) -> list[str]:
     if not result.complete:
         lines.append("  the tool commit's submodule closure is incomplete (see next)")
     lines += [f"  {output.path}  {output.size} bytes" for output in result.outputs]
+    verb = "would store" if result.plan else "stored"
+    lines += [
+        f"  {verb} aux {aux.name} as {stored_aux_rel(aux.name)}  {aux.size} bytes"
+        for aux in result.stored_aux
+    ]
+    verb = "would copy" if result.plan else "copied"
+    lines += [
+        f"  {verb} license {item.model_id}/{item.source_path} as {item.stored_as}"
+        + (f"  via {item.via}" if item.via else "")
+        for item in result.license_files
+    ]
     return lines

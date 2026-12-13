@@ -113,3 +113,32 @@ def test_a_version_directory_appearing_after_the_checks_is_never_written_over(
     assert_nothing_left(arch.root)
     assert list(planted.iterdir()) == []  # left as found, nothing renamed into it
     assert not version_path(arch.root, 2).exists()
+
+
+def test_a_store_aux_source_vanishing_after_the_checks_is_exit_three_naming_it(
+    arch: Shelf, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Review round 2: the OSError's file was dropped, so the exit-3 message
+    # named neither the file nor which side (source or staging) failed.
+    from llm_preserver import hashing
+    from llm_preserver.sources.errors import SourceError
+
+    stored = make_output(tmp_path, "calibration.txt", b"calibration text\n", subdir="cal")
+    real_hash = hashing.sha256_of
+
+    def hash_then_delete(path: Path, progress: object = None) -> str:
+        digest = real_hash(path, progress)  # type: ignore[arg-type]
+        if ".staging" in Path(path).parts and stored.exists():
+            stored.unlink()  # gone once staging began, after the checks hashed it
+        return digest
+
+    monkeypatch.setattr(hashing, "sha256_of", hash_then_delete)
+
+    with pytest.raises(SourceError) as info:
+        admit(arch.root, admit_request(arch, make_output(tmp_path), store_aux=[stored]))
+
+    assert info.value.exit_code == 3, info.value  # type: ignore[attr-defined]
+    message = str(info.value)
+    assert str(stored) in message and "cannot read" in message, message
+    assert_nothing_left(arch.root)
+    assert not (arch.root / "models" / NAMESPACE_DIR).exists()

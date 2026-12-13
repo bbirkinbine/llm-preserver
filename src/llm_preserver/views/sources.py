@@ -24,7 +24,7 @@ from llm_preserver.views.types import (
 _SHA256_RE = re.compile(r"[0-9a-f]{64}")
 _SHARD_RE = re.compile(r"-\d+-of-\d+\.gguf$", re.IGNORECASE)
 
-PRODUCED_SKIP_REASON = "produced artifact — views for produced artifacts arrive with spec 0039"
+PRODUCED_SKIP_REASON = "produced artifact — views for produced artifacts arrive with spec 0040"
 
 _NON_GGUF_REASONS = {
     "hf-snapshot": "safetensors snapshot only — no GGUF archived (Ollama runs GGUF)",
@@ -43,7 +43,7 @@ def scan_view_sources(archive_root: Path) -> ViewSourceScan:
         order — eligible GGUF files with recorded digests, plus a
         reasoned skip for everything else. A produced id
         (``@NAMESPACE/NAME``, spec 0036) is listed and skipped whole:
-        views for produced artifacts are spec 0039's.
+        views for produced artifacts are spec 0040's.
 
     Raises:
         ArchiveError: If ``models/`` is a symlink (from the shared walk).

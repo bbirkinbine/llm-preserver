@@ -2746,7 +2746,8 @@ and `--plan` (ADR 0005).
 
 `admit @NAMESPACE/NAME --output LOCAL:ARCHIVED ... --input PATH ...
 --tool URL@SHA (--command TEXT | --command-file FILE) [--config FILE ...]
-[--aux FILE ...] [--reproducible deterministic|nondeterministic|unknown]
+[--aux FILE ...] [--store-aux FILE ...]
+[--reproducible deterministic|nondeterministic|unknown]
 [--note TEXT] [--plan] [--json] [ARCHIVE]`
 
 | Flag | Meaning |
@@ -2758,7 +2759,8 @@ and `--plan` (ADR 0005).
 | `--command TEXT` | The command that made the outputs, stored verbatim and never parsed. UTF-8, at most 1 MiB. The recipe stores it JSON-escaped (non-ASCII and control characters take up to six bytes each), and a recipe above 8 MiB once written is refused at exit 2, naming `--command / --note`, because no reader would read it. |
 | `--command-file FILE` | Read the command from a file instead: its bytes verbatim, minus one trailing newline. Use it for anything with quotes or `$VARS`. Exactly one of `--command` and `--command-file` is required. |
 | `--config FILE` | A file the command read (a merge config, a quantization recipe, a training config). Repeatable. Copied into the version's `recipe/configs/` under its base name. UTF-8 text, at most 1 MiB; two with the same base name are refused. |
-| `--aux FILE` | An auxiliary input: an imatrix, a calibration set, training data. Repeatable. Hashed and recorded by base name, SHA-256, and size, marked `stored: false`; **no copy is kept** (storing one is spec 0038's). Two with the same base name (compared ignoring case) are refused, as for `--config`. |
+| `--aux FILE` | An auxiliary input: an imatrix, a calibration set, training data. Repeatable. Hashed and recorded by base name, SHA-256, and size, marked `stored: false`; **no copy is kept**. Two with the same base name (compared ignoring case, across `--aux` and `--store-aux`) are refused, as for `--config`. |
+| `--store-aux FILE` | An auxiliary input to keep with the version. Repeatable. Checked and recorded as `--aux` is, marked `stored: true`, and copied into the version's `recipe/aux/` under its base name, hashed from the staged copy and locked read-only like an output (spec 0038). A base name that is empty or holds control characters is refused at exit 2. Storing is chosen per input: a re-admission that stores an input an earlier version did not is a different recipe and writes a new version. |
 | `--reproducible` | `deterministic`, `nondeterministic`, or `unknown` (the default). The owner's claim; recorded, never checked. |
 | `--note TEXT` | Free text stored verbatim in the recipe. |
 | `--plan` | Run every check and report the version that would be written; copy, hash outputs, pin, and write nothing. |
@@ -2799,9 +2801,13 @@ every problem in one run, each naming its flag, and writes nothing
   [secret scan](#the-secret-scan) `pair add` uses. A hit refuses at
   exit 2, naming the input and line, never the value. There is no
   override, and an admitted version can never be edited.
+- **Each input model's license files** are read from the archive and
+  hashed against their record, or against the recipe of a produced
+  input ([below](#license-files)). A missing or changed one is exit 5.
 
-`--aux` files are hashed only once every other check has passed, since
-they can be large.
+`--aux` and `--store-aux` files are hashed only once every other check
+has passed, since they can be large. A `--store-aux` file is read twice:
+hashed here, then hashed again from its staged copy.
 
 **Every reader reads what `admit` writes.** A config is read back by
 `show`, `verify`, and `remove` up to 1 MiB, the same limit `admit`
@@ -2817,17 +2823,73 @@ Each version's `recipe/recipe.json` records:
   produced version also pins that version by its recipe SHA-256;
 - the tool's source URL and commit;
 - the command, the configs (base name and SHA-256), the auxiliary
-  inputs (base name, SHA-256, size, `stored: false`),
-  `reproducible`, and the note;
+  inputs (base name, SHA-256, size, and `stored`: `true` for a
+  `--store-aux` input kept at `recipe/aux/<name>`, `false` for an
+  `--aux` one), `reproducible`, and the note;
 - the license of every input model, as its record states it, carried
   and never judged. For an input from a produced version, that
   version's recipe licenses are carried forward, each marked as coming
-  through (`via`) that version.
+  through (`via`) that version;
+- `license_files`: each license file copied into the version, with
+  the model it came from, its path in that model's record, where the
+  copy is stored, its SHA-256 and size, and `via` when it was carried
+  through a produced input ([below](#license-files)).
 
 The recipe holds no date, version number, id, output list, or local
 path, so the same recipe always has the same SHA-256. That SHA-256,
 with the version number, is the version's identity. Its format is in
 [`data-structures.md`](data-structures.md#produced-artifacts).
+Versions written by this tool use recipe schema 2 (spec 0038); a
+schema-1 version written by 0.4.0 is never rewritten and stays
+readable ([upgrade first](#upgrade-every-host-before-the-first-admit-with-050)).
+
+### License files
+
+Every version carries copies of its input models' license files, so
+the terms travel with the derivative: a version directory copied
+elsewhere holds them, and they stay if an input's own license file is
+later removed (ADR 0006 rule 6, spec 0038). The files are copied, never read
+or matched against a use.
+
+- **From a hub input:** every current file in the model's record whose
+  base-name stem (the name before its first dot, any case) is
+  `license`, `licence`, `notice`, `copying`, or `use_policy`, or
+  starts with one of them followed by `-` or `_` (`LICENSE-MODEL`,
+  `LICENSE_GEMMA`, `NOTICE-THIRD-PARTY.md`), from every artifact of
+  the model, not only the one holding the input
+  file. Superseded copies (left by `pull --replace`) are skipped. Each
+  is read from the archive, hashed, checked against the SHA-256 its
+  record holds, and copied to
+  `recipe/licenses/<owner>--<repo>/<record path>`.
+- **From a produced input:** every entry of that version's
+  `license_files` is copied from that version to the same path, with
+  `via` naming the version (`@NAMESPACE/NAME/v<N>`), so license files
+  carry through a chain. Each is checked against the SHA-256 that
+  version's recipe pins.
+- **The same path from two inputs:** with the same SHA-256 it is
+  copied once (each route keeps its own `license_files` entry). With a
+  different SHA-256 the later one goes to
+  `recipe/licenses/<owner>--<repo>/<first 12 hex of its SHA-256>/<record path>`,
+  so no terms are dropped. The order is fixed: direct before carried,
+  then by model id, path, and SHA-256.
+- **A listed file missing on disk, or not matching its SHA-256,**
+  refuses the admission at exit 5, naming the file, with
+  `verify --repo OWNER/REPO` (or `verify --repo @NAMESPACE/NAME` for a
+  carried one) in `next`. Nothing is copied. `--plan` refuses the same
+  way.
+- **A license file whose record entry has no SHA-256** is copied all
+  the same; the staged copy's hash is recorded, and a `note:` on
+  stderr says it could not be checked against its record.
+- **An input with no license file** (a hub record listing none, or a
+  schema-1 produced input) is not an error: a `note:` on stderr names
+  it (`note: input <id> has no license file to copy; ...`), and
+  `licenses` still carries the license string its record states.
+- Each copy is hashed again from its staged copy and locked read-only.
+  A copy that hashes differently from its check (the file changed
+  during the run) refuses at exit 5, "changed during admit", and
+  nothing is published.
+- `manifest-sha256.txt` lists record files only; the recipe pins the
+  copies, and `verify` checks them against it.
 
 **The tool commit is pinned.** After the checks pass, the tool commit
 and its submodule closure are pinned exactly as
@@ -2853,6 +2915,14 @@ models/
         recipe/
           recipe.json               # the recipe, canonical bytes
           configs/                  # each --config, under its base name (empty when none)
+          aux/                      # each --store-aux, under its base name, locked a-w (absent when none)
+            imatrix.dat
+          licenses/                 # the input models' license files, locked a-w (absent when none)
+            acme--tiny-chat/        # <owner>--<repo> of the model the file came from
+              gguf/docs/acme--tiny-chat/
+                LICENSE             # at its path in that model's record
+              <sha12>/gguf/docs/acme--tiny-chat/
+                LICENSE             # only when two inputs carry different bytes at one path
         gguf/
           tiny-chat-Q4_K_M.gguf     # the output, locked a-w
       v2/
@@ -2884,23 +2954,35 @@ nothing, and exits 0. An agent retrying after a dropped connection does
 not duplicate a large version.
 
 - "The same recipe content" compares the inputs and their pins, the
-  tool and its pin, the command, configs, auxiliary inputs,
-  `reproducible`, and the note. It ignores every reference's schema
-  stamp (the input records' and the tool commit's `sources.json`
-  format) and the input license text. Those change when an input
-  record is re-saved (a later `pull` stamps the current schema, a
-  license is respelled) or a later tool writes a newer `sources.json`
-  format, so neither a record upgrade nor a tool upgrade duplicates a
-  version. The stored recipe keeps them, and its SHA-256 is still the
-  hash of its bytes, so two matching versions can show different recipe
-  SHA-256s.
+  tool and its pin, the command, configs, auxiliary inputs (whether
+  each is stored included), `reproducible`, and the note. It ignores
+  every reference's schema stamp (the input records' and the tool
+  commit's `sources.json` format), the recipe's own `schema_version`
+  and `min_reader_version`, the input license text, and the copied
+  license files. Those change when an input record is re-saved (a
+  later `pull` stamps the current schema, a license is respelled), a
+  later tool writes a newer `sources.json` or `recipe.json` format, or
+  a license file is copied, so neither a record upgrade nor a tool
+  upgrade duplicates a version. The stored recipe keeps them, and its
+  SHA-256 is still the hash of its bytes, so two matching versions can
+  show different recipe SHA-256s.
+- So a version written by 0.4.0 (recipe schema 1, no license copies)
+  re-admitted identically with this tool is still `already admitted`,
+  and stays without license copies: a version never changes. To get a
+  version that carries them, admit a different recipe (a changed note
+  is enough), which writes a new version beside it.
+- Storing an auxiliary input is part of the recipe: a re-admission
+  with `--store-aux` for an input the earlier version recorded with
+  `--aux` writes a new version. A stored copy cannot be added to an
+  existing version.
 - Only when a version with the same recipe content records exactly
   these output paths at these sizes are the local outputs hashed, in
   place and read-only, and compared with its record. Nothing is copied
   for the comparison.
 - The identical check confirms the archived copy by existence and size
   only; it does not re-hash the archived outputs, which would cost as
-  much as the admission. So an already-admitted result puts
+  much as the admission, and it does not look at the version's stored
+  aux or license copies. So an already-admitted result puts
   `verify --repo @NAMESPACE/NAME` in `next`; `verify` re-hashes them.
 - A matching version is the answer only while its own outputs are on
   disk at their recorded sizes. One whose outputs are missing or
@@ -2921,9 +3003,15 @@ left over and is not named, so a `--plan` beside a running `admit`
 never calls its directory killed. `verify --staging` lists it as
 `@NAMESPACE/NAME`; `--staging --repo` takes hub ids only.
 
-**`--plan`** runs every check, hashes the `--aux` files (the recipe
-SHA-256 needs them), and reports the id, the version `N` it would
-write, the recipe SHA-256, and each output with its size. It hashes no
+**`--plan`** runs every check, hashes the `--aux` and `--store-aux`
+files and the input models' license files (the recipe SHA-256 needs
+them), and reports the id, the version `N` it would write, the recipe
+SHA-256, each output with its size, each aux input it would store
+(`would store aux <name> as recipe/aux/<name>  <size> bytes`), and
+each license file it would copy
+(`would copy license <owner>/<repo>/<path> as <stored_as>`, with
+`via @NAMESPACE/NAME/v<N>` for a carried one). A real run prints the
+same lines as `stored aux` and `copied license`. `--plan` hashes no
 output, copies nothing, raises no marker, and fetches nothing. When an
 existing version has the same recipe content (as above) it names it
 (`matches_recipe_of`); the real run then compares output hashes and
@@ -2933,9 +3021,16 @@ reports that version if they match too.
 into staging, then hashed from the copy. Each step is one event on
 stderr per output, `output-copy` (`{path, size}`) and `output-hash`
 (`{path}`): a `copying ...` / `hashing ...` line, or under `--json` a
-JSON line as `sources pin` writes its fetch events. An identical
-re-admission's in-place hash is an `output-hash` event too, with the
-local path as `local`.
+JSON line as `sources pin` writes its fetch events. Each stored aux
+input and each license copy fires the same two events, with its path
+inside the version (`recipe/aux/<name>`, `recipe/licenses/...`). An
+identical re-admission's in-place hash is an `output-hash` event too,
+with the local path as `local`.
+
+**Notes.** `note:` lines go to stderr in both modes and never change
+the exit code: a leftover staging directory, an input model with no
+license file to copy, and a license file whose record holds no
+SHA-256.
 
 ### The archive marker raises to 4
 
@@ -2953,6 +3048,29 @@ its marker-3 bytes. A marker-1 archive is refused at exit 1 with
 Records this tool writes are record schema 7, including hub records it
 re-saves (a `pull` into an existing model, a pattern `remove`), so a
 host that has not upgraded shows `newer record schema` for those too.
+
+### Upgrade every host before the first admit with 0.5.0
+
+From 0.5.0 (spec 0038), every `admit` writes recipe schema 2 with
+`min_reader_version` 2, whether or not it stores anything, since
+almost every input has a license file to copy. The archive marker
+stays 4. A 0.4.0 host reads a schema-2 version as needing a newer
+reader:
+
+- its `verify` and `show` report the version as newer;
+- its `admit` and `pair add` stop at exit 1 ("upgrade llm-preserver")
+  on an input or a paired file from that version;
+- its `admit` into an id that already holds a schema-2 version does
+  **not** fail closed: it skips that version as newer when looking for
+  an identical one, so a repeat of the same admission writes a
+  duplicate `v<N+1>` and exits 0;
+- its `remove` fails closed (exit 1) while a schema-2 recipe is in the
+  archive, since it cannot prove a file unreferenced (removing that
+  version itself is the one exception).
+
+**Upgrade every host that shares the archive to 0.5.0 before the first
+`admit` with it.** Versions 0.4.0 wrote keep schema 1 and stay
+readable.
 
 ### Example: a GGUF quant made with `llama-quantize`
 
@@ -2981,16 +3099,18 @@ uv run llm-preserver admit @acme/tiny-chat-q4 \
   --input acme/tiny-chat/gguf/tiny-chat-F16.gguf \
   --tool https://github.com/ggml-org/llama.cpp@<40-hex-sha> \
   --command-file ./quantize.sh \
-  --aux ./imatrix.dat \
+  --store-aux ./imatrix.dat \
   --reproducible unknown \
   --note "built at the tool commit with CUDA; 1x 24GB GPU" \
   --plan ~/models
 # then the same command without --plan
 ```
 
-The version lands at `models/@acme/tiny-chat-q4/v1/`. The imatrix is
-recorded by SHA-256 and size but not stored, so keep it elsewhere if a
-re-run must reproduce the quant. A later `Q5_K_M` from the same input is
+The version lands at `models/@acme/tiny-chat-q4/v1/`, with the
+imatrix stored at `recipe/aux/imatrix.dat` and `acme/tiny-chat`'s
+license files under `recipe/licenses/acme--tiny-chat/`. With `--aux`
+instead of `--store-aux` the imatrix is recorded by SHA-256 and size
+only, so keep it elsewhere if a re-run must reproduce the quant. A later `Q5_K_M` from the same input is
 a different recipe (the command differs): either a new version of the
 same id or an id of its own, such as `@acme/tiny-chat-q5`.
 
@@ -3000,7 +3120,8 @@ The envelope is the one [`sources` uses](#--json---plan-and-agents),
 with schema `llm-preserver.admit/1`. `data` is
 `{id, version, path, recipe_sha256, plan, written, already_admitted,
 matches_recipe_of, damaged_matches, complete, outputs, pins,
-leftover_staging}`:
+leftover_staging, stored_aux, license_files,
+models_without_license_files}`:
 
 - `version` is `N`; `path` the version directory (where it would go,
   for a plan).
@@ -3016,6 +3137,18 @@ leftover_staging}`:
 - `pins` is the `sources pin` result for the tool commit (`{url, sha,
   pinned, unfetchable, complete, plan}`).
 - `leftover_staging` lists staging directories a killed run left.
+- `stored_aux` is `[{name, path, size, sha256}]`, one per aux input
+  this run stored at `path` (`recipe/aux/<name>`), or would store for
+  a plan; empty when already admitted.
+- `license_files` is the recipe's `license_files` entries this run
+  copied, or would copy for a plan (`[{model_id, source_path,
+  stored_as, sha256, size, via}]`); empty when already admitted.
+- `models_without_license_files` names each input model with no
+  license file to copy (a hub id, or `@NAMESPACE/NAME/v<N>` for a
+  produced input); each also gets a `note:` on stderr.
+
+The schema id stays `llm-preserver.admit/1`: these keys were added,
+none changed.
 
 On a refusal `data` is `{problems: [{code, input, detail}]}`, `code`
 2 or 5. Fetch events from the tool pin and the per-output
@@ -3026,10 +3159,10 @@ On a refusal `data` is `{problems: [{code, input, detail}]}`, `code`
 | --- | --- | --- |
 | 0 | success | admitted with a complete closure; an identical version already admitted (nothing written; `verify --repo` in `next`); any `--plan` with nothing refused |
 | 1 | archive/usage | path is not an archive, or a marker the write gate refuses; a marker-1 archive (`migrate` in `next`); `sources.json` unreadable or newer; an input version whose record or recipe needs a newer tool ("upgrade llm-preserver"; the run stops there, before the other checks are listed); a symlinked or non-directory path on the way to the version; a marker that could not be raised |
-| 2 | user input | any input problem above (a malformed or case-variant id, a bad `--output`, an input not in its record or recorded without a SHA-256, an unknown produced id or version, a duplicate input, an undeclared source, a short SHA, an unfetched commit, no or two of `--command` / `--command-file`, an oversized or non-UTF-8 command or config, a recipe above 8 MiB once written, duplicate config or `--aux` names, colliding `--output` paths (case variants, a path below another), an invalid `--reproducible`, a secret-scan hit); CLI framework usage errors |
-| 3 | local environment | git missing or older than 2.32; another `admit` of the same id is running; a copy, hash, or write failed, a full disk and a failed publishing rename included (nothing is left in staging, and an empty `models/@NAMESPACE/NAME/` or `models/@NAMESPACE/` this run created is removed); a version directory that appeared from outside the run after the checks (never written over); a partial closure whose worst fault is a held claim or an unreachable host (the version is admitted) |
+| 2 | user input | any input problem above (a malformed or case-variant id, a bad `--output`, an input not in its record or recorded without a SHA-256, an unknown produced id or version, a duplicate input, an undeclared source, a short SHA, an unfetched commit, no or two of `--command` / `--command-file`, an oversized or non-UTF-8 command or config, a recipe above 8 MiB once written, duplicate config, `--aux`, or `--store-aux` names (compared ignoring case, across both aux flags), a `--store-aux` base name that is empty or holds control characters, colliding `--output` paths (case variants, a path below another), an invalid `--reproducible`, a secret-scan hit); CLI framework usage errors |
+| 3 | local environment | git missing or older than 2.32; another `admit` of the same id is running; a copy, hash, or write failed (an output, a stored aux input, or a license copy), a full disk and a failed publishing rename included; the message names the file when the OS does, as `cannot read <file>` when a `--store-aux` file or archived license file vanished after the checks (nothing is left in staging, and an empty `models/@NAMESPACE/NAME/` or `models/@NAMESPACE/` this run created is removed); a version directory that appeared from outside the run after the checks (never written over); a partial closure whose worst fault is a held claim or an unreachable host (the version is admitted) |
 | 4 | hub-side (the git server) | a partial closure for upstream reasons only (the version is admitted) |
-| 5 | integrity | an archived input missing on disk, not a regular file, or of a size its record does not say; an input version whose `recipe/recipe.json` no longer matches its record; a partial closure that reached an altered bare repo (the version is admitted) |
+| 5 | integrity | an archived input missing on disk, not a regular file, or of a size its record does not say; an input version whose `recipe/recipe.json` no longer matches its record; an input model's license file listed in its record (or in a produced input's recipe) but missing on disk, or not matching its SHA-256 (nothing copied; `verify --repo` in `next`); an `--aux` or `--store-aux` file or archived license file whose size changed while it was hashed, "changed during admit" (nothing admitted); a `--store-aux` file or license file whose staged copy hashes differently from its check, "changed during admit" (nothing published); a partial closure that reached an altered bare repo (the version is admitted) |
 | 130 | interrupted | Ctrl-C; the staging directory is removed and nothing is admitted, unless the interrupt landed after the version's rename: then the message names the admitted version and `verify --repo` |
 | 129 / 143 | terminated | SIGHUP / SIGTERM; the same as Ctrl-C |
 
@@ -3268,13 +3401,26 @@ order. Each version shows its recipe SHA-256, the pinned inputs (an
 input from another produced version names that version and its recipe
 SHA-256), the tool URL and commit, the command (multi-line commands
 keep their lines), the configs, the auxiliary inputs with their sizes
-and `not stored`, the `reproducible` claim, the note, the input
-licenses as the recipe carries them (`via` a produced input when
-carried through one), and the version's files with sizes and SHA-256s.
+and either `stored  recipe/aux/<name>` or `not stored`, the
+`reproducible` claim, the note, the input licenses as the recipe
+carries them (`via` a produced input when carried through one), and
+the version's files with sizes and SHA-256s. When the version carries
+license files (spec 0038), a `license files:` block under the input
+licenses lists each with its model, its path in that model's record, its stored
+path, and `via @NAMESPACE/NAME/v<N>` when it was carried through a
+produced input:
+
+```text
+  input licenses:
+    acme/tiny-chat: apache-2.0
+    license files:
+      acme/tiny-chat  gguf/docs/acme--tiny-chat/LICENSE  recipe/licenses/acme--tiny-chat/gguf/docs/acme--tiny-chat/LICENSE
+```
+
 A version this tool cannot read is listed as `unreadable`, or as
 `newer, not shown` when it needs a newer tool, with the reason. Only a
 version's direct inputs are listed; walking the whole lineage is spec
-0038's.
+0039's. `show` has no `--json` yet.
 
 Under each version, a `pairings:` block lists the pairings that use
 any file of that version, wherever they are filed (under the produced
@@ -3552,7 +3698,15 @@ For each version:
   each file in `recipe/configs/` to the SHA-256 the recipe pins. These
   are small and are hashed under `--quick` too.
 - `manifest-sha256.txt` must match the record.
-- Nothing unrecorded may sit inside the version. Unlike a hub model,
+- Each copy the recipe stores (spec 0038) must be on disk as the
+  recipe pins it. A stored aux input (`recipe/aux/<name>`) is checked
+  like an output: size under `--quick`, a full re-hash otherwise, with
+  progress. A license copy (`recipe/licenses/...`) is small and is
+  hashed every time, `--quick` included. A missing, resized, or changed
+  copy is drift, named by its path.
+- Nothing unrecorded may sit inside the version: a file under
+  `recipe/` that the recipe does not name (an extra file in
+  `recipe/aux/` or `recipe/licenses/`, say) is drift too. Unlike a hub model,
   where an unrecorded file is only reported, a version never changes,
   so anything extra in it is drift. OS metadata files are the
   exception (see below).
@@ -3586,8 +3740,11 @@ change the exit code. Only regular files with exactly those names (or a
 removes them with the version.
 
 An input from a produced version whose record or recipe needs a newer
-tool is not checked; a `note:` line says so (that version is itself
-reported as newer).
+tool is not checked: the version that takes it reads `not fully
+checked`, with the reason, and if nothing else has a problem `verify`
+exits 3 (spec 0038). The input's own version is reported as newer only
+when it is in scope; under `--repo` of the taking id it is not looked
+at, so the exit 3 is what keeps the run from reading intact.
 
 **Any problem or stray makes `verify` exit 5.** `verify` never writes anything
 inside a version, the manifest included. A version whose record or
@@ -3680,8 +3837,8 @@ parsing:
 | 0 | clean — every checked model valid or complete; unhashed/unrecorded findings, undeclared source directories, `closure incomplete` and superseded-copy notes on pairings, abandoned-download (`.staging/`) notes, and manifest-refresh warnings are informational and do not change the code. An empty archive also exits 0, saying so explicitly. `--staging` always exits 0 (or 1/2 for a bad path/`--repo`) |
 | 1 | archive/usage — path is not an archive; a marker whose `min_reader_version` is newer than the tool; malformed `--repo` syntax; a directory whose layout is `unmigrated` (ADR 0003); `sources/sources.json` unreadable, invalid, or newer than the tool; a `pairing.json` newer than the tool, or a `pairings/` that is a symlink; a produced version whose record or recipe is newer than the tool |
 | 2 | user input — `--repo` names no archived model (the error lists the archive's model ids so a typo self-corrects). The CLI framework's own usage errors — a missing path with no `LLM_PRESERVER_ARCHIVE` set, an unknown flag — also exit 2, so treat 2 as "fix the invocation", not specifically "unknown model" |
-| 3 | local environment — a source repo, a pairing's commit, or a produced version's tool commit could not be checked: `git` is missing or older than 2.32, or a git call timed out; or a pairing's produced file could not be checked because its version needs a newer reader (upgrade llm-preserver). Each such repo or pairing is named, and the others are still checked |
-| 5 | integrity — drift found: any model incomplete, invalid, missing its record, or with an unreadable record or payload file; any engine-source problem (a missing bare repo, an altered config, a failed `git fsck`, a missing or wrong pin, a pin ref on a tag object); or any pairing problem (an unparseable `pairing.json`, a commit no longer in `sources/`, a file no longer recorded with the pinned SHA-256 or not on disk at its size); or any produced-version problem (an output missing or changed, a recipe, config, or manifest that no longer matches, an unrecorded file inside a version, an unreadable version, a recipe input or tool commit no longer archived as pinned), or any stray under `models/@NAMESPACE/` that is no valid id or `v<N>` directory (an OS metadata file such as `.DS_Store` is a note, not drift). 5 outranks 1 and 3 |
+| 3 | local environment — a source repo, a pairing's commit, or a produced version's tool commit could not be checked: `git` is missing or older than 2.32, or a git call timed out; or a pairing's produced file, or a produced version's recipe input, could not be checked because the version it comes from needs a newer reader (upgrade llm-preserver). Each such repo, pairing, or version is named, and the others are still checked |
+| 5 | integrity — drift found: any model incomplete, invalid, missing its record, or with an unreadable record or payload file; any engine-source problem (a missing bare repo, an altered config, a failed `git fsck`, a missing or wrong pin, a pin ref on a tag object); or any pairing problem (an unparseable `pairing.json`, a commit no longer in `sources/`, a file no longer recorded with the pinned SHA-256 or not on disk at its size); or any produced-version problem (an output missing or changed, a recipe, config, manifest, stored aux copy, or license copy that no longer matches, an unrecorded file inside a version, an unreadable version, a recipe input or tool commit no longer archived as pinned), or any stray under `models/@NAMESPACE/` that is no valid id or `v<N>` directory (an OS metadata file such as `.DS_Store` is a note, not drift). 5 outranks 1 and 3 |
 | 130 | interrupted — Ctrl-C; the in-progress model's sidecar is untouched |
 
 A full run re-reads every archived byte, so it is disk-bound: figure
@@ -3912,8 +4069,15 @@ A produced version (see
 [admit](#admit--archive-a-model-you-made-with-its-recipe)) changes
 only by being removed whole: `remove @NAMESPACE/NAME --version N`
 deletes `models/@NAMESPACE/NAME/v<N>/` (record, recipe, configs,
-manifest, outputs), then the `@NAMESPACE/NAME` and `@NAMESPACE`
-directories if that left them empty. The preview, the confirmation,
+stored aux and license copies, manifest, outputs), then the
+`@NAMESPACE/NAME` and `@NAMESPACE` directories if that left them
+empty. The preview lists and counts the stored copies, each marked
+`(recipe copy)`, with the sizes the recipe pins, so a large stored
+calibration set is not deleted uncounted. When the version's record or
+recipe cannot be read or is newer than the tool, the preview says so
+and reads the file list from disk: the outputs, and every file under
+`recipe/aux/` and `recipe/licenses/` as a recipe copy, each with its
+size on disk. The preview, the confirmation,
 `--yes`, the crash-safe order (record first), and the Ctrl-C re-run
 line (which keeps `--version`) are the same as for a hub model.
 
@@ -4007,7 +4171,7 @@ once seeded) and **not usable** (one short reason per model —
 safetensors-only models need a copying import; unhashed files have no
 digest to name a blob with; sharded GGUF sets are not linked in phase
 1; a produced `@NAMESPACE/NAME` id is skipped whole, since views of
-produced artifacts are spec 0039's). Companion files riding in GGUF
+produced artifacts are spec 0040's). Companion files riding in GGUF
 artifacts (READMEs, docs) are expected and stay out of the display; genuine problems (an unhashed
 quant, a sharded set) surface under the model they belong to. If
 nothing is eligible, nothing is written and the run exits 1.

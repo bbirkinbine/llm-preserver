@@ -14,7 +14,8 @@ the ``pair`` commands stop on a newer file; it is raised, not collected.
 The recipe input pins the file (a ``model-file`` reference) and the
 version (a ``produced`` reference pinned by its recipe SHA-256), and the
 version's recipe licenses are carried forward, each marked ``via`` the
-version (ADR 0006 rule 6; decision D2).
+version (ADR 0006 rule 6; decision D2), with the license files its
+recipe lists (spec 0038), which ``admit`` copies from the version.
 """
 
 import hashlib
@@ -115,6 +116,8 @@ def check_produced_input(
             pin=recipe_sha256,
             target_schema_version=recipe.schema_version,
         ),
+        version_dir=vdir,
+        license_files=tuple(recipe.license_files),
     )
 
 
