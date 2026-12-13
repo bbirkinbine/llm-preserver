@@ -9,8 +9,9 @@ and ``@NAMESPACE`` directories once they are empty.
 
 A version whose own record or recipe is unreadable, damaged or newer
 is still removable whole, as a degraded hub model is: its file list is
-then read from disk. Only another version's recipe pinning it, or one
-that cannot be read, blocks the removal. Removing the highest version
+then read from disk. Only another version's recipe pinning it, a
+pairing using one of its files (spec 0037), or a recipe or pairing that
+cannot be read, blocks the removal. Removing the highest version
 frees its ``N`` for the next ``admit``; every reference to a version
 also pins its recipe SHA-256, so a reused ``N`` is never mistaken for
 the removed one.
@@ -30,6 +31,7 @@ from llm_preserver.remove.models import (
     RemovePlan,
     reached_through_symlink,
 )
+from llm_preserver.remove.pairing_guard import refuse_paired_version
 from llm_preserver.remove.recipe_guard import refuse_pinned_version
 
 
@@ -71,6 +73,9 @@ def plan_version_removal(root: Path, produced_id: str, version: int) -> RemovePl
         VersionNotFound: If the id has no version ``N``.
         RecipePinnedError: If another version's recipe pins this one
             (a ``RemoveUserError``, exit 2).
+        PairedVersionError: If any pairing uses a file of the version
+            (a ``RemoveUserError``, exit 2); a pairing that cannot be
+            read or is newer fails it closed with ``RemoveError``.
     """
     require_archive(root)
     require_migrated_archive(root)
@@ -91,6 +96,7 @@ def plan_version_removal(root: Path, produced_id: str, version: int) -> RemovePl
     if version not in existing:
         raise VersionNotFound(parsed, version, existing)
     refuse_pinned_version(root, parsed, version)
+    refuse_paired_version(root, str(parsed), version)
 
     entry = load_version(parsed, version, directory)
     if isinstance(entry, IndexedVersion):

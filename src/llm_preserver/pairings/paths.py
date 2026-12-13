@@ -1,7 +1,10 @@
 """Where pairings live: ``pairings/<owner>/<repo>/<YYYY-MM-DD>-<engine>[-N]/``.
 
 A pairing is filed by its primary file's model id (ADR 0003 ids), so a
-model's pairings are found by the same id as the model. ``<engine>`` is
+model's pairings are found by the same id as the model. A produced id
+files its pairings at ``pairings/@NAMESPACE/NAME/`` (spec 0037
+criterion 1): the same two levels, so the version is not a directory
+level and every marker-4 walk still finds them. ``<engine>`` is
 the engine source repo's name; ``-N`` (``-2``, ``-3``, ...) keeps a
 second pairing with different content on the same day and engine
 distinct. Names are compared ignoring case, because the archive may sit
@@ -12,7 +15,9 @@ on a case-insensitive filesystem. Entries starting with ``.`` (the
 from datetime import date
 from pathlib import Path
 
+from llm_preserver.archive import PRODUCED_PREFIX
 from llm_preserver.layout import split_repo_id
+from llm_preserver.produced.ids import ProducedId
 from llm_preserver.sources.errors import SourceArchiveError
 
 PAIRINGS_DIRNAME = "pairings"
@@ -24,11 +29,15 @@ def pairings_root(root: Path) -> Path:
 
 
 def model_pairings_dir(root: Path, model_id: str) -> Path:
-    """``pairings/<owner>/<repo>`` for ``model_id``.
+    """``pairings/<owner>/<repo>`` for ``model_id``; ``pairings/@NS/NAME`` for a produced id.
 
     Raises:
-        ValueError: ``model_id`` is not ``<owner>/<repo>``.
+        ValueError: ``model_id`` is not ``<owner>/<repo>``, or starts
+            with ``@`` and is not a valid ``@NAMESPACE/NAME``.
     """
+    if model_id.startswith(PRODUCED_PREFIX):
+        produced_id = ProducedId.parse(model_id)
+        return pairings_root(root) / produced_id.namespace_dir / produced_id.name
     owner, repo = split_repo_id(model_id)
     return pairings_root(root) / owner / repo
 

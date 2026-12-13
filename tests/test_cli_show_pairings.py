@@ -21,8 +21,15 @@ Spec 0034 criterion 3: ``show URL`` prints ``last sync failed: <date>:
 <error>`` whenever the source has a recorded sync failure, even one a
 later success followed.
 
+Spec 0037 criterion 8: hub ``show`` lists a pairing that also names a
+produced version's file as it lists any pairing (its filed-under id and
+pairing id, its state, and the role of the shown model's file), whether
+the pairing is filed under the hub model or under the produced id.
+
 Expected red (test-first): ``show`` reads no pairings and takes no URL
 yet (behavior-level AssertionError; a URL is refused as a model id).
+Spec 0037: the hub-only file parser raises on the ``@`` target, so
+``show`` exits 1 with a ``ValueError``.
 """
 
 import re
@@ -35,6 +42,7 @@ from migrate_shapes import Q4_REL
 from pairing_shapes import (
     COMPANION_ARG,
     COMPANION_ID,
+    COMPANION_REL,
     MMPROJ_REL,
     MODEL_ID,
     Shelf,
@@ -42,6 +50,7 @@ from pairing_shapes import (
     request,
     shelf,
 )
+from produced_shapes import OUTPUT_REL, PRODUCED_ID, admit, admit_request, make_output
 from sources_shapes import file_policy, pin, plant_sync_failure
 from typer.testing import CliRunner, Result
 
@@ -115,6 +124,45 @@ def test_show_companion_lists_only_the_pairings_naming_its_files_with_its_role(
     assert arch.engine.url in out, out
     assert arch.engine_sha in out, out
     assert "draft" in out, out
+
+
+@pytest.mark.parametrize(
+    ("filed_under", "files", "shown", "role_line"),
+    [
+        pytest.param(
+            MODEL_ID,
+            [f"{Q4_REL}:primary", f"{PRODUCED_ID}/v1/{OUTPUT_REL}:draft"],
+            MODEL_ID,
+            f"primary: {Q4_REL}",
+            id="hub-pairing-with-a-produced-companion",
+        ),
+        pytest.param(
+            PRODUCED_ID,
+            [f"v1/{OUTPUT_REL}:primary", f"{COMPANION_ARG}:draft"],
+            COMPANION_ID,
+            f"draft: {COMPANION_REL}",
+            id="produced-pairing-with-a-hub-companion",
+        ),
+    ],
+)
+def test_show_model_lists_a_pairing_that_also_names_a_produced_file(
+    arch: Shelf,
+    tmp_path: Path,
+    filed_under: str,
+    files: list[str],
+    shown: str,
+    role_line: str,
+) -> None:
+    admit(arch.root, admit_request(arch, make_output(tmp_path)))
+    paired = pair(arch.root, request(arch, model_id=filed_under, files=files))
+
+    result, out = show(arch.root, shown)
+
+    assert result.exit_code == 0, out
+    lines = [line.strip() for line in out.splitlines()]
+    head = f"- {filed_under}/{paired.id}"  # type: ignore[attr-defined]
+    assert any(line.startswith(head) and "recorded" in line for line in lines), out
+    assert role_line in lines, out
 
 
 # --- show URL (criterion 8a). ---

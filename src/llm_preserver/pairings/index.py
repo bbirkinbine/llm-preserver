@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from llm_preserver.references import split_model_file_target
+from llm_preserver.references import parse_file_target
 from llm_preserver.sources.errors import SourceArchiveError
 from llm_preserver.sources.models import SourcesFile
 from llm_preserver.sources.store import read_sources
@@ -41,7 +41,8 @@ class IndexedPairing:
     """One readable pairing.
 
     Attributes:
-        model_id: The model id it is filed under (``pairings/<owner>/<repo>``).
+        model_id: The model id it is filed under (``pairings/<owner>/<repo>``,
+            or ``pairings/@NAMESPACE/NAME`` for a produced id).
         id: Its directory name, ``<YYYY-MM-DD>-<engine>[-N]``.
         path: Its directory.
         pairing: The parsed ``pairing.json``.
@@ -61,11 +62,16 @@ class IndexedPairing:
     tests: ResultHistory = EMPTY_HISTORY
 
     def file_keys(self) -> list[tuple[str, str, str]]:
-        """``(model_id casefolded, path, sha256)`` for every referenced file."""
+        """``(home casefolded, path, sha256)`` for every referenced file.
+
+        ``home`` is ``<owner>/<repo>`` for a hub file and
+        ``@<namespace>/<name>/v<N>`` for a produced version's file
+        (spec 0037).
+        """
         keys = []
         for paired in self.pairing.files:
-            model_id, path = split_model_file_target(paired.ref.target)
-            keys.append((model_id.casefold(), path, paired.ref.pin))
+            home, path = parse_file_target(paired.ref.target)
+            keys.append((home.casefold(), path, paired.ref.pin))
         return keys
 
 
@@ -117,6 +123,21 @@ class PairingIndex:
             entry for entry in self.pairings if any(key[0] == wanted for key in entry.file_keys())
         ]
 
+    def referencing_version(self, produced_id: str, version: int) -> list[IndexedPairing]:
+        """The readable pairings naming any file of ``produced_id``'s version ``version``.
+
+        Wherever they are filed: under the produced id, or under a hub
+        model that pairs the file as a companion (spec 0037).
+
+        Args:
+            produced_id: The ``@NAMESPACE/NAME`` text.
+            version: The version number.
+        """
+        wanted = f"{produced_id}/v{version}".casefold()
+        return [
+            entry for entry in self.pairings if any(key[0] == wanted for key in entry.file_keys())
+        ]
+
     def referencing_path(self, model_id: str, path: str) -> list[IndexedPairing]:
         """The readable pairings naming ``path`` inside ``model_id``."""
         wanted = model_id.casefold()
@@ -159,21 +180,10 @@ class PairingIndex:
             if isinstance(entry, UnreadablePairing) and entry.model_id.casefold() == wanted
         ]
 
-    def latest(self, model_id: str) -> IndexedPairing | None:
-        """The newest pairing referencing ``model_id`` by ``created_at``; None when unpaired."""
-        found = self.referencing_model(model_id)
-        if not found:
-            return None
-        return max(found, key=_newest_first)
 
-    def latest_proven(self, model_id: str) -> IndexedPairing | None:
-        """The newest ``proven`` pairing referencing ``model_id`` (ordered as in :meth:`latest`).
-
-        None when no pairing of the model has a passing result (or
-        ``tests`` were not scanned).
-        """
-        proven = [e for e in self.referencing_model(model_id) if e.tests.state == "proven"]
-        return max(proven, key=_newest_first) if proven else None
+def newest(entries: list[IndexedPairing]) -> IndexedPairing | None:
+    """The newest of ``entries`` by ``created_at`` (UTC), then id; None when empty."""
+    return max(entries, key=_newest_first) if entries else None
 
 
 def _newest_first(entry: IndexedPairing) -> tuple[datetime, str]:

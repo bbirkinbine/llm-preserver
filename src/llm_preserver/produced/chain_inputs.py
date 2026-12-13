@@ -23,8 +23,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from llm_preserver.pairings.checks import check_entry_on_disk
-from llm_preserver.pairings.inputs import find_file_entry
+from llm_preserver.pairings.file_entries import check_entry_on_disk, find_file_entry
 from llm_preserver.pairings.problems import Findings
 from llm_preserver.records import (
     RECORD_SCHEMA_VERSION,

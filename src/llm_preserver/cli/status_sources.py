@@ -13,7 +13,9 @@ not hide a proven route. The id is bare for a
 pairing filed under the model itself and ``<owner>/<repo>/<id>`` for
 one filed under another model (this one a companion). A model with an unreadable pairing filed under
 it reads ``unknown``, and one with a newer-schema pairing ``newer
-pairing``: either may be the latest, which this tool cannot tell.
+pairing``: either may be the latest, which this tool cannot tell. A
+produced version's row (spec 0037 criterion 8) gets the same cell,
+counting only the pairings that use a file of that version.
 
 The engine section answers the other direction, "which engines am I
 keeping that nothing needs": one line per declared source with its
@@ -31,7 +33,7 @@ import os
 from datetime import UTC
 from pathlib import Path
 
-from llm_preserver.pairings.index import IndexedPairing, PairingIndex, scan_pairings
+from llm_preserver.pairings.index import IndexedPairing, PairingIndex, newest, scan_pairings
 from llm_preserver.pairings.result_history import ResultHistory
 from llm_preserver.pull_preflight import human_size
 from llm_preserver.render import clean_text
@@ -100,22 +102,50 @@ def pairing_cell(index: PairingIndex | None, model_id: str) -> str:
     """
     if index is None:
         return UNKNOWN
-    unread = index.unread_filed_under(model_id)
+    return _cell(index, model_id, index.referencing_model(model_id))
+
+
+def version_pairing_cell(index: PairingIndex | None, produced_id: str, version: int) -> str:
+    """The ``pairing`` column for one produced version (spec 0037 criterion 8, decision D2).
+
+    Counts only the pairings that use a file of ``produced_id``'s
+    version ``version``, wherever they are filed; the id is bare when a
+    pairing is filed under ``produced_id``, ``<filed-under>/<id>``
+    otherwise. An unreadable or newer pairing filed under
+    ``produced_id`` makes every version row ``unknown`` or ``newer
+    pairing``: it may use any version.
+
+    Args:
+        index: The archive's pairings, or None when they could not be read.
+        produced_id: The ``@NAMESPACE/NAME`` id.
+        version: The version's ``N``.
+
+    Returns:
+        The same cell forms as :func:`pairing_cell`.
+    """
+    if index is None:
+        return UNKNOWN
+    return _cell(index, produced_id, index.referencing_version(produced_id, version))
+
+
+def _cell(index: PairingIndex, filed_under: str, found: list[IndexedPairing]) -> str:
+    """The cell for the pairings ``found`` using a row's files; ``filed_under`` is the row's id."""
+    unread = index.unread_filed_under(filed_under)
     if any(not entry.newer for entry in unread):
         return UNKNOWN
     if unread:
         return NEWER
-    latest = index.latest(model_id)
+    latest = newest(found)
     if latest is None:
         return "unpaired"
-    cell = f"{clean_text(qualified_id(latest, model_id), single_line=True)} {latest.tests.state}"
+    cell = f"{clean_text(qualified_id(latest, filed_under), single_line=True)} {latest.tests.state}"
     if latest.tests.latest_failed:
         cell += f", last test failed {latest_test_date(latest.tests)}"
     if latest.closure_incomplete:
         cell += ", closure incomplete"
-    proven = index.latest_proven(model_id)
+    proven = newest([entry for entry in found if entry.tests.state == "proven"])
     if proven is not None and proven is not latest:
-        cell += f", {clean_text(qualified_id(proven, model_id), single_line=True)} proven"
+        cell += f", {clean_text(qualified_id(proven, filed_under), single_line=True)} proven"
     return cell
 
 
@@ -149,7 +179,11 @@ def last_test_line(history: ResultHistory) -> str:
 
 
 def qualified_id(entry: IndexedPairing, model_id: str) -> str:
-    """``entry``'s bare id when filed under ``model_id``, else ``<owner>/<repo>/<id>``."""
+    """``entry``'s bare id when filed under ``model_id``, else ``<filed-under>/<id>``.
+
+    ``<filed-under>`` is ``<owner>/<repo>``, or ``@NAMESPACE/NAME`` for a
+    pairing filed under a produced id.
+    """
     if entry.model_id.casefold() == model_id.casefold():
         return entry.id
     return f"{entry.model_id}/{entry.id}"

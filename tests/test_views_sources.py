@@ -240,8 +240,10 @@ def test_invalid_directory_name_is_skipped_whole(
     assert any("not a valid" in skip.reason for skip in model.skips)
 
 
-def test_a_produced_id_is_skipped_whole_with_a_reason_naming_spec_0037(archive: Path) -> None:
-    """Spec 0036 criterion 18: views for produced artifacts are spec 0037's.
+def test_a_produced_id_is_skipped_whole_with_a_reason_naming_spec_0039(archive: Path) -> None:
+    """Spec 0036 criterion 18: views for produced artifacts are spec 0039's.
+
+    Spec 0037 (decision D4) moved them from 0037 to 0039.
 
     The ``@`` id is still listed, skipped with that reason: never
     dropped silently, never linked.
@@ -251,7 +253,7 @@ def test_a_produced_id_is_skipped_whole_with_a_reason_naming_spec_0037(archive: 
     model = by_id(scan_for(archive))[PRODUCED_ID]
 
     assert list(model.eligible) == []
-    assert any("0037" in skip.reason for skip in model.skips), model.skips
+    assert any("0039" in skip.reason for skip in model.skips), model.skips
 
 
 def test_non_gguf_artifact_skips_roll_up_per_artifact(

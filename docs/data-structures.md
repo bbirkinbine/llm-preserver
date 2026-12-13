@@ -420,7 +420,7 @@ Three kinds exist:
 | Kind | Introduced by | `target` | `pin` | `target_schema_version` |
 | --- | --- | --- | --- | --- |
 | `commit` | spec 0031 | The source repo's URL, as `sources.json` holds it | The full 40-hex commit SHA, lowercase | `sources.json`'s `schema_version` |
-| `model-file` | spec 0033 | `<owner>/<repo>/<path>`: an archived model id, then the file's path inside that model's directory (`acme/tiny-chat-GGUF/gguf/tiny-chat-Q4_K_M.gguf`). Id parts hold no `/`, so it splits unambiguously. Since spec 0036 it may also name a file of a produced version, `@<namespace>/<name>/v<N>/<path>` (`@acme/tiny-chat-q4/v1/gguf/tiny-chat-Q4_K_M.gguf`); only recipes use that form so far, and a pairing refuses it until spec 0037 | The lowercase 64-hex SHA-256 the model's record held when the link was made | The record's `record_schema_version` |
+| `model-file` | spec 0033 | `<owner>/<repo>/<path>`: an archived model id, then the file's path inside that model's directory (`acme/tiny-chat-GGUF/gguf/tiny-chat-Q4_K_M.gguf`). Id parts hold no `/`, so it splits unambiguously. Since spec 0036 it may also name a file of a produced version, `@<namespace>/<name>/v<N>/<path>` (`@acme/tiny-chat-q4/v1/gguf/tiny-chat-Q4_K_M.gguf`); recipe inputs and, since spec 0037, pairings use that form, always beside a `produced` reference to the version | The lowercase 64-hex SHA-256 the model's record held when the link was made | The record's `record_schema_version` |
 | `produced` | spec 0036 | One admitted version, `@<namespace>/<name>/v<N>` (`N` from 1, no leading zero) | The lowercase 64-hex SHA-256 of that version's `recipe/recipe.json` | That recipe's `schema_version` |
 
 A `model-file` reference pins the file's *bytes*, not its path. If
@@ -439,21 +439,30 @@ changed no field.
 Spec 0033 (ADR 0004 follow-on 2) records which engine commit ran which
 archived model files with which launch line. `pairings/` does not
 exist until the first `pair add`; an archive without it behaves
-exactly as before, and no archive marker bump was needed.
+exactly as before, and no archive marker bump was needed. Spec 0037
+extends pairings to the files of produced versions (ADR 0006 rules 1
+and 10), again with no marker bump: the per-file `pairing.json` schema
+carries the change.
 
 ```text
 pairings/
   <owner>/<repo>/                   # the primary file's model id (ADR 0003 ids)
     .tmp-<pid>/                     # present only while pair add assembles a pairing
     2026-12-11-llama.cpp/           # <YYYY-MM-DD>-<engine>: UTC date, engine source repo's name
-      pairing.json                  # source of truth (schema_version 1)
+      pairing.json                  # source of truth (schema_version 1, or 2 with a produced file)
       PAIRING.md                    # generated from pairing.json; never read back
       tests/                        # pair test results (spec 0035); absent until the first test
     2026-12-11-llama.cpp-2/         # different content, same day and engine
+  @<namespace>/<name>/              # a produced primary's id (spec 0037); no v<N>/ level
+    2026-12-12-llama.cpp/
 ```
 
 A pairing is filed under its primary file's model id, so a model's
-pairings are found by the same id as the model. Names are compared
+pairings are found by the same id as the model. A produced primary's
+pairing is filed under `pairings/@<namespace>/<name>/`, the same two
+levels as a hub id, so every marker-4 walk finds it; the version lives
+in the pins, not in the path, and one pairing may name files of two
+versions. Names are compared
 ignoring case, because the archive may sit on a case-insensitive
 filesystem. A pairing directory is written whole or not at all: it is
 assembled in `.tmp-<pid>/`, every file fsynced, then renamed to its
@@ -514,26 +523,66 @@ reading every `pairing.json` once.
 Written with sorted keys, two-space indent, and one trailing newline.
 Every model in the file forbids unknown fields when the file is this tool's own version; a newer file within `min_reader_version` is read with its unknown fields ignored (spec 0034).
 
+A pairing that holds a file of a produced version (spec 0037) is
+written as schema 2. Each such file carries a `version` beside its
+`ref`, and the file carries `min_reader_version` 2:
+
+```json
+{
+  "created_at": "2026-12-12T09:30:00Z",
+  "depends": [],
+  "engine": { "kind": "commit", "...": "as above" },
+  "files": [
+    {
+      "ref": {
+        "kind": "model-file",
+        "pin": "<64-hex SHA-256 of the file, from the version's record>",
+        "ref_version": 1,
+        "target": "@acme/tiny-chat-q4/v1/gguf/tiny-chat-Q4_K_M.gguf",
+        "target_schema_version": 7
+      },
+      "role": "primary",
+      "version": {
+        "kind": "produced",
+        "pin": "<64-hex SHA-256 of v1's recipe/recipe.json>",
+        "ref_version": 1,
+        "target": "@acme/tiny-chat-q4/v1",
+        "target_schema_version": 1
+      }
+    }
+  ],
+  "id": "2026-12-12-llama.cpp",
+  "launch": null,
+  "min_reader_version": 2,
+  "model_id": "@acme/tiny-chat-q4",
+  "note": null,
+  "schema_version": 2
+}
+```
+
 | Field | Meaning |
 | --- | --- |
-| `schema_version` | This file's format, 1. A pairing may also carry `min_reader_version` (absent, it equals `schema_version`; spec 0034). A newer pairing within this tool's reach is read and its unknown fields ignored. One beyond it is reported as newer ("upgrade llm-preserver"), never as corrupt: `verify` exits 1 for it, `pair list` lists it as `newer`, and `remove` refuses to run while it cannot be read. |
+| `schema_version` | This file's format: 1 for a pairing of hub files only, written byte for byte as before spec 0037 so older tools keep reading it; 2 when the pairing holds at least one file of a produced version (spec 0037). A pairing may also carry `min_reader_version` (absent, it equals `schema_version`; spec 0034); schema 2 writes it as 2, so a tool that reads only schema 1 reports the file as newer. A schema-1 file holding a produced file is invalid. A newer pairing within this tool's reach is read and its unknown fields ignored. One beyond it is reported as newer ("upgrade llm-preserver"), never as corrupt: `verify` exits 1 for it, `pair list` lists it as `newer`, and `remove` refuses to run while it cannot be read. |
 | `id` | The directory's name, `<YYYY-MM-DD>-<engine>[-N]`. |
-| `model_id` | The primary file's model id; the pairing is filed under `pairings/<model_id>/`. |
+| `model_id` | The primary file's model id, `<owner>/<repo>` or `@<namespace>/<name>`; the pairing is filed under `pairings/<model_id>/`. |
 | `created_at` | When the pairing was recorded, ISO-8601 UTC. `status` shows a model's newest pairing by this time. |
 | `engine` | The engine commit, a `commit` Reference. |
 | `depends` | Dependency commits, each a `commit` Reference; may be empty. The submodule closure of each commit is not listed here: it is in the pin records of `sources.json`. |
-| `files` | The model files, each `{role, ref}`: `role` is one of `primary`, `projector`, `draft`, `adapter`, `encoder`, `vae`, `other`, and `ref` a `model-file` Reference. Exactly one `primary`, and it belongs to `model_id`; the others may come from any archived model. |
+| `files` | The model files, each `{role, ref}`, plus `version` for a produced file: `role` is one of `primary`, `projector`, `draft`, `adapter`, `encoder`, `vae`, `other`, and `ref` a `model-file` Reference. Exactly one `primary`, and it belongs to `model_id`; the others may come from any archived model, hub or produced. |
+| `files[].version` | Only on a file of a produced version (spec 0037; schema 2): a `produced` Reference whose `target` is the file's own version, `@<namespace>/<name>/v<N>`, pinned by the SHA-256 of that version's `recipe/recipe.json`. A hub file has no `version` key at all (never `null`), which keeps a hub-only pairing byte-identical to schema 1. A file pinned by another version's reference is invalid. |
 | `launch` | The launch line, verbatim; `null` when none was given. |
 | `note` | Free text (GPUs, driver, CUDA, container image), verbatim; `null` when none was given. |
 
 Two pairings are the same route, and a second `pair add` of it returns
-the first, when files and roles, the commits, the launch line, and the
-note all match; the `id` and `created_at` do not count. Whether a
+the first, when files and roles, each produced file's version pin, the
+commits, the launch line, and the note all match; the `id` and `created_at` do not count. Whether a
 pairing's closure is complete, and its state (`proven` when any
 readable test result passed, else `recorded`), are derived when read
 and never stored.
 
-`PAIRING.md` renders the same content for a human. The launch line and
+`PAIRING.md` renders the same content for a human; a pairing with
+produced files adds a `Produced versions` section listing each
+version's recipe pin once. The launch line and
 note go in code fences longer than any backtick run inside them, and
 every shown string is scrubbed of control characters.
 
@@ -734,7 +783,7 @@ from an archived F16 GGUF with llama.cpp's `llama-quantize`:
 | `tool` | A `commit` reference: the tool's declared source URL and full commit. `admit` pins the commit with `sources pin`, so a sync or gc never drops it. |
 | `command` | The command, verbatim, never parsed. |
 | `configs` | `{name, sha256}` per config file, stored under `recipe/configs/<name>`. |
-| `aux` | `{name, sha256, size, stored}` per auxiliary input (an imatrix, a calibration set). `stored` is always `false`: no copy is kept (ADR 0006 rule 3; storing one is spec 0037's). |
+| `aux` | `{name, sha256, size, stored}` per auxiliary input (an imatrix, a calibration set). `stored` is always `false`: no copy is kept (ADR 0006 rule 3; storing one is spec 0038's). |
 | `reproducible` | `deterministic`, `nondeterministic`, or `unknown`: the owner's claim, recorded, never checked. |
 | `note` | Free text, verbatim, or `null`. |
 | `licenses` | `{model_id, license, via}` for every input model, the license as its record states it (`null` when it records none), carried and never judged (ADR 0006 rule 6). An input from a produced version carries that version's recipe licenses forward, each with `via` naming the version (`@<namespace>/<name>/v<N>`); the version itself adds no entry. |
@@ -785,7 +834,7 @@ differently to each:
 | Minimum reader | `archive.json` → `min_reader_version` | (compared with `SCHEMA_VERSION`) | **Refuse reads.** `status`, `show`, `verify`, `views`, `sources list`, and `pair list` refuse only when this is newer than the tool. A marker without the field reads as `min_reader_version == schema_version`. |
 | Record schema | `model-record.json` → `record_schema_version` | `records.RECORD_SCHEMA_VERSION = 7` | **Flag, don't refuse.** `status` shows it in the completeness column; `show` warns on stderr but still renders. Read-only inspection stays useful. |
 | Sources file | `sources/sources.json` → `schema_version` + `min_reader_version` | `sources.models.SOURCES_SCHEMA_VERSION = 2`, `SOURCES_MIN_READER_VERSION = 1` | **Read within reach, never write newer** (spec 0034). A newer file whose `min_reader_version` this tool meets is read by `status`, `show`, `sources list`, `verify`, and the pairing checks, ignoring unknown fields; `sources add` / `sync` / `pin` and `pair add` refuse it at exit 1 asking for an upgrade. Beyond `min_reader_version`, every command refuses it as newer. |
-| Pairing file | `pairings/.../pairing.json` → `schema_version` + `min_reader_version` | `pairings.models.PAIRING_SCHEMA_VERSION = 1` | **Read within reach, else report as newer** (spec 0034). Within reach, the pairing is read and its unknown fields ignored. Beyond it, `verify` exits 1 (5 if anything else drifted), `pair list` lists it as `newer`, `status` marks the model it is filed under `newer pairing`, and `remove` refuses (exit 1), since it cannot prove a file unreferenced. |
+| Pairing file | `pairings/.../pairing.json` → `schema_version` + `min_reader_version` | `pairings.models.PAIRING_SCHEMA_VERSION = 2` (written as 1 for hub files only, as 2 with `min_reader_version` 2 when a produced file is present; spec 0037) | **Read within reach, else report as newer** (spec 0034). Tools at 0.3.0 or earlier read only schema 1, so they report every schema-2 pairing as newer (their `verify` exits 1 and their hub `remove` fails closed), but a 0.3.0 `remove @NAMESPACE/NAME --version N` does not check pairings and would delete a paired version: every host sharing the archive upgrades before the first produced pairing. Within reach, the pairing is read and its unknown fields ignored. Beyond it, `verify` exits 1 (5 if anything else drifted), `pair list` lists it as `newer`, `status` marks the model it is filed under `newer pairing`, and `remove` refuses (exit 1), since it cannot prove a file unreferenced. |
 | Test result | `pairings/.../tests/<stamp>.json` → `schema_version` + `min_reader_version` | `pairings.result_file.RESULT_SCHEMA_VERSION = 1` | **Read within reach, else count as unreadable** (spec 0035). Within reach, the result is read and its unknown fields ignored. Beyond it, the file counts toward nothing: `show` and `pair list` list it as unreadable, and it never makes a pairing `proven` or reads as a failure. |
 | Recipe | `models/@<namespace>/<name>/v<N>/recipe/recipe.json` → `schema_version` + `min_reader_version` | `produced.recipe.RECIPE_SCHEMA_VERSION = 1` | **Read within reach, else report as newer** (spec 0036). Within reach, the recipe is read and its unknown fields ignored. Beyond it, `verify` reports the version as newer, not checked, and exits 1 (5 if anything else drifted); `show` lists it as `newer, not shown`; `remove` refuses (exit 1) unless that version is the one being removed; `admit` stops on an input from it (exit 1, "upgrade llm-preserver"), as for a newer record. |
 | Reference | each `Reference` → `ref_version` | `references.REFERENCE_VERSION = 1` | Bumped when the link format changes. |
@@ -1072,6 +1121,7 @@ flowchart LR
     ADMIT -- "pins inputs by SHA-256;<br/>writes a version's record" --> REC
     ADMIT -- "pins the tool commit" --> SRC
     RM -- "refuses files a recipe pins;<br/>removes a version whole" --> ADMIT
+    PAIR -- "pins produced files and<br/>their recipe SHA-256<br/>(spec 0037)" --> ADMIT
 ```
 
 Related vocabulary verify uses (adopted from BagIt, ADR 0001; spec

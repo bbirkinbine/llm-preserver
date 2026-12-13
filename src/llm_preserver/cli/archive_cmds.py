@@ -23,9 +23,15 @@ from llm_preserver.archive import (
 )
 from llm_preserver.cli.app import ArchivePath, app, fail
 from llm_preserver.cli.show_cmd import show
-from llm_preserver.cli.status_sources import engine_section, pairing_cell, read_pairings
+from llm_preserver.cli.status_sources import (
+    engine_section,
+    pairing_cell,
+    read_pairings,
+    version_pairing_cell,
+)
 from llm_preserver.lineage import group_by_lineage
 from llm_preserver.pairings.index import PairingIndex
+from llm_preserver.produced.ids import ProducedId
 from llm_preserver.produced.walk import produced_summaries
 from llm_preserver.pull_preflight import human_size
 from llm_preserver.render import clean_text
@@ -124,7 +130,9 @@ def status(path: ArchivePath, models: ModelsOnly = False, engines: EnginesOnly =
 
 
 def _model_table(
-    summaries: list[ModelSummary], produced: list[ModelSummary], index: PairingIndex | None
+    summaries: list[ModelSummary],
+    produced: list[tuple[ProducedId, int, ModelSummary]],
+    index: PairingIndex | None,
 ) -> list[str]:
     """The aligned model table: one row per model, not-archived bases, then produced versions."""
     # Grouped by declared lineage (spec 0017 criterion 7): ADR 0003
@@ -151,8 +159,8 @@ def _model_table(
                 pairing_cell(index, summary.model_id),
             )
         )
-    # A produced version's pairing cell is "-": pairings of produced
-    # artifacts are spec 0037's.
+    # A produced version's pairing cell counts the pairings using a file
+    # of that version only (spec 0037 decision D2).
     rows += [
         (
             clean_text(summary.model_id, single_line=True),
@@ -160,9 +168,9 @@ def _model_table(
             ",".join(summary.roles) or _roleless_cell(summary),
             human_size(summary.total_size),
             _completeness(summary),
-            "-",
+            version_pairing_cell(index, str(produced_id), number),
         )
-        for summary in produced
+        for produced_id, number, summary in produced
     ]
     header = ("model", "formats", "roles", "size", "completeness", "pairing")
     widths = [max(len(row[i]) for row in [header, *rows]) for i in range(len(header))]

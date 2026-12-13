@@ -11,7 +11,8 @@ the ``*_shapes.py`` convention, so collection never depends on it):
 
 * ``llm_preserver.loadtest.request.PairTestRequest(pairing, script,
   prompt, expect_contains, expect_regex, timeout)``: ``pairing`` is the
-  qualified id ``OWNER/REPO/PAIRING_ID``; ``script`` the path of the
+  qualified id ``OWNER/REPO/PAIRING_ID`` (or ``@NAMESPACE/NAME/PAIRING_ID``
+  for a pairing filed under a produced id, spec 0037); ``script`` the path of the
   script file; ``timeout`` whole seconds; exactly one ``expect_*`` is
   set (the other None).
 * ``llm_preserver.loadtest.run.run_pair_test(root, request, *, plan=False,
@@ -126,6 +127,35 @@ def pair_shelf(tmp_path: Path, files: list[str] | None = None) -> PairShelf:
         pairing_dir=pairing_dir,
         qualified_id=f"{MODEL_ID}/{pairing_dir.name}",
         primary=arch.root / "models" / MODEL_ID / Q4_REL,
+    )
+
+
+def produced_pair_shelf(tmp_path: Path) -> PairShelf:
+    """An archive whose pairing is filed under a produced id (spec 0037 criterion 6).
+
+    ``@acme/tiny-chat-q4`` v1 is admitted (``produced_shapes``) and
+    paired under that id with its one file, ``v1/<path>``, as primary.
+    ``qualified_id`` is ``@acme/tiny-chat-q4/<id>``; ``primary`` the file
+    inside ``models/@acme/tiny-chat-q4/v1/``.
+    """
+    from produced_shapes import (
+        OUTPUT_REL,
+        PRODUCED_ID,
+        admit,
+        admit_request,
+        make_output,
+        version_path,
+    )
+
+    arch = shelf(tmp_path)
+    admit(arch.root, admit_request(arch, make_output(tmp_path)))
+    pair(arch.root, request(arch, model_id=PRODUCED_ID, files=[f"v1/{OUTPUT_REL}:primary"]))
+    (pairing_dir,) = model_pairings(arch.root, PRODUCED_ID)
+    return PairShelf(
+        shelf=arch,
+        pairing_dir=pairing_dir,
+        qualified_id=f"{PRODUCED_ID}/{pairing_dir.name}",
+        primary=version_path(arch.root) / OUTPUT_REL,
     )
 
 

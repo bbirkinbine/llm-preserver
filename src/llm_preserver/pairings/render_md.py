@@ -33,9 +33,23 @@ def render_pairing_md(pairing: PairingFile) -> str:
         f"| {paired.role} | {_cell(paired.ref.target)} | {paired.ref.pin} |"
         for paired in pairing.files
     ]
+    lines += _versions(pairing)
     lines += _block("Launch line", pairing.launch)
     lines += _block("Note", pairing.note)
     return "\n".join(lines) + "\n"
+
+
+def _versions(pairing: PairingFile) -> list[str]:
+    """Each produced version's pin, once (spec 0037); nothing for hub files only."""
+    pins = {
+        (paired.version.target, paired.version.pin): None
+        for paired in pairing.files
+        if paired.version is not None
+    }
+    if not pins:
+        return []
+    lines = ["", "## Produced versions", "", "Pinned by the SHA-256 of each recipe.", ""]
+    return lines + [f"- Version: {_one(target)} @ {pin}" for target, pin in pins]
 
 
 def _block(title: str, text: str | None) -> list[str]:

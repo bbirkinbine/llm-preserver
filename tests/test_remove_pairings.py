@@ -128,7 +128,7 @@ def test_a_pairing_this_tool_cannot_read_fails_remove_closed_naming_it(
         (bad / "pairing.json").write_text("{not json", encoding="utf-8")
     else:
         stored = read_pairing(Path(result.path))  # type: ignore[attr-defined]
-        write_pairing(bad, {**stored, "schema_version": 2, "id": bad.name})
+        write_pairing(bad, {**stored, "schema_version": 3, "id": bad.name})
 
     with pytest.raises(RemoveError) as info:
         plan_removal(arch.root, MODEL_ID, [MMPROJ_REL])

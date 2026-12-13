@@ -8,18 +8,25 @@ carries them all and exits 5 when any problem is 5, else 2.
 
 Faults of the archive as a whole (marker, unreadable ``sources.json``,
 git missing, an altered bare repo) are not collected: they raise at
-once with their own exit codes, as ``sources pin`` does.
+once with their own exit codes, as ``sources pin`` does. So is a
+produced version whose record or recipe needs a newer reader (exit 1;
+spec 0037 criterion 3).
+
+A ``--file`` within a produced ``MODEL_ID``, or one starting with
+``@``, is resolved by :mod:`.produced_files`; every other one by
+:func:`~.inputs.resolve_file`, as before spec 0037.
 """
 
-import stat
 from pathlib import Path
 
 from llm_preserver.envelope import redact_userinfo
-from llm_preserver.records import FileEntry
 
 from .commits import CheckedCommit, check_commits
+from .file_entries import check_entry_on_disk
 from .inputs import RecordBook, ResolvedFile, resolve_file, split_file_arg
+from .models import Role
 from .problems import Findings, PairingRefusedError, Problem
+from .produced_files import check_produced_model_id, is_produced_id, resolve_with_produced
 from .secret_scan import scan_text
 
 __all__ = [
@@ -44,7 +51,10 @@ def check_files(
     file_args: list[str], model_id: str, book: RecordBook, findings: Findings
 ) -> list[ResolvedFile]:
     """Resolve every ``--file`` and check it is archived as recorded."""
-    if book.get(model_id) is None:
+    if is_produced_id(model_id):
+        if not check_produced_model_id(book.root, model_id, findings):
+            return []
+    elif book.get(model_id) is None:
         reason = book.errors.get(model_id, "not an archived model")
         findings.add(2, model_id, f"{reason}; pair a model this archive holds")
         return []
@@ -63,19 +73,31 @@ def check_files(
             findings.add(2, text, f"{path} is named by more than one --file")
             continue
         seen.add(path)
-        try:
-            found = resolve_file(text, path, role, model_id, book)
-        except ValueError as exc:
-            findings.add(2, redact_userinfo(text), str(exc))
+        found = _resolve(text, path, role, model_id, book, findings)
+        if found is None:
             continue
-        if found.target in targets:  # the same file through OWNER/REPO/PATH
+        if found.target in targets:  # the same file named by its full target too
             findings.add(2, text, f"{found.target} is named by more than one --file")
             continue
         targets.add(found.target)
         resolved.append(found)
-        check_on_disk(found, findings)
+        if found.version is None:  # a produced file's checks are already done
+            check_on_disk(found, findings)
     _check_primary(roles, resolved, model_id, findings)
     return resolved
+
+
+def _resolve(
+    text: str, path: str, role: Role, model_id: str, book: RecordBook, findings: Findings
+) -> ResolvedFile | None:
+    """One ``--file``, resolved; None (its problems collected) when it does not resolve."""
+    if is_produced_id(model_id) or path.startswith("@"):
+        return resolve_with_produced(text, path, role, model_id, book, findings)
+    try:
+        return resolve_file(text, path, role, model_id, book)
+    except ValueError as exc:
+        findings.add(2, redact_userinfo(text), str(exc))
+        return None
 
 
 def _check_primary(
@@ -114,34 +136,6 @@ def check_on_disk(found: ResolvedFile, findings: Findings) -> None:
         )
         return
     check_entry_on_disk(found.text, found.entry, found.model_dir / found.path, findings)
-
-
-def check_entry_on_disk(text: str, entry: FileEntry, path: Path, findings: Findings) -> None:
-    """Check the archived file at ``path`` against its record ``entry``.
-
-    A file that is missing, cannot be stat'ed, is not a regular file, or
-    has a size other than the recorded one is code 5. The bytes are not
-    re-hashed; ``verify`` does that. Shared by ``pair add`` and
-    ``admit`` (spec 0036 criterion 3).
-
-    Args:
-        text: The argument that named the file (for the problem report).
-        entry: The record's entry for it.
-        path: Where it is archived.
-        findings: Where problems are collected.
-    """
-    try:
-        info = path.lstat()
-    except FileNotFoundError:
-        findings.add(5, text, f"the record lists it but {path} is missing")
-        return
-    except OSError as exc:
-        findings.add(5, text, f"cannot stat {path}: {exc.strerror or exc}")
-        return
-    if not stat.S_ISREG(info.st_mode):
-        findings.add(5, text, f"{path} is not a regular file")
-    elif entry.size is not None and info.st_size != entry.size:
-        findings.add(5, text, f"{path} is {info.st_size} bytes but its record says {entry.size}")
 
 
 def read_launch(

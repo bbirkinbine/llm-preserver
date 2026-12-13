@@ -5,7 +5,15 @@ archived model files with which launch line. ``pairing.json`` is the
 source of truth; ``PAIRING.md`` beside it is generated from it. Every
 link is a :class:`~llm_preserver.references.Reference`: the engine and
 its dependencies as ``commit`` references, each model file as a
-``model-file`` reference pinned by the SHA-256 its record holds.
+``model-file`` reference pinned by the SHA-256 its record holds. A file
+of a produced version (spec 0037 criterion 4) also carries a
+``version``: a ``produced`` reference naming that version and pinned by
+its recipe's SHA-256. A hub file has no ``version`` key at all.
+
+Schema 2 (spec 0037 criterion 5) exists for produced files: a pairing
+holding one is written with ``schema_version`` 2 and
+``min_reader_version`` 2; a pairing of hub files only is still written
+as schema 1, byte for byte as before, so older tools keep reading it.
 
 A ``pairing.json`` may carry ``min_reader_version`` (spec 0034
 criterion 7; absent, it equals ``schema_version``). A newer file whose
@@ -21,14 +29,28 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    ValidationError,
+    model_serializer,
+    model_validator,
+)
 
 from llm_preserver.file_versions import reader_verdict
 from llm_preserver.records import MAX_METADATA_BYTES
-from llm_preserver.references import Reference
+from llm_preserver.references import Reference, parse_file_target
 
-PAIRING_SCHEMA_VERSION = 1
-"""The ``pairing.json`` format this tool reads and writes."""
+PAIRING_SCHEMA_VERSION = 2
+"""The newest ``pairing.json`` format this tool reads and writes."""
+
+HUB_ONLY_SCHEMA_VERSION = 1
+"""The format a pairing of hub files only is written in (spec 0037 criterion 5)."""
+
+PRODUCED_SCHEMA_VERSION = 2
+"""The format, and ``min_reader_version``, of a pairing holding a produced file."""
 
 PAIRING_FILENAME = "pairing.json"
 PAIRING_MD_FILENAME = "PAIRING.md"
@@ -53,21 +75,45 @@ class PairedFile(BaseModel):
     Attributes:
         role: What the file does in the route.
         ref: The ``model-file`` reference naming and pinning it.
+        version: For a file of a produced version, the ``produced``
+            reference naming exactly that version (``@NS/NAME/v<N>``),
+            pinned by its recipe SHA-256; None for a hub file, and then
+            left out of the dump.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     role: Role
     ref: Reference
+    version: Reference | None = None
 
     @model_validator(mode="after")
     def _model_file_kind(self) -> "PairedFile":
         if self.ref.kind != "model-file":
             raise ValueError(f"a paired file needs a model-file reference, not {self.ref.kind}")
-        if self.ref.target.startswith("@"):
-            # Pairings on produced versions are spec 0037's (spec 0036 non-goal).
-            raise ValueError("a paired file must be a hub model's file; produced versions are not")
+        home, _ = parse_file_target(self.ref.target)
+        if not home.startswith("@"):
+            if self.version is not None:
+                raise ValueError("a hub model's file carries no version pin")
+            return self
+        if self.version is None or self.version.kind != "produced":
+            raise ValueError(f"a file of {home} needs a produced reference to its version")
+        if self.version.target != home:
+            raise ValueError(f"a file of {home} cannot be pinned by {self.version.target}")
         return self
+
+    @model_serializer(mode="wrap")
+    def _without_empty_version(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
+        """The dump; a hub file's has no ``version`` key, so schema 1 stays byte-identical."""
+        dumped: dict[str, object] = handler(self)
+        if self.version is None:
+            dumped.pop("version", None)
+        return dumped
+
+    @property
+    def produced(self) -> bool:
+        """True for a file of a produced version."""
+        return self.version is not None
 
 
 class PairingFile(BaseModel):
@@ -75,7 +121,8 @@ class PairingFile(BaseModel):
 
     Attributes:
         schema_version: This file's format version (1 when this tool
-            wrote it; higher for a newer-readable file).
+            wrote it for hub files only, 2 when it holds a produced
+            file; higher for a newer-readable file).
         id: The pairing directory's name, ``<YYYY-MM-DD>-<engine>[-N]``.
         model_id: The primary file's model id; the pairing is filed
             under ``pairings/<model_id>/``.
@@ -111,6 +158,10 @@ class PairingFile(BaseModel):
         primaries = sum(1 for paired in self.files if paired.role == "primary")
         if primaries != 1:
             raise ValueError(f"a pairing needs exactly one primary file, found {primaries}")
+        if self.schema_version < PRODUCED_SCHEMA_VERSION and any(
+            paired.produced for paired in self.files
+        ):
+            raise ValueError("a schema-1 pairing cannot hold a file of a produced version")
         return self
 
     def primary(self) -> PairedFile:
@@ -120,21 +171,52 @@ class PairingFile(BaseModel):
     def content_key(self) -> tuple[object, ...]:
         """What makes two pairings the same route (criterion 6a).
 
-        Files and roles, the commits, the launch line and the note;
-        never the id or the date. Order of ``--file`` and ``--depends``
-        does not matter.
+        Files and roles, each produced file's version pin (spec 0037
+        criterion 4), the commits, the launch line and the note; never
+        the id or the date. Order of ``--file`` and ``--depends`` does
+        not matter.
         """
         return (
             (self.engine.target, self.engine.pin),
             tuple(sorted((ref.target, ref.pin) for ref in self.depends)),
-            tuple(sorted((f.role, f.ref.target, f.ref.pin) for f in self.files)),
+            tuple(sorted(_file_key(paired) for paired in self.files)),
             self.launch,
             self.note,
         )
 
     def to_json_text(self) -> str:
-        """The canonical file text: sorted keys, indent 2, one trailing newline."""
-        return json.dumps(self.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+        """The canonical file text: sorted keys, indent 2, one trailing newline.
+
+        Schema 2 and later also carry ``min_reader_version`` 2: a tool
+        that reads only schema 1 must report the file as newer.
+        """
+        dumped = self.model_dump(mode="json")
+        if self.schema_version >= PRODUCED_SCHEMA_VERSION:
+            dumped["min_reader_version"] = PRODUCED_SCHEMA_VERSION
+        return json.dumps(dumped, indent=2, sort_keys=True) + "\n"
+
+
+def written_schema_version(files: list[PairedFile]) -> int:
+    """The ``schema_version`` a new pairing of ``files`` is written with.
+
+    2 when any file belongs to a produced version, else 1: raise the
+    format only when the content needs it (spec 0037 criterion 5).
+    """
+    if any(paired.produced for paired in files):
+        return PRODUCED_SCHEMA_VERSION
+    return HUB_ONLY_SCHEMA_VERSION
+
+
+def _file_key(paired: PairedFile) -> tuple[str, str, str, str, str]:
+    """One file's part of :meth:`PairingFile.content_key`; empty version fields for a hub file."""
+    version = paired.version
+    return (
+        paired.role,
+        paired.ref.target,
+        paired.ref.pin,
+        version.target if version is not None else "",
+        version.pin if version is not None else "",
+    )
 
 
 def load_pairing(directory: Path) -> PairingFile:

@@ -38,7 +38,9 @@ SCHEMA = "llm-preserver.pair.list/1"
 def list_command(
     model_id: Annotated[
         str | None,
-        typer.Argument(help="Only pairings filed under this model id (OWNER/REPO)."),
+        typer.Argument(
+            help="Only pairings filed under this model id (OWNER/REPO or @NAMESPACE/NAME)."
+        ),
     ] = None,
     *,
     path: ArchivePath,
@@ -81,7 +83,7 @@ def _found(root: Path, model_id: str | None) -> list[IndexedPairing | Unreadable
 
 
 def _model_home(root: Path, model_id: str) -> Path:
-    """``pairings/<owner>/<repo>``, checked before the archive (exit 2).
+    """``pairings/<owner>/<repo>`` (or ``@NS/NAME``), checked before the archive (exit 2).
 
     A lone positional is MODEL_ID, so an archive path given alone lands
     here; say how to list a whole archive instead.

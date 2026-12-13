@@ -22,6 +22,18 @@ Check items off as they ship; update when priorities shift.
 
 ## Hardening (independent of any spec)
 
+- [ ] **A recipe input from a newer version reads intact** (found
+  2026-12-12 by the spec 0037 review round 2; spec 0036 behavior).
+  Under `verify --repo @other`, a recipe input whose produced version
+  needs a newer reader is only a `note:`, and `@other` itself is not
+  checked under that `--repo`, so the version reads intact (exit 0)
+  without that input checked. Consider routing it to `not fully
+  checked` (exit 3), as spec 0037 did for a pairing's produced file
+  (`verify/pairings.py`): `RefOutcome.newer` already marks the case in
+  `verify/produced_refs.py`, and `ProducedCheck.unchecked` exists. The
+  `docs/cli.md` sentence "that version is itself reported as newer"
+  under the produced section changes with it.
+
 - [ ] **Spec 0034 review notes (archive trusted, so deferred).** A
   hand-edited `last_sync_failure.at` without a timezone makes the
   `failed_since_success` comparison raise `TypeError`, and `status`
@@ -185,7 +197,7 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0037) — pick one
+## Next spec (0038) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -197,16 +209,21 @@ structure versioned, every cross-link pinned).
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
   existing CLI, not a hand-built forge API client.
-- [ ] **Produced artifacts, second half** (ADR 0006 follow-on 1; the
-  first half shipped as spec 0036: the `@<namespace>/<name>` id class,
-  versions under `v<N>/`, the recipe schema, `admit`, `pull` refusal
-  for `@` ids, `remove` protection for recipe inputs, and read support
-  in `status`, `show`, `verify`, `migrate`). Spec 0037 takes the rest:
-  pairings and `pair test` on produced versions (the `produced`
-  reference in `pairing.json`; `pair add` refuses `@` paths until
-  then), storing auxiliary inputs (`--aux` records them by hash only today), copying
-  input license files, a lineage walk in `show` beyond a version's
-  direct inputs, and `views` for produced artifacts.
+- [ ] **0038 — Produced artifacts: aux storage, license files, lineage
+  walk** (ADR 0006 follow-on 1; the first half shipped as spec 0036,
+  pairings and `pair test` on produced versions as spec 0037). Store
+  auxiliary inputs (`--aux` records them by hash only today), copy the
+  inputs' license files into the version, and walk the whole lineage
+  in `show` beyond a version's direct inputs. Aux storage and license
+  files share one `recipe.json` schema bump. Before that bump, take
+  `schema_version` and `min_reader_version` out of the recipe identity
+  projection, or an identical re-admission after the upgrade would
+  duplicate a version instead of being a no-op (spec 0036 criterion
+  13).
+- [ ] **0039 — `views` for produced versions** (ADR 0006 follow-on 1):
+  `views` lists an `@NAMESPACE/NAME` id and skips it whole today, with
+  a reason naming this spec. Take it up here, or later when a runtime
+  needs it.
 
 - [ ] **Runtime views, later phases** (spec 0002; phase 1 shipped,
   PR #20 — see Shipped): LM Studio / llama.cpp / vLLM adapters over

@@ -75,24 +75,30 @@ def iter_produced_versions(
     ]
 
 
-def produced_summaries(root: Path) -> list[ModelSummary]:
+def produced_summaries(root: Path) -> list[tuple[ProducedId, int, ModelSummary]]:
     """One ``status`` summary per produced version, labelled ``@NAMESPACE/NAME v<N>``.
 
     Read from the version's record alone, as hub summaries are: the size
     is the sum of its recorded output files. A version's record keeps
     ``license: null`` (its input licenses live in the recipe, decision
-    D2), so a version is never flagged for a missing license.
+    D2), so a version is never flagged for a missing license. Each
+    summary comes with its id and ``N``, so a reader never has to parse
+    the label back (spec 0037: the version's pairing cell).
 
     Args:
         root: The archive root.
 
     Returns:
-        The summaries, by id then version.
+        ``(id, N, summary)`` per version, by id then version.
     """
     return [
-        dataclasses.replace(
-            summarize_model_dir(directory, version_label(produced_id, number)),
-            missing_license=False,
+        (
+            produced_id,
+            number,
+            dataclasses.replace(
+                summarize_model_dir(directory, version_label(produced_id, number)),
+                missing_license=False,
+            ),
         )
         for produced_id, number, directory in iter_produced_versions(root)
     ]

@@ -208,6 +208,23 @@ def plant_newer_recipe(version_dir: Path) -> None:
     _refresh_manifest(version_dir)
 
 
+def rewrite_recipe(version_dir: Path, **fields: object) -> str:
+    """Rewrite a version's recipe with ``fields`` changed, consistently; return its new SHA-256.
+
+    The record's ``recipe_sha256`` and the manifest are updated to
+    match, so the version itself verifies clean: only a pin taken
+    before the rewrite (a pairing's ``version`` pin) can see it.
+    """
+    recipe = read_recipe(version_dir)
+    recipe.update(fields)
+    data = _write_json(version_dir / "recipe" / "recipe.json", recipe)
+    record = read_record(version_dir)
+    record["produced"]["recipe_sha256"] = hashlib.sha256(data).hexdigest()
+    _write_json(version_dir / "model-record.json", record)
+    _refresh_manifest(version_dir)
+    return str(record["produced"]["recipe_sha256"])
+
+
 def plant_newer_record(version_dir: Path) -> None:
     """Make a version's record one a newer tool wrote (schema + 1, an unknown field)."""
     record = read_record(version_dir)

@@ -7,7 +7,9 @@ OWNER/REPO/PAIRING_ID --script FILE --prompt TEXT (--expect-contains TEXT
 [ARCHIVE]``: one ADR 0005 envelope (schema ``llm-preserver.pair.test/1``,
 ``data`` ``{pairing, plan, outcome, result_path, result}``), the same
 exit code with and without ``--json``, and the sandbox opener's
-refusal as exit 3.
+refusal as exit 3. Spec 0037 adds the ``@NAMESPACE/NAME/PAIRING_ID``
+form for a pairing filed under a produced id: one run, then ``pair
+list`` shows it ``proven`` (rules in ``test_loadtest_produced.py``).
 
 The sandbox seam is ``llm_preserver.loadtest.sandbox.open_sandbox``,
 read at call time (``opener=None``); every test patches it, to the
@@ -24,7 +26,15 @@ from pathlib import Path
 
 import click
 import pytest
-from loadtest_shapes import PairShelf, fake_opener, pair_shelf, result_files, write_script
+from loadtest_shapes import (
+    PairShelf,
+    fake_opener,
+    pair_shelf,
+    produced_pair_shelf,
+    result_files,
+    write_script,
+)
+from produced_shapes import PRODUCED_ID
 from typer.testing import CliRunner, Result
 
 from llm_preserver.cli import app
@@ -120,6 +130,23 @@ def test_pair_test_exits_by_outcome_the_same_with_and_without_json(
         assert envelope(result)["data"]["outcome"] == outcome
     else:
         assert outcome in click.unstyle(result.output)
+
+
+def test_pair_test_of_a_produced_pairing_by_its_at_id_makes_pair_list_show_it_proven(
+    cli: Callable[..., Result], tmp_path: Path
+) -> None:
+    """Spec 0037 criterion 6: ``pair test @NAMESPACE/NAME/PAIRING_ID`` is wired end to end."""
+    produced = produced_pair_shelf(tmp_path)
+    script = write_script(tmp_path / "scripts", PASSING)
+
+    result = cli(*argv_for(produced, script, "--json", str(produced.root)))
+
+    assert result.exit_code == 0, click.unstyle(result.output)
+    assert envelope(result)["data"]["pairing"] == produced.qualified_id
+    listed = runner.invoke(app, ["pair", "list", PRODUCED_ID, str(produced.root), "--json"])
+    assert listed.exit_code == 0, click.unstyle(listed.output)
+    (entry,) = envelope(listed)["data"]["pairings"]
+    assert (entry["id"], entry["state"]) == (produced.pairing_dir.name, "proven")
 
 
 def test_pair_test_reads_the_archive_from_the_environment(

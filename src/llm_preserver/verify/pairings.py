@@ -17,6 +17,15 @@ other bytes; the pairing is still intact when a superseded copy in the
 same record holds the pinned SHA-256 and is on disk with its size, and
 the check names that copy in a note (pass 3a review, decision 2).
 
+A produced version's file (spec 0037 criterion 9) is checked as a
+recipe input of one is (:mod:`llm_preserver.verify.produced_refs`): the
+version must exist, its recipe must still hash to the pinned SHA-256,
+and the file must be in its record with the pinned SHA-256. A version
+needing a newer reader leaves the pairing not fully checked (its reason
+in ``unchecked``, so ``verify`` exits 3), as a commit git cannot check
+does; it is never a problem. Its recipe is re-hashed (it is small); no
+payload is.
+
 The checks read records, ``lstat`` files, and ask git whether a commit
 object exists; none hashes payload bytes, so ``--quick`` keeps them
 all. ``sources.json`` is read only when a pairing in scope is readable,
@@ -40,6 +49,7 @@ from llm_preserver.sources.models import SourcesFile
 from llm_preserver.sources.pin_refs import has_commit
 from llm_preserver.sources.repo_config import require_tool_config
 from llm_preserver.sources.store import read_sources, require_real_dirs
+from llm_preserver.verify.produced_refs import check_produced_ref
 
 
 @dataclass
@@ -56,8 +66,9 @@ class PairingCheck:
             (reported, not checked).
         closure_incomplete: True when an engine or dependency pin lacks
             its complete submodule closure (information, not a problem).
-        unchecked: Why a commit could not be checked (git missing or
-            timed out); empty when every check ran.
+        unchecked: Why a commit or file could not be checked (git
+            missing or timed out; a produced file whose version needs a
+            newer reader); empty when every check ran.
         notes: Information that is not a problem: a replaced file whose
             pinned bytes a superseded copy still holds, naming the copy.
     """
@@ -142,8 +153,16 @@ def _check(
         if detail is not None:
             check.problems.append(_clean(f"{label} commit {ref.pin} of {ref.target}: {detail}"))
     for paired in pairing.files:
-        detail, kept_as = file_problem(paired.ref, book)
         named = f"{paired.role} file {paired.ref.target}"
+        if paired.version is not None:  # a produced version's file (spec 0037 criterion 9)
+            outcome = check_produced_ref(root, paired.ref, paired.version, named, "the pairing")
+            check.problems += [_clean(text) for text in outcome.problems]
+            # A version needing a newer reader was not checked: the pairing
+            # is not fully checked (exit 3), never intact (review round 2).
+            held = check.unchecked if outcome.newer else check.notes
+            held += [_clean(text) for text in outcome.notes]
+            continue
+        detail, kept_as = file_problem(paired.ref, book)
         if detail is not None:
             check.problems.append(_clean(f"{named}: {detail}"))
         elif kept_as is not None:

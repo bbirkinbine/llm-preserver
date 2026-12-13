@@ -12,16 +12,24 @@ PairingIndex``. ``PairingIndex.pairings`` holds one ``IndexedPairing``
 ``pairings``. Lookups: ``keyed_by(model_id)`` (filed under it),
 ``referencing_model(model_id)`` (any file of it, companions included),
 ``referencing_path(model_id, path)``, ``referencing_sha256(model_id,
-sha256)``, ``using_source(url)`` (engine or dependency), and
-``latest(model_id)`` (the newest pairing referencing it by
-``created_at``, None when unpaired).
+sha256)``, and ``using_source(url)`` (engine or dependency).
+``newest(entries)`` is the newest of a lookup's pairings by ``created_at``, None when
+there are none.
 
 ``closure_incomplete`` is derived from the pin records in
 ``sources.json``: an engine or dependency pin with unresolved
 submodule links, or a submodule link whose own pin is missing.
 
+Spec 0037: ``file_keys()`` reads every target with
+``parse_file_target``, so a produced file's key is
+``("@ns/name/v<N>" casefolded, path, sha256)``; and
+``referencing_version(produced_id, version)`` (``produced_id`` the
+``@NS/NAME`` text) lists the readable pairings naming any file of that
+one version, wherever they are filed.
+
 Expected red (test-first): ``llm_preserver.pairings.index`` does not
-exist (ModuleNotFoundError naming the planned module).
+exist (ModuleNotFoundError naming the planned module); for spec 0037,
+``add_pairing`` refusing the produced pairing the index tests set up.
 """
 
 import json
@@ -50,7 +58,13 @@ from pairing_shapes import (
     shelf,
     write_pairing,
 )
+from produced_shapes import OUTPUT, OUTPUT_REL, PRODUCED_ID, admit, admit_request, make_output
 from sources_shapes import add_upstream, sources_json
+
+from llm_preserver.pairings.index import newest
+
+OWN = f"v1/{OUTPUT_REL}:primary"
+"""``PRODUCED_ID`` v1's file as its own primary (spec 0037)."""
 
 
 @pytest.fixture
@@ -85,7 +99,7 @@ def test_an_archive_without_pairings_indexes_nothing(arch: Shelf) -> None:
 
     assert (index.pairings, index.unreadable, index.newer) == ([], [], [])
     assert index.referencing_model(MODEL_ID) == []
-    assert index.latest(MODEL_ID) is None
+    assert newest(index.referencing_model(MODEL_ID)) is None
 
 
 def test_a_companion_file_links_its_model_but_the_pairing_stays_keyed_by_the_primary(
@@ -119,6 +133,41 @@ def test_file_lookups_match_by_path_or_by_sha256_within_the_model(arch: Shelf) -
     assert ids(index.referencing_sha256(COMPANION_ID, sha256_hex(Q4))) == set()
 
 
+def test_a_produced_file_is_keyed_by_its_version_home_beside_a_hub_companion(
+    arch: Shelf, tmp_path: Path
+) -> None:
+    admit(arch.root, admit_request(arch, make_output(tmp_path)))
+    pair(arch.root, request(arch, model_id=PRODUCED_ID, files=[OWN, f"{COMPANION_ARG}:draft"]))
+
+    (entry,) = scan(arch.root).pairings
+
+    assert entry.model_id == PRODUCED_ID
+    assert sorted(entry.file_keys()) == sorted(
+        [
+            (f"{PRODUCED_ID}/v1", OUTPUT_REL, sha256_hex(OUTPUT)),
+            (COMPANION_ID.casefold(), COMPANION_REL, sha256_hex(COMPANION)),
+        ]
+    )
+
+
+def test_referencing_version_finds_every_pairing_using_a_file_of_that_version_only(
+    arch: Shelf, tmp_path: Path
+) -> None:
+    admit(arch.root, admit_request(arch, make_output(tmp_path)))
+    filed = pair(arch.root, request(arch, model_id=PRODUCED_ID, files=[OWN]))
+    companion = f"{PRODUCED_ID}/v1/{OUTPUT_REL}:draft"
+    used = pair(arch.root, request(arch, files=[f"{Q4_REL}:primary", companion]))
+    pair(arch.root, request(arch, note="hub only"))
+
+    index = scan(arch.root)
+
+    assert ids(index.referencing_version(PRODUCED_ID, 1)) == {
+        (PRODUCED_ID, filed.id),  # type: ignore[attr-defined]
+        (MODEL_ID, used.id),  # type: ignore[attr-defined]
+    }
+    assert ids(index.referencing_version(PRODUCED_ID, 2)) == set()
+
+
 def test_source_lookup_finds_pairings_using_the_url_as_engine_or_dependency(
     arch: Shelf, tmp_path: Path
 ) -> None:
@@ -133,7 +182,7 @@ def test_source_lookup_finds_pairings_using_the_url_as_engine_or_dependency(
     assert ids(index.using_source(unused.url)) == set()
 
 
-def test_latest_is_the_newest_by_created_at_not_by_directory_name(arch: Shelf) -> None:
+def test_newest_is_the_newest_by_created_at_not_by_directory_name(arch: Shelf) -> None:
     pair(arch.root, request(arch))
     (recorded,) = model_pairings(arch.root)
     stored = read_pairing(recorded)
@@ -146,12 +195,13 @@ def test_latest_is_the_newest_by_created_at_not_by_directory_name(arch: Shelf) -
         ("2026-03-01-llama.cpp-10", datetime(2026, 3, 1, 11, tzinfo=UTC)),
     ]:
         write_pairing(home / name, {**stored, "id": name, "created_at": created.isoformat()})
-    newest = recorded.name  # recorded today, after every hand-built one
+    today = recorded.name  # recorded today, after every hand-built one
 
-    assert scan(arch.root).latest(MODEL_ID).id == newest
+    assert newest(scan(arch.root).referencing_model(MODEL_ID)).id == today  # type: ignore[union-attr]
 
-    shutil.rmtree(home / newest)  # a pairing dir also holds PAIRING.md
-    assert scan(arch.root).latest(MODEL_ID).id == "2026-03-01-llama.cpp-10"
+    shutil.rmtree(home / today)  # a pairing dir also holds PAIRING.md
+    found = newest(scan(arch.root).referencing_model(MODEL_ID))
+    assert found.id == "2026-03-01-llama.cpp-10"  # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize("kind", ["unreadable", "newer"])
@@ -166,7 +216,7 @@ def test_a_pairing_this_tool_cannot_read_is_listed_apart_and_others_still_index(
         (bad / "pairing.json").write_text("{not json", encoding="utf-8")
     else:
         stored = read_pairing(Path(good.path))  # type: ignore[attr-defined]
-        write_pairing(bad, {**stored, "schema_version": 2, "id": bad.name})
+        write_pairing(bad, {**stored, "schema_version": 3, "id": bad.name})
 
     index = scan(arch.root)
 

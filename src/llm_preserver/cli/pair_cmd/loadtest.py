@@ -32,7 +32,11 @@ _STOPPED = "any test processes were ended and no result was written"
 @pair_app.command("test")
 def loadtest_command(
     pairing: Annotated[
-        str, typer.Argument(help="The pairing's qualified id, OWNER/REPO/PAIRING_ID.")
+        str,
+        typer.Argument(
+            help="The pairing's qualified id, OWNER/REPO/PAIRING_ID, or "
+            "@NAMESPACE/NAME/PAIRING_ID for a pairing filed under a produced id."
+        ),
     ],
     path: ArchivePath,
     script: Annotated[
