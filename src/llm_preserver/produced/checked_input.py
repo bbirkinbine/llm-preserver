@@ -1,14 +1,15 @@
-"""A checked ``admit --input`` and the licenses it carries (spec 0036 criteria 3, 14).
+"""A checked ``admit --input`` and the licenses it carries (spec 0036 criteria 3, 14; 0038).
 
 Shared by the hub-input checks (:mod:`.input_checks`) and the
 produced-input checks (:mod:`.chain_inputs`).
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from llm_preserver.references import Reference
 
-from .recipe import RecipeInput, RecipeLicense
+from .recipe import RecipeInput, RecipeLicense, RecipeLicenseFile
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,12 @@ class CheckedInput:
             ``via`` that version.
         version: For a produced version's file, that version's
             ``produced`` reference; None for a hub file.
+        model_id: For a hub file, its model's id (whose record lists
+            the license files to copy, spec 0038); None otherwise.
+        version_dir: For a produced version's file, that version's
+            directory (where its license copies are); None otherwise.
+        license_files: For a produced version's file, the license
+            copies that version's recipe lists, carried forward.
     """
 
     target: str
@@ -32,6 +39,9 @@ class CheckedInput:
     record_schema_version: int
     licenses: tuple[RecipeLicense, ...] = ()
     version: Reference | None = None
+    model_id: str | None = None
+    version_dir: Path | None = None
+    license_files: tuple[RecipeLicenseFile, ...] = ()
 
     def recipe_input(self) -> RecipeInput:
         """The recipe's pinned ``model-file`` reference for this input."""

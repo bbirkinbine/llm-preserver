@@ -1041,6 +1041,31 @@ is in `AGENTS.md`.
     EXL3 service ran a different engine than the one assumed.
   Owed: upgrade the tool on both hosts after merge; spec 0035
   (`pair test`).
+- **Session 42 (2026-12-13, PR #100): spec 0037 live check and spec
+  0038 stored aux and license files.** The spec 0037 live check passed:
+  a Q4_K_M quant made with `llama-quantize` built from archived
+  llama.cpp source was admitted, paired as a produced primary, and
+  proven offline with a CPU-only `llama-server` from the same source.
+  The first two admits failed cleanly (no staging left) while the
+  network share stalled on a multi-GB write; a retry worked. Spec 0038
+  ran unattended. The orchestrator split ADR 0006's remaining work:
+  stored aux and license copies here (one recipe schema bump), the
+  lineage walk to 0039, views to 0040. Hard-won facts:
+  - **Bump the identity projection before the schema.** Every stored
+    recipe carries its `schema_version`, so a bump without dropping it
+    from the identity turns every identical re-admission into a
+    duplicate version. A test that rewrites a version as the old tool
+    wrote it is the guard.
+  - **A test fixture that means "newer" must be relative**
+    (`RECIPE_SCHEMA_VERSION + 1`); a literal 2 silently becomes
+    "current" at the bump.
+  - **Hash a file and record its size in one pass, then check the
+    staged copy against both.** Both reviewers reproduced a stored file
+    that grew between `stat` and hash being published with a wrong
+    size, failing `verify` at once.
+  - **Older tools skip a newer version in the identity check**, so a
+    0.4.0 `admit` into an id holding a 0.5.0 version writes a
+    duplicate; only the upgrade order prevents it.
 - **Session 41, continued (2026-12-12, PRs #98, #99): flaky burst test
   and spec 0037 pairings on produced versions.** PR #98 pinned the
   test client's receive buffer (Linux autotuning let the server send

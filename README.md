@@ -103,11 +103,19 @@ uv run llm-preserver pair test unsloth/Qwen3-4B-GGUF/<pairing-id> --script ./tes
   `@NAMESPACE/NAME` id, with a recipe that pins every input by
   SHA-256, the tool commit, and the command. The tool never runs your
   quantizer or trainer; it checks the inputs, then copies, hashes,
-  locks, and records the outputs. `status`, `show`, and `verify` read
+  locks, and records the outputs. Each version also carries copies of
+  its input models' license files, and `--store-aux` keeps a copy of
+  an auxiliary input (an imatrix, a calibration set) that `--aux`
+  would only record by hash. `status`, `show`, and `verify` read
   the versions, `pair` records and tests the engine that runs them,
   and `remove` refuses to delete a recipe's inputs. The
   first `admit` raises the archive marker to 4, so every host that
-  uses the archive needs this release.
+  uses the archive needs this release. From 0.5.0 every `admit` writes
+  a recipe a 0.4.0 host reads as newer: its `verify` and `show` report
+  the version as newer and its `remove` fails closed, but its `admit`
+  of the same outputs again writes a duplicate version instead of
+  failing. Upgrade every host that shares an archive to 0.5.0 before
+  the first `admit` with it.
 - **`views`** — makes runtimes able to run archived models *in place*:
   a disposable tree of symlinks and generated paperwork outside the
   archive, pointing into it (the archive stays read-only). Phase 1

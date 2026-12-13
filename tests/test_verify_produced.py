@@ -144,12 +144,26 @@ def test_a_changed_or_missing_file_of_the_version_is_a_problem_naming_it(
 
 @pytest.mark.parametrize(
     "stray",
-    ["gguf/stray-Q2_K.gguf", "notes.txt", "recipe/configs/extra.yaml", "recipe/scratch.json"],
+    [
+        "gguf/stray-Q2_K.gguf",
+        "notes.txt",
+        "recipe/configs/extra.yaml",
+        "recipe/scratch.json",
+        # Spec 0038: recipe/aux/ holds only the aux inputs the recipe marks
+        # stored; an unnamed file, or a copy of one recorded by hash only
+        # (the fixture's imatrix.dat, stored: false), is still drift.
+        "recipe/aux/unnamed.dat",
+        "recipe/aux/imatrix.dat",
+        # A file under recipe/licenses/ that the recipe's license_files
+        # does not name is drift too.
+        "recipe/licenses/x--y/LICENSE",
+    ],
 )
 def test_an_unrecorded_file_anywhere_inside_a_version_is_a_problem_naming_it(
     arch: Shelf, stray: str
 ) -> None:
     path = version_path(arch.root) / stray
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"left here by hand")
 
     problems = v1_problems(arch.root)

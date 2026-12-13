@@ -2,8 +2,11 @@
 
 For each version: its recipe SHA-256, the pinned inputs, the tool URL
 and commit, the command verbatim, the configs, the auxiliary inputs
-(marked "not stored"), the reproducibility claim, the note, the input
-licenses as the recipe carries them, the version's files, and the
+(each marked "stored" with its path under ``recipe/aux/``, or "not
+stored", spec 0038), the reproducibility claim, the note, the input
+licenses as the recipe carries them with the license files copied into
+the version (model, stored path, and ``via`` the version a carried copy
+came through), the version's files, and the
 pairings that use a file of the version (spec 0037 criterion 8), filed
 under the id or under a hub model that pairs it as a companion, each
 with its state. A version this tool cannot read is named with the
@@ -23,7 +26,7 @@ from llm_preserver.cli.status_sources import UNKNOWN, read_pairings
 from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.produced.ids import ProducedId, produced_ids
 from llm_preserver.produced.index import IndexedVersion, UnreadableVersion, scan_recipes
-from llm_preserver.produced.recipe import Recipe
+from llm_preserver.produced.recipe import Recipe, stored_aux_rel
 from llm_preserver.pull_preflight import human_size
 from llm_preserver.render import clean_text
 
@@ -117,7 +120,8 @@ def _recipe_lines(recipe: Recipe) -> list[str]:
     lines += [f"    {config.name}  sha256 {config.sha256}" for config in recipe.configs]
     lines.append("  auxiliary inputs:" if recipe.aux else "  auxiliary inputs: none")
     lines += [
-        f"    {aux.name}  {human_size(aux.size)}  sha256 {aux.sha256}  not stored"
+        f"    {aux.name}  {human_size(aux.size)}  sha256 {aux.sha256}  "
+        + (f"stored  {stored_aux_rel(aux.name)}" if aux.stored else "not stored")
         for aux in recipe.aux
     ]
     lines.append(f"  reproducible: {recipe.reproducible}")
@@ -127,4 +131,9 @@ def _recipe_lines(recipe: Recipe) -> list[str]:
     for lic in recipe.licenses:
         via = f" (via {lic.via})" if lic.via else ""
         lines.append(f"    {lic.model_id}: {lic.license or 'none recorded'}{via}")
+    if recipe.license_files:
+        lines.append("    license files:")
+    for copy in recipe.license_files:
+        carried = f"  via {copy.via}" if copy.via else ""
+        lines.append(f"      {copy.model_id}  {copy.source_path}  {copy.stored_as}{carried}")
     return lines

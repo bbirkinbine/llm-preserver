@@ -32,7 +32,10 @@ from produced_shapes import (
     OUTPUT,
     OUTPUT_REL,
     PRODUCED_ID,
+    admit,
+    admit_request,
     admit_version,
+    make_output,
     plant_newer_recipe,
     produced_only_archive,
     produced_shelf,
@@ -145,6 +148,25 @@ def test_an_archive_holding_only_produced_versions_is_not_empty(
     assert "archive is empty" not in out
     assert version_lines(out), out
     assert result.exit_code == 5, out
+
+
+def test_a_recipe_input_whose_version_needs_a_newer_reader_exits_three_not_fully_checked(
+    arch: Shelf, tmp_path: Path
+) -> None:
+    # Spec 0038 criterion 10; the per-version rule is in test_verify_produced_stored.py.
+    local = make_output(tmp_path, "b.gguf", b"bytes made from q4", subdir="b-run")
+    inputs = [f"{PRODUCED_ID}/v1/{OUTPUT_REL}"]
+    admit(arch.root, admit_request(arch, local, produced_id=OTHER_ID, inputs=inputs))
+    plant_newer_recipe(version_path(arch.root))
+
+    result, out = verify(arch.root, "--repo", OTHER_ID)
+
+    assert result.exit_code == 3, out
+    (line,) = version_lines(out, OTHER_ID)
+    assert "not fully checked" in line, out
+    assert any(
+        text.strip().startswith("not checked:") and PRODUCED_ID in text for text in out.splitlines()
+    ), out
 
 
 def test_a_version_a_newer_tool_wrote_is_shown_as_newer_and_is_not_drift(arch: Shelf) -> None:

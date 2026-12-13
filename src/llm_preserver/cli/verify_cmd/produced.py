@@ -14,7 +14,8 @@ or loose under ``@``, which is not drift. Exit-code contribution, as for
 pairings: 5 when any version has a problem or there is any stray (any
 finding inside the ``@`` tree is drift, since a version never changes);
 else 3 when a tool commit could not be checked (git missing or timed
-out); else 1 when a version needs a newer reader (reported, not
+out) or a recipe input's version needs a newer reader (spec 0038
+criterion 10); else 1 when a version needs a newer reader (reported, not
 checked); else 0.
 """
 

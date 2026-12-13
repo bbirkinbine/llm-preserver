@@ -22,18 +22,6 @@ Check items off as they ship; update when priorities shift.
 
 ## Hardening (independent of any spec)
 
-- [ ] **A recipe input from a newer version reads intact** (found
-  2026-12-12 by the spec 0037 review round 2; spec 0036 behavior).
-  Under `verify --repo @other`, a recipe input whose produced version
-  needs a newer reader is only a `note:`, and `@other` itself is not
-  checked under that `--repo`, so the version reads intact (exit 0)
-  without that input checked. Consider routing it to `not fully
-  checked` (exit 3), as spec 0037 did for a pairing's produced file
-  (`verify/pairings.py`): `RefOutcome.newer` already marks the case in
-  `verify/produced_refs.py`, and `ProducedCheck.unchecked` exists. The
-  `docs/cli.md` sentence "that version is itself reported as newer"
-  under the produced section changes with it.
-
 - [ ] **Spec 0034 review notes (archive trusted, so deferred).** A
   hand-edited `last_sync_failure.at` without a timezone makes the
   `failed_since_success` comparison raise `TypeError`, and `status`
@@ -197,7 +185,19 @@ Check items off as they ship; update when priorities shift.
   `PullInProgressError`. Same posture: a foreign host's marker is
   reported, never cleared.
 
-## Next spec (0038) — pick one
+- [ ] **Carried license entries are not path-validated** (spec 0038
+  review round 1; trusted archive, so deferred). A produced input's
+  `license_files` entries are trusted for `model_id` and `source_path`
+  (`RecipeLicenseFile` validates only `stored_as`). A hand-edited input
+  recipe with `..` in either raises a traceback at `admit` instead of
+  a named exit-2 problem. Validate both as `stored_as` is validated.
+
+- [ ] **`FileEntry._path_stays_in_model_dir` is called across modules**
+  (spec 0038 review round 1): `produced/recipe_parts.py` calls the
+  private validator to check `stored_as`. Make it a public function
+  of `records` and call that.
+
+## Next spec (0039) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -209,18 +209,12 @@ structure versioned, every cross-link pinned).
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
   existing CLI, not a hand-built forge API client.
-- [ ] **0038 — Produced artifacts: aux storage, license files, lineage
-  walk** (ADR 0006 follow-on 1; the first half shipped as spec 0036,
-  pairings and `pair test` on produced versions as spec 0037). Store
-  auxiliary inputs (`--aux` records them by hash only today), copy the
-  inputs' license files into the version, and walk the whole lineage
-  in `show` beyond a version's direct inputs. Aux storage and license
-  files share one `recipe.json` schema bump. Before that bump, take
-  `schema_version` and `min_reader_version` out of the recipe identity
-  projection, or an identical re-admission after the upgrade would
-  duplicate a version instead of being a no-op (spec 0036 criterion
-  13).
-- [ ] **0039 — `views` for produced versions** (ADR 0006 follow-on 1):
+- [ ] **0039 — lineage walk in `show`** (ADR 0006 rule 5; split out
+  of spec 0038, which stored aux inputs and copied license files).
+  `show @NAMESPACE/NAME` lists a version's direct inputs only; walk the
+  whole chain back to the hub models, through every produced input.
+  Read-only, no schema change.
+- [ ] **0040 — `views` for produced versions** (ADR 0006 follow-on 1):
   `views` lists an `@NAMESPACE/NAME` id and skips it whole today, with
   a reason naming this spec. Take it up here, or later when a runtime
   needs it.
@@ -267,6 +261,16 @@ queue entry did **not** make the spec and stay open here:
   practice, drop the heuristic entirely.
 
 ## Shipped
+
+- 0038 Stored aux inputs and copied license files (PR #100):
+  `admit --store-aux` keeps a copy of an auxiliary input under
+  `recipe/aux/`; every version copies its inputs' license files under
+  `recipe/licenses/<owner>--<repo>/`, carried through chains, with a
+  `<sha12>/` path when two differ. Recipe schema 2 (min reader 2); the
+  identity ignores format fields and license data. `verify` checks the
+  copies; a recipe input from a newer version is not fully checked
+  (exit 3). Version 0.5.0. Owed: upgrade every host, then a live
+  `admit` with `--store-aux` and an input carrying license files.
 
 - 0037 Pairings and pair test on produced versions (PR #99): a
   pairing may name files of a produced version, as the primary filed
@@ -764,6 +768,25 @@ queue entry did **not** make the spec and stay open here:
 
 ## Smaller items (from live use)
 
+- [ ] **Pull's doc selection misses `LICENSE-MODEL`-style names** (spec
+  0038 review round 1). Spec 0038 widened only `admit`'s license
+  copying to a license stem followed by `-` or `_` (`LICENSE-MODEL`,
+  `LICENSE_GEMMA`, `NOTICE-THIRD-PARTY.md`). `selection.is_doc_file`
+  still takes an exact stem, so a repo whose only license file is
+  `LICENSE-MODEL` is pulled without it unless an include pattern names
+  it. Widening pull changes what every pull fetches; decide it on its
+  own.
+- [ ] **A `LICENSES/` folder of SPDX-named files is not copied by
+  `admit`** (spec 0038 review round 2). The base names
+  (`Apache-2.0.txt`, `MIT.txt`) carry no license stem, so
+  `is_license_file` skips them; the "no license file" note then fires.
+- [ ] **Owner license for a produced version** (ADR 0006 rule 6,
+  deferred by spec 0038): "the owner may add a license of their own"
+  to a derivative. Candidate: a `--license FILE` flag on `admit`,
+  copied beside the input license files. Settle the identity question
+  first: does adding or changing an owner license make a new version
+  (in the recipe identity), or is it bookkeeping like the copied
+  license files (left out of it)? No admission has needed one yet.
 - [ ] **`show` has no `--json`** (first real pairings, 2026-12-11): an
   agent recording a 40-file pairing had to parse `show`'s Markdown file
   table to list the record's paths and hashes. ADR 0005 asks every

@@ -48,11 +48,14 @@ class PlannedFile:
             file is unrecorded or the record is unreadable.
         unrecorded: True when the file is on disk but not named by the
             record (``verify``'s ``unrecorded`` class).
+        recipe_copy: True for a copy a produced version stores beside
+            its recipe (``recipe/aux/``, ``recipe/licenses/``, spec 0038).
     """
 
     path: str
     size: int | None
     unrecorded: bool
+    recipe_copy: bool = False
 
 
 @dataclass

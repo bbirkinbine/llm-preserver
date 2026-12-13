@@ -62,6 +62,7 @@ line; the source of truth is the spec file, this is a rendered cache. Run
 - ~~[0035 — Pair test: the offline load test](0035-pair-test.md)~~  (shipped (PR #95)) — depends on 0033, 0034
 - ~~[0036 — Produced Artifacts: Admit Models You Made](0036-produced-artifacts.md)~~  (shipped (PR #97)) — depends on 0031, 0033
 - ~~[0037 — Pairings and Pair Test on Produced Versions](0037-pairings-on-produced-versions.md)~~  (shipped (PR #99)) — depends on 0033, 0035, 0036
+- ~~[0038 — Stored Auxiliary Inputs and License Files for Produced Versions](0038-stored-aux-and-license-files.md)~~  (shipped (PR #100)) — depends on 0036, 0037
 - [0002 — Runtime views](0002-runtime-views.md)  (paused) — depends on 0001
 - [0027 — Replace Changed Files](0027-replace-changed-files.md)  (shipping (PR #79; live check owed))
 - [0028 — Pull Max Rate](0028-pull-max-rate.md)  (shipping (PR #80; live check on a real model owed))

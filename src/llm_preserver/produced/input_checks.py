@@ -82,4 +82,5 @@ def _check_input(text: str, name: str, book: RecordBook, findings: Findings) -> 
         sha256=entry.sha256.lower(),
         record_schema_version=record.record_schema_version,
         licenses=(RecipeLicense(model_id=model_id, license=record.license),),
+        model_id=model_id,
     )

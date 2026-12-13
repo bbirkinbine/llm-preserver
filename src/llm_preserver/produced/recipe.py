@@ -1,11 +1,13 @@
-"""The recipe, ``recipe/recipe.json``: how a produced version was made (spec 0036 14).
+"""The recipe, ``recipe/recipe.json``: how a produced version was made (specs 0036 14, 0038).
 
 The recipe pins every input by SHA-256 (a ``model-file``
 :class:`~llm_preserver.references.Reference` each), names the tool as a
 ``commit`` reference, and carries the command verbatim, the configs and
-auxiliary inputs by SHA-256, ``reproducible``, the note, and the license
-of every input model as its record states it (ADR 0006 rule 6; carried,
-never judged).
+auxiliary inputs by SHA-256 (each aux input marked ``stored`` when a
+copy is kept), ``reproducible``, the note, the license of every input
+model as its record states it (ADR 0006 rule 6; carried, never judged),
+and, from schema 2 (spec 0038), the license files copied into
+``recipe/licenses/``.
 
 The canonical bytes are exactly the file's bytes: sorted-key,
 two-space-indented, ASCII-escaped JSON plus a newline (the
@@ -24,16 +26,61 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import Field, ValidationError
 
 from llm_preserver.file_versions import reader_verdict
+from llm_preserver.produced.recipe_parts import (
+    AUX_DIRNAME,
+    LICENSES_DIRNAME,
+    RECIPE_DIRNAME,
+    RecipeAux,
+    RecipeConfig,
+    RecipeInput,
+    RecipeLicense,
+    RecipeLicenseFile,
+    StrictModel,
+    stored_aux_rel,
+)
 from llm_preserver.references import Reference
 
-RECIPE_SCHEMA_VERSION = 1
-"""The ``recipe.json`` format this tool reads and writes."""
+__all__ = [
+    "AUX_DIRNAME",
+    "CONFIGS_DIRNAME",
+    "LICENSES_DIRNAME",
+    "MAX_CONFIG_BYTES",
+    "MAX_RECIPE_BYTES",
+    "RECIPE_DIRNAME",
+    "RECIPE_FILENAME",
+    "RECIPE_MIN_READER_VERSION",
+    "RECIPE_SCHEMA_VERSION",
+    "Recipe",
+    "RecipeAux",
+    "RecipeConfig",
+    "RecipeInput",
+    "RecipeLicense",
+    "RecipeLicenseFile",
+    "RecipeNewerError",
+    "RecipeReadError",
+    "Reproducible",
+    "canonical",
+    "canonical_bytes",
+    "identity_sha256",
+    "load_recipe",
+    "recipe_path",
+    "recipe_sha256",
+    "stored_aux_rel",
+]
 
-RECIPE_MIN_READER_VERSION = 1
-"""The ``min_reader_version`` this tool writes."""
+RECIPE_SCHEMA_VERSION = 2
+"""The ``recipe.json`` format this tool reads and writes.
+
+Schema 2 (spec 0038) adds ``license_files`` and lets ``aux[].stored``
+be true; a schema-1 recipe still loads, with ``license_files`` empty.
+"""
+
+RECIPE_MIN_READER_VERSION = 2
+"""The ``min_reader_version`` this tool writes: a schema-1 reader must
+not read a recipe whose stored copies it would report as unrecorded."""
 
 MAX_CONFIG_BYTES = 1024 * 1024
 """A config is at most 1 MiB: what ``admit`` accepts and every reader reads (criterion 6)."""
@@ -47,11 +94,13 @@ a recipe whose canonical bytes exceed it, so every reader reads
 whatever ``admit`` wrote (criterion 6).
 """
 
-RECIPE_DIRNAME = "recipe"
 RECIPE_FILENAME = "recipe.json"
 CONFIGS_DIRNAME = "configs"
 
 Reproducible = Literal["deterministic", "nondeterministic", "unknown"]
+
+_NOT_IDENTITY = ("schema_version", "min_reader_version", "licenses", "license_files")
+"""Top-level recipe keys :func:`identity_sha256` drops."""
 
 
 class RecipeReadError(Exception):
@@ -62,67 +111,7 @@ class RecipeNewerError(RecipeReadError):
     """A ``recipe.json`` that needs a newer reader than this tool."""
 
 
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class RecipeInput(_Strict):
-    """One pinned input.
-
-    Attributes:
-        file: The ``model-file`` reference naming and pinning the file.
-        version: For a file of a produced version, that version's
-            reference pinned by its recipe SHA-256; None for a hub file.
-    """
-
-    file: Reference
-    version: Reference | None = None
-
-
-class RecipeConfig(_Strict):
-    """A config file the command read, stored under ``recipe/configs/``.
-
-    Attributes:
-        name: Its base name.
-        sha256: SHA-256 of its bytes.
-    """
-
-    name: str
-    sha256: str
-
-
-class RecipeAux(_Strict):
-    """An auxiliary input (imatrix, calibration set), recorded, not stored.
-
-    Attributes:
-        name: Its base name.
-        sha256: SHA-256 of its bytes.
-        size: Its size in bytes.
-        stored: Always False: no copy is kept (ADR 0006 rule 3).
-    """
-
-    name: str
-    sha256: str
-    size: int
-    stored: Literal[False] = False
-
-
-class RecipeLicense(_Strict):
-    """One input model's license, as its record states it.
-
-    Attributes:
-        model_id: The input model's id.
-        license: Its record's license; None when it records none.
-        via: For a license carried through a produced input, that
-            version (``@NS/NAME/v<N>``); None for a direct input.
-    """
-
-    model_id: str
-    license: str | None
-    via: str | None = None
-
-
-class Recipe(_Strict):
+class Recipe(StrictModel):
     """The whole ``recipe/recipe.json``.
 
     Attributes:
@@ -136,6 +125,8 @@ class Recipe(_Strict):
         reproducible: The owner's claim; recorded, never checked.
         note: Free text, verbatim; None when not given.
         licenses: Every input model's license.
+        license_files: The input models' license files copied into
+            ``recipe/licenses/`` (schema 2); empty in a schema-1 recipe.
     """
 
     schema_version: int = Field(strict=True, ge=1)
@@ -148,6 +139,7 @@ class Recipe(_Strict):
     reproducible: Reproducible = "unknown"
     note: str | None = None
     licenses: list[RecipeLicense] = Field(default_factory=list)
+    license_files: list[RecipeLicenseFile] = Field(default_factory=list)
 
 
 def canonical(recipe: Recipe) -> Recipe:
@@ -158,6 +150,7 @@ def canonical(recipe: Recipe) -> Recipe:
             "configs": sorted(recipe.configs, key=lambda item: item.model_dump_json()),
             "aux": sorted(recipe.aux, key=lambda item: item.model_dump_json()),
             "licenses": sorted(recipe.licenses, key=lambda item: item.model_dump_json()),
+            "license_files": sorted(recipe.license_files, key=lambda item: item.model_dump_json()),
         }
     )
 
@@ -174,14 +167,17 @@ def recipe_sha256(recipe: Recipe) -> str:
 
 
 def identity_sha256(recipe: Recipe) -> str:
-    """SHA-256 of the recipe content that decides "the same recipe" (criterion 13).
+    """SHA-256 of the recipe content that decides "the same recipe" (specs 0036 13, 0038 1).
 
-    The canonical bytes with every reference's ``target_schema_version``
-    zeroed (each input file, each input version, and the tool commit)
-    and the licenses dropped: they change when an input record is
-    re-saved (a schema stamp, a license respelled) or a later tool
-    stamps a newer ``sources.json`` format, and neither must ever
-    duplicate a version. The stored recipe keeps them all;
+    The canonical form with every reference's ``target_schema_version``
+    zeroed (each input file, each input version, and the tool commit),
+    and ``schema_version``, ``min_reader_version``, ``licenses`` and
+    ``license_files`` dropped from the dumped content: they change when
+    an input record is re-saved (a schema stamp, a license respelled),
+    a later tool stamps a newer ``sources.json`` or ``recipe.json``
+    format, or a license file is copied, and none of that must ever
+    duplicate a version. ``aux[].stored`` stays: storing an aux input
+    is a different recipe. The stored recipe keeps them all;
     :func:`recipe_sha256` stays the hash of the stored bytes.
     """
 
@@ -197,10 +193,13 @@ def identity_sha256(recipe: Recipe) -> str:
                 for item in recipe.inputs
             ],
             "tool": unstamped(recipe.tool),
-            "licenses": [],
         }
     )
-    return recipe_sha256(projected)
+    content = canonical(projected).model_dump(mode="json")
+    for key in _NOT_IDENTITY:
+        content.pop(key, None)
+    dumped = json.dumps(content, sort_keys=True, indent=2, ensure_ascii=True) + "\n"
+    return hashlib.sha256(dumped.encode("ascii")).hexdigest()
 
 
 def recipe_path(version_dir: Path) -> Path:

@@ -12,11 +12,15 @@ Output hashing is observed through the late-bound
 Expected red (test-first): ``AdmitRequest`` has no ``configs`` / ``aux``
 field yet (a ``TypeError`` naming the missing keyword); a marker-1
 refusal carries no ``migrate`` next step; no ``matches_recipe_of`` yet.
+Spec 0038 pass 2: ``AdmitRequest`` has no ``store_aux`` field (a
+``TypeError`` naming the unexpected keyword). Pass 3: the result has no
+``license_files`` key (``KeyError``).
 """
 
 from pathlib import Path
 
 import pytest
+from license_shapes import copied_entries, licensed_shelf
 from migrate_shapes import tree_snapshot
 from pairing_shapes import Shelf
 from produced_shapes import (
@@ -30,6 +34,7 @@ from produced_shapes import (
     version_path,
 )
 from sources_shapes import write_marker
+from stored_aux_shapes import stored_aux_listing
 
 AUX = b"calibration text for the imatrix"
 
@@ -116,3 +121,33 @@ def test_plan_names_an_existing_version_with_the_same_recipe(arch: Shelf, tmp_pa
 
     assert names_version(same.to_dict().get("matches_recipe_of"), 1), same.to_dict()  # type: ignore[attr-defined]
     assert not other.to_dict().get("matches_recipe_of")  # type: ignore[attr-defined]
+
+
+def test_plan_lists_the_aux_inputs_it_would_store_and_writes_nothing(
+    arch: Shelf, tmp_path: Path
+) -> None:
+    # Spec 0038 criterion 8: only --store-aux files are listed, never --aux ones.
+    hashed = make_output(tmp_path, "imatrix.dat", AUX, subdir="calibration")
+    stored = make_output(tmp_path, "calibration.txt", b"calibration text\n", subdir="cal")
+    req = admit_request(arch, make_output(tmp_path), aux=[hashed], store_aux=[stored])
+    before = tree_snapshot(arch.root)
+
+    result = admit(arch.root, req, plan=True)
+
+    assert tree_snapshot(arch.root) == before
+    assert result.to_dict()["stored_aux"] == [  # type: ignore[attr-defined]
+        stored_aux_listing("calibration.txt", b"calibration text\n")
+    ]
+
+
+def test_plan_lists_the_license_files_it_would_copy_and_writes_nothing(tmp_path: Path) -> None:
+    # Spec 0038 criterion 8; what is copied, and where, is in test_admit_license_files.py.
+    licensed = licensed_shelf(tmp_path)
+    req = admit_request(licensed, make_output(tmp_path))
+    before = tree_snapshot(licensed.root)
+
+    result = admit(licensed.root, req, plan=True)
+
+    assert tree_snapshot(licensed.root) == before
+    listed = result.to_dict()["license_files"]  # type: ignore[attr-defined]
+    assert sorted(listed, key=lambda e: e["stored_as"]) == copied_entries(), listed

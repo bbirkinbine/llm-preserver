@@ -3,8 +3,11 @@
 Order of work: the archive gates (exit 1); every check on the request,
 collected so one refusal lists everything, each naming its flag
 (:mod:`.checks`, :mod:`.recipe_checks`, :mod:`.input_checks`), and the
-secret scan of the command, the note and every config; the auxiliary
-inputs hashed once everything else passed; the recipe built from what
+secret scan of the command, the note and every config; the input
+models' license files found and checked (:mod:`.license_copies`, spec
+0038), so ``--plan`` refuses on a damaged one too; the auxiliary
+inputs hashed once everything else passed (``--store-aux`` ones are
+also copied into ``recipe/aux/``, spec 0038); the recipe built from what
 passed; ``sources pin`` for the tool commit, exactly as ``pair add``
 pins its engine; then, unless ``--plan``, the version assembled in
 staging and renamed into ``models/@NAMESPACE/NAME/v<N>/``
@@ -37,6 +40,7 @@ from .checks import AdmitRefusedError, check_id, check_outputs, check_tool, read
 from .existing import leftover_staging, versions_with_identity
 from .ids import version_dir
 from .input_checks import check_inputs
+from .license_copies import collect_license_copies
 from .marker import as_source_error, require_produced_layout
 from .recipe import (
     MAX_RECIPE_BYTES,
@@ -54,6 +58,7 @@ from .recipe_checks import (
 )
 from .request import AdmitRequest, AdmitResult, AdmittedOutput
 from .stage import next_version, stage_version
+from .stage_files import RecipeMaterial
 
 __all__ = ["AdmitRequest", "AdmitResult", "admit"]
 
@@ -82,14 +87,17 @@ def admit(
             copy, pin, hash outputs and write nothing.
         policy: Accepted URL schemes; HTTPS-only when None.
         on_event: Receives ``sources pin``'s fetch events and one
-            ``output-copy`` and one ``output-hash`` event per output.
+            ``output-copy`` and one ``output-hash`` event per output, per
+            stored aux input and per license copy.
 
     Returns:
         The admitted, already admitted, or planned version.
 
     Raises:
         AdmitRefusedError: The request has problems (exit 2, or 5 for
-            an archived input that no longer matches its record).
+            an archived input or license file that no longer matches its
+            record or recipe, or a stored aux input or license file that
+            changed during the admission).
         SourceError: A fault of the archive (exit 1, including an input
             version too new to read) or the environment (exit 3),
             including another ``admit`` of the same id.
@@ -100,15 +108,17 @@ def admit(
     findings = Findings()
     produced_id = check_id(root, request.produced_id, findings)
     outputs = check_outputs(request.outputs, findings)
-    inputs = check_inputs(request.inputs, RecordBook(root), findings)
+    book = RecordBook(root)
+    inputs = check_inputs(request.inputs, book, findings)
     tool = check_tool(root, request.tool, load_sources(root), policy, findings)
     command, scanned = read_command(request.command, request.command_file, findings)
     configs = check_configs(request.configs, findings)
-    pending_aux = check_aux(request.aux, findings)
+    pending_aux = check_aux(request.aux, request.store_aux, findings)
     reproducible = check_reproducible(request.reproducible, findings)
     scanned = [*scanned, ("--note", request.note), *[(c.label, c.text) for c in configs]]
     check_secrets(scanned, findings, remedy=SCAN_HIT_REMEDY)
-    aux = hash_aux(pending_aux, findings) if not findings.problems else []
+    copies = collect_license_copies(inputs, book, findings)
+    aux, stored = hash_aux(pending_aux, findings) if not findings.problems else ([], [])
     if (
         findings.problems
         or produced_id is None
@@ -132,11 +142,13 @@ def admit(
         reproducible=reproducible,
         note=request.note,
         licenses=input_licenses(inputs),
+        license_files=copies.entries,
     )
     size = len(canonical_bytes(recipe))
     if size > MAX_RECIPE_BYTES:
         raise AdmitRefusedError([_too_large(size)], next_steps=findings.next_steps)
     digest = recipe_sha256(recipe)
+    stored_aux = [item for item in aux if item.stored]
     identity = identity_sha256(recipe)
     leftovers = leftover_staging(root, produced_id, os.getpid())
     pins = [pin_source(root, tool.url, tool.sha, policy=policy, plan=plan, on_event=on_event)]
@@ -153,10 +165,15 @@ def admit(
             matches_recipe_of=matches[0].number if matches else None,
             pins=pins,
             leftover_staging=leftovers,
+            stored_aux=stored_aux,
+            license_files=copies.entries,
             archive=root,
+            models_without_license_files=copies.without,
+            unhashed_license_files=copies.unhashed,
         )
+    material = RecipeMaterial(configs=configs, stored_aux=stored, license_copies=copies.sources)
     staged = stage_version(
-        root, produced_id, outputs, recipe, (digest, identity), configs, on_event
+        root, produced_id, outputs, recipe, (digest, identity), material, on_event
     )
     return AdmitResult(
         id=str(produced_id),
@@ -169,7 +186,11 @@ def admit(
         damaged_matches=staged.damaged,
         pins=pins,
         leftover_staging=leftovers,
+        stored_aux=[] if staged.already_admitted else stored_aux,
+        license_files=[] if staged.already_admitted else copies.entries,
         archive=root,
+        models_without_license_files=copies.without,
+        unhashed_license_files=[] if staged.already_admitted else copies.unhashed,
     )
 
 

@@ -19,7 +19,9 @@ stderr merge.
 
 Expected red (test-first): ``remove`` has no ``--version`` option
 (usage error), refuses an ``@`` id as malformed at exit 1, and does not
-consult recipes (behavior-level AssertionError).
+consult recipes (behavior-level AssertionError). Spec 0038 pass 2: the
+plan does not count a stored aux copy (behavior-level AssertionError);
+pass 3: nor a license copy.
 """
 
 import os
@@ -30,6 +32,7 @@ from pathlib import Path
 import click
 import pytest
 import typer.testing
+from license_shapes import COPIED, LICENSE_REL, lay_license_copy
 from migrate_shapes import tree_snapshot
 from pairing_shapes import COMPANION_ID, MMPROJ_REL, MODEL_ID, Shelf, pair, request
 from produced_shapes import (
@@ -42,6 +45,7 @@ from produced_shapes import (
     version_path,
     version_snapshot,
 )
+from stored_aux_shapes import STORED, lay_stored_aux, stored_rel
 from typer.testing import CliRunner, Result
 
 from llm_preserver.cli import app
@@ -210,3 +214,63 @@ def test_verify_reports_nothing_left_of_a_removed_version(
         assert version_lines(out, 2), out
     else:
         assert PRODUCED_ID not in out
+
+
+def test_removing_a_version_counts_and_sweeps_its_stored_aux_copy(arch: Shelf) -> None:
+    # Spec 0038 criteria 9, 13: the stored copy's size comes from the recipe.
+    lay_stored_aux(version_path(arch.root))
+
+    result, out = remove(arch.root, PRODUCED_ID, "--version", "1", "--yes")
+
+    assert result.exit_code == 0, out
+    assert any(
+        stored_rel() in line and human_size(len(STORED)) in line and "recipe copy" in line
+        for line in out.splitlines()
+    ), out
+    total = human_size(len(OUTPUT) + len(STORED))
+    assert any(
+        line.startswith("removed") and f"2 files, {total}" in line for line in out.splitlines()
+    ), out
+    assert not version_path(arch.root).exists()
+
+
+def test_removing_a_version_counts_and_sweeps_its_license_copy(arch: Shelf) -> None:
+    # Spec 0038 criteria 9, 13: the license copy's size comes from the recipe.
+    stored_as = lay_license_copy(version_path(arch.root))
+    size = len(COPIED[LICENSE_REL])
+
+    result, out = remove(arch.root, PRODUCED_ID, "--version", "1", "--yes")
+
+    assert result.exit_code == 0, out
+    assert any(
+        stored_as in line and human_size(size) in line and "recipe copy" in line
+        for line in out.splitlines()
+    ), out
+    total = human_size(len(OUTPUT) + size)
+    assert any(
+        line.startswith("removed") and f"2 files, {total}" in line for line in out.splitlines()
+    ), out
+    assert not version_path(arch.root).exists()
+
+
+def test_a_newer_version_s_plan_lists_and_counts_its_recipe_copies_from_disk(
+    arch: Shelf,
+) -> None:
+    # Review round 1: with the recipe unreadable, the copies under recipe/ were
+    # swept but neither listed nor counted.
+    lay_stored_aux(version_path(arch.root))
+    stored_as = lay_license_copy(version_path(arch.root))
+    plant_newer_recipe(version_path(arch.root))
+    copies = {stored_rel(): len(STORED), stored_as: len(COPIED[LICENSE_REL])}
+
+    result, out = remove(arch.root, PRODUCED_ID, "--version", "1", "--yes")
+
+    assert result.exit_code == 0, out
+    for rel, size in copies.items():
+        (line,) = [line for line in out.splitlines() if rel in line and "removed" not in line]
+        assert human_size(size) in line and "recipe copy" in line, line
+    total = human_size(len(OUTPUT) + sum(copies.values()))
+    assert any(
+        line.startswith("removed") and f"3 files, {total}" in line for line in out.splitlines()
+    ), out
+    assert not version_path(arch.root).exists()

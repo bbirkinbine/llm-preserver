@@ -9,10 +9,11 @@ recipe, then copies, hashes, locks and records outputs that already
 exist.
 
 Modules: :mod:`.ids` (the id and version directories), :mod:`.recipe`
-(the recipe file), :mod:`.request` (the request and result),
-:mod:`.checks`, :mod:`.recipe_checks`, :mod:`.input_checks` and
-:mod:`.chain_inputs` (every check, collected; :mod:`.checked_input` is
-what an input check yields), :mod:`.existing` (versions with the same
+(the recipe file), :mod:`.stored_copies` (the copies a recipe stores),
+:mod:`.request` (the request and result), :mod:`.checks`,
+:mod:`.recipe_checks`, :mod:`.input_checks` and :mod:`.chain_inputs`
+(every check, collected; :mod:`.checked_input` is what an input check
+yields), :mod:`.existing` (versions with the same
 recipe content, and leftover staging), :mod:`.match` (identical
 re-admission, decided before anything is copied), :mod:`.stage`
 (assembling a version in staging and renaming it in),
