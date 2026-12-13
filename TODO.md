@@ -262,6 +262,16 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0038 Stored aux inputs and copied license files (PR #100):
+  `admit --store-aux` keeps a copy of an auxiliary input under
+  `recipe/aux/`; every version copies its inputs' license files under
+  `recipe/licenses/<owner>--<repo>/`, carried through chains, with a
+  `<sha12>/` path when two differ. Recipe schema 2 (min reader 2); the
+  identity ignores format fields and license data. `verify` checks the
+  copies; a recipe input from a newer version is not fully checked
+  (exit 3). Version 0.5.0. Owed: upgrade every host, then a live
+  `admit` with `--store-aux` and an input carrying license files.
+
 - 0037 Pairings and pair test on produced versions (PR #99): a
   pairing may name files of a produced version, as the primary filed
   under `pairings/@NS/NAME/` or as a companion; each produced file is

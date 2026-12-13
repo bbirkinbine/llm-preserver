@@ -1,6 +1,6 @@
 # 0038 — Stored Auxiliary Inputs and License Files for Produced Versions
 
-**Status:** shipping
+**Status:** shipped (PR #100)
 **Last updated:** 2026-12-13
 **Depends on:** 0036, 0037
 

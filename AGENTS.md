@@ -445,7 +445,7 @@ may omit working-tree changes; disclose that limitation. Never default to
 `git diff main...HEAD` or a merge-base-to-`HEAD` diff because both omit current
 work.
 
-## Open work / current state (updated 2026-12-12, session 41)
+## Open work / current state (updated 2026-12-13, session 42)
 
 - **Session notes live in [`docs/session-notes.md`](docs/session-notes.md).**
   Read the newest entry there for history and hard-won facts; add one
@@ -465,7 +465,7 @@ work.
   local derivatives, raises a stale marker) shipped in PR #91; running
   `migrate` on the owner's archive is owed after merge, then
   `sources add` there. Spec 0033 (pairings) shipped in PR #93;
-  the first real pairings were recorded on the owner's archive (2026-12-11). Spec 0034 (source upkeep: sync failures recorded, packed fetches, forward-compatible `sources.json` / `pairing.json` reading) shipped in PR #94; every host using an archive upgrades once after it, since `sources.json` moves to schema 2. Spec 0035 (`pair test`, the offline load test, ADR 0004 follow-on 3) shipped in PR #95; it needs Linux with `bwrap`; the first real run passed on the owner's archive (2026-12-12). Spec 0036 (produced artifacts, first half: `admit`, `@NS/NAME/v<N>` versions, archive marker 4) shipped in PR #97; every host using an archive upgrades before the first `admit`, which raises the marker to 4. Spec 0037 (pairings and `pair test` on produced versions; `pairing.json` schema 2; version 0.4.0) shipped in PR #99; every host sharing an archive upgrades before the first produced pairing, because a 0.3.0 host's `remove --version` does not check pairings. Spec 0038 (stored aux inputs, copied license files, recipe schema 2, version 0.5.0) is in progress on `spec-0038-stored-aux-and-license-files`. The next free spec number is 0039.
+  the first real pairings were recorded on the owner's archive (2026-12-11). Spec 0034 (source upkeep: sync failures recorded, packed fetches, forward-compatible `sources.json` / `pairing.json` reading) shipped in PR #94; every host using an archive upgrades once after it, since `sources.json` moves to schema 2. Spec 0035 (`pair test`, the offline load test, ADR 0004 follow-on 3) shipped in PR #95; it needs Linux with `bwrap`; the first real run passed on the owner's archive (2026-12-12). Spec 0036 (produced artifacts, first half: `admit`, `@NS/NAME/v<N>` versions, archive marker 4) shipped in PR #97; every host using an archive upgrades before the first `admit`, which raises the marker to 4. Spec 0037 (pairings and `pair test` on produced versions; `pairing.json` schema 2; version 0.4.0) shipped in PR #99; every host sharing an archive upgrades before the first produced pairing, because a 0.3.0 host's `remove --version` does not check pairings. Spec 0038 (stored aux inputs, copied license files, recipe schema 2, version 0.5.0) shipped in PR #100; every host sharing an archive upgrades before the first admit with 0.5.0, because a 0.4.0 host's `admit` into the same id writes a duplicate version. The next free spec number is 0039.
 - **Releases** (Brian, 2026-12-10): hand-tagged SemVer, annotated
   `v`-prefixed tags plus a GitHub Release, staying 0.x. Bump MINOR when
   the archive format or a command group changes, PATCH for fixes. No
@@ -481,7 +481,7 @@ work.
   `0022` shipped (PR #40); `0023` shipped (PR #44); `0024` shipped (PR #59);
   `0025` shipped (PR #60); `0026` shipped (PRs #73, #74); `0027`
   shipping (PR #79); `0028` shipping (PR #80); `0029` shipping (PR #81); `0030`
-  shipping (PR #86); `0031` shipped (PR #90); `0032` shipped (PR #91); `0033` shipped (PR #93); `0034` shipped (PR #94); `0035` shipped (PR #95); `0036` shipped (PR #97); `0037` shipped (PR #99).
+  shipping (PR #86); `0031` shipped (PR #90); `0032` shipped (PR #91); `0033` shipped (PR #93); `0034` shipped (PR #94); `0035` shipped (PR #95); `0036` shipped (PR #97); `0037` shipped (PR #99); `0038` shipped (PR #100).
 - Design stance (revised with 0000, 2026-07-13): no LLM and no tool
   judgment inside the tool — deterministic product, so no `/eval`.
   Discovery may pass through hub search/tree facts for the human to
