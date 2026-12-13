@@ -1,6 +1,6 @@
 # 0037 — Pairings and Pair Test on Produced Versions
 
-**Status:** shipping
+**Status:** shipped (PR #99)
 **Last updated:** 2026-12-12
 **Depends on:** 0033, 0035, 0036
 

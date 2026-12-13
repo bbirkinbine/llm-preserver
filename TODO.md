@@ -268,6 +268,15 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0037 Pairings and pair test on produced versions (PR #99): a
+  pairing may name files of a produced version, as the primary filed
+  under `pairings/@NS/NAME/` or as a companion; each produced file is
+  pinned by its SHA-256 and its version's recipe SHA-256.
+  `pairing.json` schema 2 only when a produced file is present.
+  `pair test`, `pair list`, `status`, `show`, `verify` read them;
+  `remove --version` refuses a paired version. Version 0.4.0. Owed:
+  upgrade every host, then a live produced pairing and `pair test`.
+
 - 0036 Produced artifacts, first half (PR #97): `admit @NS/NAME`
   archives a model the owner made as an immutable version under
   `models/@NS/NAME/v<N>/`, with a recipe naming archived inputs, the
