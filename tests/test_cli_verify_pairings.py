@@ -41,6 +41,15 @@ from pairing_shapes import (
     supersede,
     write_pairing,
 )
+from produced_shapes import (
+    OUTPUT_REL,
+    PRODUCED_ID,
+    admit,
+    admit_request,
+    make_output,
+    rewrite_recipe,
+    version_path,
+)
 from sources_shapes import add_upstream
 from typer.testing import CliRunner, Result
 
@@ -103,7 +112,7 @@ def test_a_newer_pairing_is_reported_as_newer_and_exits_one_unless_something_exi
 ) -> None:
     (recorded,) = (arch.root / "pairings" / MODEL_ID).iterdir()
     newer = recorded.parent / "2026-01-05-llama.cpp"
-    write_pairing(newer, {**read_pairing(recorded), "schema_version": 2, "id": newer.name})
+    write_pairing(newer, {**read_pairing(recorded), "schema_version": 3, "id": newer.name})
     if also_corrupt:
         corrupt(arch, "2026-01-06-llama.cpp")
 
@@ -233,3 +242,42 @@ def test_an_archive_with_only_pairings_reports_them_and_exits_five(arch: Shelf) 
     (line,) = lines_naming(out, paired)
     assert "problem" in line, out
     assert Q4_REL in out, out
+
+
+# --- Spec 0037 criterion 9: a broken produced reference (rule: test_verify_pairings_produced). ---
+
+
+def test_a_pairing_whose_produced_version_was_rewritten_exits_five_naming_it(
+    arch: Shelf, tmp_path: Path
+) -> None:
+    admit(arch.root, admit_request(arch, make_output(tmp_path)))
+    produced = pair(
+        arch.root, request(arch, model_id=PRODUCED_ID, files=[f"v1/{OUTPUT_REL}:primary"])
+    )
+    # The version stays self-consistent, so only the pairing's pin sees the change.
+    rewrite_recipe(version_path(arch.root), note="the version was rewritten in place")
+
+    result, out = verify(arch)
+
+    assert result.exit_code == 5, out
+    named = [line for line in out.splitlines() if PRODUCED_ID in line and produced.id in line]  # type: ignore[attr-defined]
+    assert named, out
+    assert all("problem" in line for line in named), named
+
+
+def test_repo_of_a_produced_id_checks_only_the_pairings_filed_under_it(
+    arch: Shelf, tmp_path: Path
+) -> None:
+    admit(arch.root, admit_request(arch, make_output(tmp_path)))
+    produced = pair(
+        arch.root, request(arch, model_id=PRODUCED_ID, files=[f"v1/{OUTPUT_REL}:primary"])
+    )
+    bad = corrupt(arch)  # a broken hub pairing the produced --repo must not see
+
+    result, out = verify(arch, "--repo", PRODUCED_ID)
+
+    assert result.exit_code == 0, out
+    lines = out.splitlines()
+    assert f"pairing {PRODUCED_ID} {produced.id}  intact" in lines, out  # type: ignore[attr-defined]
+    assert bad.name not in out
+    assert not [line for line in lines if line.startswith(f"pairing {MODEL_ID} ")], out

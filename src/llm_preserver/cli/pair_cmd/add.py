@@ -1,7 +1,9 @@
 """``pair add MODEL_ID --engine URL --commit SHA --file PATH:ROLE ... [ARCHIVE]`` (spec 0033).
 
 Criteria 1-6a: the flags map one to one onto
-:class:`~llm_preserver.pairings.request.PairRequest`.
+:class:`~llm_preserver.pairings.request.PairRequest`. Spec 0037:
+``MODEL_ID`` may be a produced ``@NAMESPACE/NAME``, whose files are
+named ``v<N>/PATH``.
 """
 
 from pathlib import Path
@@ -22,9 +24,10 @@ FileOption = Annotated[
     list[str] | None,
     typer.Option(
         "--file",
-        help="PATH:ROLE of an archived file; OWNER/REPO/PATH:ROLE for another model's file. "
-        "Roles: primary, projector, draft, adapter, encoder, vae, other; exactly one primary. "
-        "Repeatable.",
+        help="PATH:ROLE of an archived file of MODEL_ID (v<N>/PATH:ROLE for a produced "
+        "@NAMESPACE/NAME); OWNER/REPO/PATH:ROLE or @NAMESPACE/NAME/v<N>/PATH:ROLE for "
+        "another model's file. Roles: primary, projector, draft, adapter, encoder, vae, "
+        "other; exactly one primary. Repeatable.",
     ),
 ]
 DependsOption = Annotated[
@@ -35,7 +38,12 @@ DependsOption = Annotated[
 
 @pair_app.command("add")
 def add(
-    model_id: Annotated[str, typer.Argument(help="The primary file's model id, OWNER/REPO.")],
+    model_id: Annotated[
+        str,
+        typer.Argument(
+            help="The primary file's model id, OWNER/REPO, or an admitted @NAMESPACE/NAME."
+        ),
+    ],
     path: ArchivePath,
     engine: Annotated[str, typer.Option("--engine", help="The engine's declared source URL.")],
     commit: Annotated[str, typer.Option("--commit", help="Full 40-hex engine commit, fetched.")],
@@ -67,7 +75,9 @@ def add(
     there is no override: edit the input. The engine and each
     dependency are then pinned with their submodule closure, as
     'sources pin' does. A pairing is never changed afterwards; an
-    identical re-run returns the existing one.
+    identical re-run returns the existing one. A file of a produced
+    version is pinned by its SHA-256 and by its version's recipe
+    SHA-256, and such a pairing is written as pairing.json schema 2.
     """
     request = PairRequest(
         model_id=model_id,
@@ -129,6 +139,12 @@ def _lines(result: PairResult) -> list[str]:
     lines = [f"  engine: {pairing.engine.target} @ {pairing.engine.pin}"]
     lines += [f"  depends: {ref.target} @ {ref.pin}" for ref in pairing.depends]
     lines += [f"  {paired.role}: {paired.ref.target}" for paired in pairing.files]
+    versions = {
+        (paired.version.target, paired.version.pin): None
+        for paired in pairing.files
+        if paired.version is not None
+    }
+    lines += [f"  version: {target} @ {pin}" for target, pin in versions]
     for pin in result.pins:
         for link in pin.unfetchable:
             url = link.url or "(no URL in .gitmodules)"

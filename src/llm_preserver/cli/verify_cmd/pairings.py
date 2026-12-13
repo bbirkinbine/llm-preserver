@@ -10,8 +10,9 @@ One line per pairing names its model id and pairing id, then one
 indented line per problem, and one ``note:`` line per replaced file
 whose pinned bytes a superseded copy still holds (not a problem).
 Exit-code contribution: 5 when any pairing has a problem (an
-unparseable ``pairing.json`` included); else 3 when a commit could not
-be checked (git missing or timed out); else 1 when a ``pairing.json``
+unparseable ``pairing.json`` included); else 3 when a commit or file
+could not be checked (git missing or timed out; a produced file whose
+version needs a newer reader, spec 0037); else 1 when a ``pairing.json``
 is newer than this tool (reported, not checked, as for a newer
 ``sources.json``); else 0. An incomplete pin closure is shown
 on the pairing's line as ``closure incomplete`` and never changes the

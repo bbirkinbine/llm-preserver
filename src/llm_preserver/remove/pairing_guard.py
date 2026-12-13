@@ -9,6 +9,11 @@ removal: nothing is deleted in that run, and there is no ``--force``
 
 A ``pairing.json`` this tool cannot read, or one newer than it, fails
 the removal closed: the tool cannot prove the file is unreferenced.
+
+A produced version (``remove @NAMESPACE/NAME --version N``) is guarded
+the same way (spec 0037 criterion 10): any pairing that uses a file of
+version N refuses it, whether filed under the ``@`` id or under a hub
+model that pairs the file as a companion.
 """
 
 from collections.abc import Sequence
@@ -38,6 +43,28 @@ class PairedFilesError(RemoveUserError):
             f"refusing to remove files of {model_id}: {len(pairings)} pairing(s) reference "
             f"them ({named}); nothing was removed. A paired file cannot be removed "
             "until pairing retirement exists; remove only files no pairing names"
+        )
+
+
+class PairedVersionError(RemoveUserError):
+    """A pairing uses a file of the produced version; the CLI exits 2.
+
+    Attributes:
+        produced_id: The ``@NAMESPACE/NAME`` id.
+        version: The version ``N`` the removal targets.
+        pairings: The sorted ``(model_id, pairing_id)`` of every pairing
+            using a file of the version, with the home it is filed under.
+    """
+
+    def __init__(self, produced_id: str, version: int, pairings: list[tuple[str, str]]) -> None:
+        self.produced_id = produced_id
+        self.version = version
+        self.pairings = pairings
+        named = ", ".join(f"{home} {pairing_id}" for home, pairing_id in pairings)
+        super().__init__(
+            f"refusing to remove {produced_id} v{version}: {len(pairings)} pairing(s) use "
+            f"its files ({named}); nothing was removed. A paired version cannot be removed "
+            "until pairing retirement exists (see 'pair list')"
         )
 
 
@@ -78,6 +105,32 @@ def refuse_paired_files(
         referencing |= {(entry.model_id, entry.id) for entry in found}
     if referencing:
         raise PairedFilesError(model_id, sorted(referencing))
+    _fail_closed(index)
+
+
+def refuse_paired_version(root: Path, produced_id: str, version: int) -> None:
+    """Refuse removing a produced version while any pairing uses one of its files.
+
+    Args:
+        root: The archive root.
+        produced_id: The ``@NAMESPACE/NAME`` id, as parsed and printed.
+        version: The version ``N`` to remove.
+
+    Raises:
+        PairedVersionError: A pairing uses a file of the version (exit 2).
+        RemoveError: ``pairings/`` is a symlink, or a pairing cannot be
+            read or is newer than this tool, so the version cannot be
+            proven unreferenced (exit 1).
+    """
+    try:
+        index = scan_pairings(root)  # files only: closure state is not needed here
+    except SourceArchiveError as exc:
+        raise RemoveError(f"cannot check pairings before removing: {exc}") from exc
+    found = index.referencing_version(produced_id, version)
+    if found:
+        raise PairedVersionError(
+            produced_id, version, sorted({(entry.model_id, entry.id) for entry in found})
+        )
     _fail_closed(index)
 
 

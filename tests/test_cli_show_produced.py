@@ -7,18 +7,28 @@ files. An ``@`` id the archive does not hold fails the way ``show``
 fails for an unknown hub model (same exit code, the id named), not as
 a malformed id. ``show`` has no ``--json``. Reads only.
 
+Spec 0037 criterion 8: under each version, ``show`` lists the pairings
+that use a file of that version (filed under the produced id, or under
+a hub model that pairs it as a companion), each with its state
+(``recorded`` / ``proven``); a pairing filed under the id that cannot
+be read is listed as ``unknown``. "Under a version" is pinned as: the
+pairing's line sits between that version's ``## v<N>`` heading and the
+next one.
+
 Output is ``click.unstyle``d; nothing here counts lines.
 
-Expected red (test-first): ``show`` refuses ``@`` ids as malformed
-(``model id must look like <creator>/<model>``; behavior-level
-AssertionError on the exit code or the output).
+Expected red (test-first): spec 0036's ``show`` refused ``@`` ids as
+malformed; spec 0037's version sections list no pairings
+(behavior-level AssertionError on the exit code or the output).
 """
 
 from pathlib import Path
 
 import click
 import pytest
-from pairing_shapes import MODEL_ID, Shelf
+from loadtest_shapes import plant_outcome
+from migrate_shapes import Q4_REL
+from pairing_shapes import MODEL_ID, Shelf, model_pairings, pair, request
 from produced_shapes import (
     COMMAND,
     INPUT_ARG,
@@ -131,3 +141,64 @@ def test_an_unknown_produced_id_fails_as_an_unknown_model_does(arch: Shelf) -> N
     assert produced.exit_code == hub.exit_code, produced_out
     assert "@nobody/nothing" in produced_out
     assert "must look like" not in produced_out
+
+
+# --- Spec 0037 criterion 8: the pairings under each version. ---
+
+
+def section(out: str, version: int) -> list[str]:
+    """The lines from ``## v<version>`` up to the next ``## `` heading."""
+    lines = out.splitlines()
+    start = lines.index(f"## v{version}")
+    following = [i for i, line in enumerate(lines) if i > start and line.startswith("## ")]
+    return lines[start : following[0] if following else len(lines)]
+
+
+def two_versions(arch: Shelf, tmp_path: Path) -> None:
+    admit_version(arch, tmp_path)
+    admit_version(arch, tmp_path, content=b"a second admission")
+
+
+@pytest.mark.parametrize(("outcome", "state"), [(None, "recorded"), ("pass", "proven")])
+def test_a_version_lists_the_pairings_filed_under_the_id_that_use_it_with_their_state(
+    arch: Shelf, tmp_path: Path, outcome: str | None, state: str
+) -> None:
+    two_versions(arch, tmp_path)
+    paired = pair(
+        arch.root, request(arch, model_id=PRODUCED_ID, files=[f"v1/{OUTPUT_REL}:primary"])
+    )
+    if outcome is not None:
+        plant_outcome(model_pairings(arch.root, PRODUCED_ID)[0], outcome, "2026-12-01T12:00:00Z")
+
+    out = shown(arch.root)
+
+    pairing_id = paired.id  # type: ignore[attr-defined]
+    assert any(pairing_id in line and state in line for line in section(out, 1)), out
+    assert not any(pairing_id in line for line in section(out, 2)), out
+
+
+def test_a_version_lists_a_hub_pairing_that_uses_it_as_a_companion(
+    arch: Shelf, tmp_path: Path
+) -> None:
+    two_versions(arch, tmp_path)
+    companion = f"{PRODUCED_ID}/v2/{OUTPUT_REL}"
+    paired = pair(arch.root, request(arch, files=[f"{Q4_REL}:primary", f"{companion}:draft"]))
+
+    out = shown(arch.root)
+
+    pairing_id = paired.id  # type: ignore[attr-defined]
+    assert any(pairing_id in line and "recorded" in line for line in section(out, 2)), out
+    assert not any(pairing_id in line for line in section(out, 1)), out
+
+
+def test_an_unreadable_pairing_filed_under_the_id_is_listed_as_unknown(
+    arch: Shelf, tmp_path: Path
+) -> None:
+    admit_version(arch, tmp_path)
+    broken = arch.root / "pairings" / PRODUCED_ID / "2099-01-01-llama.cpp"
+    broken.mkdir(parents=True)
+    (broken / "pairing.json").write_text("{not json", encoding="utf-8")
+
+    out = shown(arch.root)
+
+    assert any(broken.name in line and "unknown" in line for line in out.splitlines()), out

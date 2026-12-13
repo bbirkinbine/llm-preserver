@@ -16,6 +16,11 @@ is not a model field (the loader drops it). One whose
 ``min_reader_version`` is newer than the tool is ``PairingNewerError``
 exactly as a newer file is today.
 
+Spec 0037 makes schema 2 this tool's own format for a pairing holding
+a produced file, so the "newer" fixtures here use schema 3. The
+produced-file rules (the ``version`` pin, schema 2, the byte-for-byte
+schema-1 golden) live in ``test_pairings_model_produced.py``.
+
 Expected red (test-first): ``llm_preserver.pairings`` does not exist
 (ModuleNotFoundError naming the planned module); for spec 0034, a
 newer-readable pairing refused as newer (``PairingNewerError``) and a
@@ -151,23 +156,12 @@ def test_a_role_outside_criterion_2_is_refused() -> None:
         PairingFile.model_validate(content)
 
 
-def test_a_paired_file_of_a_produced_version_is_refused_until_spec_0037() -> None:
-    # Spec 0036 non-goal: the reference accepts the target, a pairing does not.
-    from llm_preserver.pairings.models import PairingFile
-
-    content = copy.deepcopy(sample())
-    content["files"][1]["ref"] = file_ref("@acme/tiny-chat-q4/v1/gguf/x.gguf", MMPROJ_SHA)  # type: ignore[index]
-
-    with pytest.raises(ValidationError):
-        PairingFile.model_validate(content)
-
-
 @pytest.mark.parametrize(
     "content",
     [
-        {**sample(), "schema_version": 2},
+        {**sample(), "schema_version": 3},
         # A future shape this tool cannot validate is still "newer".
-        {"schema_version": 2, "routes": [{"renamed": "in a later version"}]},
+        {"schema_version": 3, "routes": [{"renamed": "in a later version"}]},
     ],
 )
 def test_a_newer_pairing_is_reported_as_newer_not_corrupt(tmp_path: Path, content: object) -> None:
@@ -230,7 +224,7 @@ def test_a_newer_readable_pairing_loads_dropping_unknown_fields_at_every_level(
 
 @pytest.mark.parametrize(
     ("schema", "min_reader"),
-    [(2, 2), (3, 2), (2, 99)],
+    [(3, 3), (4, 3), (3, 99)],
     ids=["min-is-schema", "min-newer-than-tool", "min-above-schema"],
 )
 def test_a_pairing_needing_a_newer_reader_is_refused_as_newer(

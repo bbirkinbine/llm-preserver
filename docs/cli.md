@@ -1990,7 +1990,9 @@ files, with the launch line used. Once recorded, an archived model can
 be rebuilt and run after the engine has moved on, from the archive
 alone (ADR 0004, spec 0033). The human or the owner's agent declares a
 pairing; the tool checks it and never chooses an engine, a commit, or
-a launch line.
+a launch line. A model you made and archived with
+[`admit`](#admit--archive-a-model-you-made-with-its-recipe) is paired
+the same way, under its `@NAMESPACE/NAME` id (spec 0037).
 
 A new pairing is **`recorded`**: someone said this route ran.
 [`pair test`](#pair-test) turns the claim into evidence: it runs a
@@ -2024,10 +2026,10 @@ be declared with `sources add` and hold the commit.
 
 | Flag | Meaning |
 | --- | --- |
-| `MODEL_ID` | The primary file's model id, `OWNER/REPO`. The pairing is filed under it. |
+| `MODEL_ID` | The primary file's model id: a hub id `OWNER/REPO`, or an admitted produced id `@NAMESPACE/NAME`. The pairing is filed under it. |
 | `--engine URL` | The engine's declared source URL ([URL rules](#url-rules)). Required. |
 | `--commit SHA` | The engine commit: a full 40-hex SHA, already fetched. Required. |
-| `--file PATH:ROLE` | An archived file and its role; repeatable. `PATH` is the archived path `show` lists (`gguf/...`). A file of another archived model is `OWNER/REPO/PATH:ROLE`. Roles: `primary`, `projector`, `draft`, `adapter`, `encoder`, `vae`, `other`. Exactly one `primary`, and it must belong to `MODEL_ID`. |
+| `--file PATH:ROLE` | An archived file and its role; repeatable. `PATH` is the archived path `show` lists (`gguf/...`); within a produced `MODEL_ID` it is `v<N>/PATH`, the version and then the path `show` lists under it (`v1/gguf/...`). A file of another archived model is named in full: `OWNER/REPO/PATH:ROLE` for a hub file, `@NAMESPACE/NAME/v<N>/PATH:ROLE` for a produced one. Roles: `primary`, `projector`, `draft`, `adapter`, `encoder`, `vae`, `other`. Exactly one `primary`, and it must belong to `MODEL_ID`. |
 | `--depends URL@SHA` | A dependency's declared source URL and full commit SHA; repeatable. For a helper repo the engine needs that is not one of its submodules. |
 | `--launch TEXT` | The launch line, stored verbatim, never parsed or rewritten. |
 | `--launch-file FILE` | Read the launch line from a file instead: its bytes are stored verbatim, minus one trailing newline. Use it for anything with quotes or `$VARS`, which are easy to mangle as one argv string. UTF-8, at most 1 MiB. Giving both flags is refused. |
@@ -2037,8 +2039,10 @@ be declared with `sources add` and hold the commit.
 
 `--file` splits at the last `:` and `--depends` at the last `@`. A
 path that is in `MODEL_ID`'s record belongs to `MODEL_ID`; otherwise
-its first two segments are read as a companion model id. A path both
-readings resolve is refused as ambiguous.
+its first two segments are read as a companion model id (or, for a
+path starting with `@`, its first three as a produced version). A path
+both readings resolve is refused as ambiguous: inside a produced id,
+`v1/x/y` could also name the hub repo `v1/x`.
 
 **Checked before anything is stored, all at once.** Every input is
 checked, and a refusal lists every problem in one run, each naming the
@@ -2050,13 +2054,26 @@ argument it concerns. Nothing is written on a refusal.
   matches the record. Size, not a re-hash, is checked here: hashing a
   large model on every `pair add` would make the command unusable, so
   hashing stays with `verify`.
-- The same file named twice (also through `OWNER/REPO/PATH`), the same
+- A file of a produced version is checked the same way, plus its
+  version: the version must exist with a readable record and a
+  readable recipe, and the recipe must still hash to the SHA-256 the
+  version's record pins (the recipe is small, so it is re-hashed). An
+  unknown version, a file not in the version's record, or one the
+  record does not hash is refused at exit 2. A file that drifted on
+  disk (missing, not a regular file, or of another size) or a recipe
+  that no longer hashes to its pin is refused at exit 5. A version
+  whose record or recipe needs a newer reader stops the run at exit 1
+  ("upgrade llm-preserver").
+- The same file named twice (also through its full
+  `OWNER/REPO/PATH` or `@NAMESPACE/NAME/v<N>/PATH` target), the same
   commit named twice, a missing or second `primary`, and an unknown
-  role are refused.
+  role are refused. One pairing may hold files of two versions of the
+  same produced id.
 - **Model ids must match the archive's spelling.** On a
   case-insensitive filesystem, `ACME/Tiny-Chat` would open
   `acme/tiny-chat`; the tool refuses it and names the archived
-  spelling, so every stored id resolves on every host.
+  spelling, so every stored id resolves on every host. A produced
+  `MODEL_ID` must be admitted and spelled as the archive spells it.
 - The engine and each dependency must be a declared source (else `sources
   add` in `next`), the SHA a full 40-hex SHA (not an abbreviation, a
   branch, or a tag; an annotated tag object's id is refused with the
@@ -2065,10 +2082,32 @@ argument it concerns. Nothing is written on a refusal.
 - The launch line and the note pass the [secret scan](#the-secret-scan).
 
 A local derivative (spec 0032) is an archived model and can be paired
-under its own id. A file of a produced version
-(`@NAMESPACE/NAME/v<N>/PATH`, see
-[admit](#admit--archive-a-model-you-made-with-its-recipe)) is refused at
-exit 2: pairings of produced versions are spec 0037's.
+under its own id.
+
+**Pairing a produced version** (spec 0037). A model you made and
+archived with [`admit`](#admit--archive-a-model-you-made-with-its-recipe)
+is paired under its `@NAMESPACE/NAME` id. Its files are named by
+version, so the pairing says exactly which version ran:
+
+```bash
+uv run llm-preserver pair add @acme/tiny-chat-q4 \
+  --engine https://github.com/ggml-org/llama.cpp --commit <40-hex-sha> \
+  --file v1/gguf/tiny-chat-Q4_K_M.gguf:primary \
+  --file acme/tiny-chat-GGUF/gguf/mmproj-F16.gguf:projector \
+  --launch-file ./launch.sh ~/models
+```
+
+A hub `MODEL_ID` may pair a produced companion the same way
+(`--file @acme/tiny-chat-q4/v1/gguf/tiny-chat-Q4_K_M.gguf:draft`), and
+a produced `MODEL_ID` a hub companion, as above. Each produced file is
+stored with two pins: the file's SHA-256 and its version's recipe
+SHA-256 (see [Where a pairing lives](#where-a-pairing-lives)). The
+version pin is part of what makes two pairings the same route, so an
+identical re-run is still a no-op. `--plan` shows the version pins
+that would be written: after the file lines, one
+`version: @NAMESPACE/NAME/v<N> @ <recipe-sha256>` line per version the
+pairing uses (the recorded run prints the same lines; a pairing of hub
+files only has none).
 
 **Then the commits are pinned.** The engine and each dependency are
 pinned with their submodule closure exactly as
@@ -2078,8 +2117,8 @@ over the network. Then the pairing directory is written in one step
 interrupted run leaves no partial pairing.
 
 - **Re-running is safe.** A `pair add` whose content matches an
-  existing pairing of the same model (files and roles, commits, launch
-  line, note; the order of `--file` and `--depends` does not matter)
+  existing pairing of the same model (files and roles, each produced
+  file's version pin, commits, launch line, note; the order of `--file` and `--depends` does not matter)
   returns that pairing with `already_recorded: true` and writes
   nothing new. It still re-walks the pins, so a re-run completes an
   incomplete closure. Different content on the same day and engine
@@ -2161,12 +2200,36 @@ a credential detector. Among the things it misses:
 pairings/
   <owner>/<repo>/                   # the primary file's model id
     2026-12-11-llama.cpp/           # <YYYY-MM-DD>-<engine>, UTC date
-      pairing.json                  # the source of truth (schema_version 1)
+      pairing.json                  # the source of truth (schema_version 1 or 2)
       PAIRING.md                    # generated from pairing.json; never read back
       tests/                        # pair test results; absent until the first test
         20261211T093000Z.json       # one file per run, pass or fail
     2026-12-11-llama.cpp-2/         # different content, same day and engine
+  @<namespace>/<name>/              # a produced primary's id (spec 0037)
+    2026-12-12-llama.cpp/           # the same shape; no v<N>/ level
 ```
+
+A pairing whose primary is a produced file is filed under
+`pairings/@NAMESPACE/NAME/`, the same two levels as a hub id. The
+version is not a directory level: it lives in the pins, so one pairing
+may name files of two versions.
+
+**`pairing.json` schema 2 only when needed.** A pairing that holds at
+least one produced file (as primary or companion) is written with
+`schema_version` 2 and `min_reader_version` 2, and each produced file
+carries a `version` pin. A pairing of hub files only is still written
+as schema 1, byte for byte as before spec 0037, so older tools keep
+reading it.
+
+**Upgrade every host before the first produced pairing.** A tool at
+0.3.0 or earlier reads a schema-2 `pairing.json` as newer, never as
+corrupt (spec 0034's rule). On such a host `verify` then exits 1, and
+removing a hub model or its files fails closed (exit 1) because it
+cannot prove a file unreferenced. But a 0.3.0 `remove @NAMESPACE/NAME
+--version N` does not read `pairings/` at all: it would delete a
+version a pairing uses. Upgrade every host that shares the archive to
+0.4.0 or later before recording the first pairing of a produced
+version.
 
 `<engine>` is the engine source repo's name (`llama.cpp`,
 `exllamav3`). `pairing.json` is described in
@@ -2180,7 +2243,11 @@ same way, from its `tests/`. The tool never deletes anything under
 ### pair list
 
 `pair list [MODEL_ID] [ARCHIVE] [--json]` reads `pairings/` and never
-contacts the network. Each pairing prints its model id, pairing id,
+contacts the network. With no `MODEL_ID` it lists every pairing, hub
+and produced. `MODEL_ID` (`OWNER/REPO` or `@NAMESPACE/NAME`) lists the
+pairings filed under that id; a pairing that only uses one of its
+files as a companion is filed under another id and is not listed
+(`show` lists those). Each pairing prints its model id, pairing id,
 and state, then its engine, dependencies, files by role, and launch
 line:
 
@@ -2219,9 +2286,9 @@ acme/tiny-chat-GGUF  2026-12-11-llama.cpp  proven
 
 ### pair test
 
-`pair test OWNER/REPO/PAIRING_ID --script FILE --prompt TEXT
-(--expect-contains TEXT | --expect-regex PATTERN) [--timeout SECONDS]
-[--plan] [--json] [ARCHIVE]`
+`pair test (OWNER/REPO | @NAMESPACE/NAME)/PAIRING_ID --script FILE
+--prompt TEXT (--expect-contains TEXT | --expect-regex PATTERN)
+[--timeout SECONDS] [--plan] [--json] [ARCHIVE]`
 
 A pairing says a route ran; `pair test` checks offline that a
 declared script still answers, and records the result as evidence. It
@@ -2236,7 +2303,7 @@ not check which engine binary ran (see [What a pass shows](#what-a-pass-shows)).
 
 | Flag | Meaning |
 | --- | --- |
-| `OWNER/REPO/PAIRING_ID` | The pairing's qualified id: the model it is filed under, then its id (`acme/tiny-chat-GGUF/2026-12-11-llama.cpp`). An id beginning with `.` is refused (exit 2): a leftover `.tmp-` directory is not a pairing. `status` prints this form for a pairing filed under another model; `pair list` prints the model id and the pairing id. |
+| `OWNER/REPO/PAIRING_ID` or `@NAMESPACE/NAME/PAIRING_ID` | The pairing's qualified id: the model it is filed under, then its id (`acme/tiny-chat-GGUF/2026-12-11-llama.cpp`, or `@acme/tiny-chat-q4/2026-12-12-llama.cpp` for a pairing filed under a produced id). An id beginning with `.` is refused (exit 2): a leftover `.tmp-` directory is not a pairing. `status` prints this form for a pairing filed under another model; `pair list` prints the model id and the pairing id. |
 | `--script FILE` | The bash test script. Read once; UTF-8, not empty, at most 1 MiB (counted as read, so a pipe or `/dev/stdin` is capped too). Required. |
 | `--prompt TEXT` | Passed to the script as `LLM_PRESERVER_PROMPT`. At most 64 KiB (it travels in an environment variable); empty is allowed. Required. |
 | `--expect-contains TEXT` | Pass when stdout contains `TEXT` (case-sensitive substring). An empty `TEXT`, or one the prompt already contains, is refused at exit 2. |
@@ -2273,6 +2340,15 @@ refusal lists every problem, each naming its input, and nothing runs:
   pairing, or one missing or resized, is refused at exit 5 (5 wins
   over 2), with `verify` as the place to look further. Size, not a
   re-hash, is checked, as for `pair add`.
+- Each produced file is checked as `verify` checks it: its version is
+  still archived with a readable record, its recipe still hashes to
+  the SHA-256 the pairing pins, and the file is in the version's
+  record with the pinned SHA-256 and on disk at its recorded size. Any
+  change (a version that is gone included) is refused at exit 5 naming
+  the file's `@NAMESPACE/NAME/v<N>/PATH` target. A version whose record
+  or recipe needs a newer reader stops the run at exit 1 ("upgrade
+  llm-preserver"). The primary's path, which the script receives as
+  `LLM_PRESERVER_PRIMARY`, is inside the version's directory.
 
 The sandbox checks (platform, `bwrap`, the probe) run only when no
 input problem was found, so one run never reports both 2 and 3. Faults
@@ -2538,6 +2614,7 @@ pairing's directory:
 
 ```text
 pairings/<owner>/<repo>/<pairing-id>/tests/<YYYYMMDDTHHMMSSZ>.json
+pairings/@<namespace>/<name>/<pairing-id>/tests/<YYYYMMDDTHHMMSSZ>.json
 ```
 
 The name is the run's UTC start time; a second run started in the
@@ -2616,8 +2693,8 @@ The envelope is the one [`sources` uses](#--json---plan-and-agents)
 
 | Schema | `data` |
 | --- | --- |
-| `llm-preserver.pair.add/1` | `{id, model_id, path, already_recorded, plan, complete, pairing, pins}`: `pairing` is the `pairing.json` content, `pins` one `sources pin` result per commit (`{url, sha, pinned, unfetchable, complete, plan}`). On a refusal: `{problems: [{code, input, detail}]}`, where `code` is 2 or 5 |
-| `llm-preserver.pair.list/1` | `{pairings: [{path, model_id, id, state, closure_incomplete, tests, pairing}]}`: `state` is `proven` or `recorded`; `pairing` is the `pairing.json` content inlined; for an unreadable or newer pairing `state` is `unreadable` or `newer`, `pairing` and `tests` are `null`, and `error` says why. `tests` is `{count, latest: {file, started_at, outcome} or null, unreadable: [file names]}`, where `count` counts readable results only. `closure_incomplete` is `null` when `sources.json` cannot be read |
+| `llm-preserver.pair.add/1` | `{id, model_id, path, already_recorded, plan, complete, pairing, pins}`: `pairing` is the `pairing.json` content (each produced file with its `version` pin; the inlined object omits `min_reader_version`, and `schema_version` 2 implies a minimum reader of 2), `pins` one `sources pin` result per commit (`{url, sha, pinned, unfetchable, complete, plan}`). On a refusal: `{problems: [{code, input, detail}]}`, where `code` is 2 or 5 |
+| `llm-preserver.pair.list/1` | `{pairings: [{path, model_id, id, state, closure_incomplete, tests, pairing}]}`: `state` is `proven` or `recorded`; `pairing` is the `pairing.json` content inlined (each produced file with its `version` pin; `min_reader_version` is omitted, and `schema_version` 2 implies a minimum reader of 2); for an unreadable or newer pairing `state` is `unreadable` or `newer`, `pairing` and `tests` are `null`, and `error` says why. `tests` is `{count, latest: {file, started_at, outcome} or null, unreadable: [file names]}`, where `count` counts readable results only. `closure_incomplete` is `null` when `sources.json` cannot be read |
 | `llm-preserver.pair.test/1` | `{pairing, plan, outcome, result_path, result}`: `pairing` is the qualified id; `plan` is `{pairing, script_bytes, script_sha256, match: {kind, value}, timeout, isolation: {mechanism, version}}`, filled on every run; `outcome` (`pass`, `fail`, `timeout`), `result_path`, and `result` (the result file's content) are `null` for `--plan`. `result_path` is `null` and `result` still filled when the result could not be written. On a refusal: `{problems: [{code, input, detail}]}`, as for `pair add` |
 
 `pair add`'s fetch events go to stderr as JSON lines, as for `sources
@@ -2626,11 +2703,11 @@ pin`.
 | Code | Domain | Cause |
 | --- | --- | --- |
 | 0 | success | recorded with a complete closure; an identical pairing already recorded; any `--plan` with nothing refused; `pair list`; `pair test` passed |
-| 1 | archive/usage | path is not an archive, or a marker the gate refuses; a marker-1 archive (`migrate` in `next`); `sources.json` unreadable or newer; `pairings/` or a directory under `sources/` that is a symlink; a declared source whose bare repo is missing; `pair test` on a `pairing.json` newer than this tool |
-| 2 | user input | any input problem above (a file not archived or with no SHA-256, a wrong role count, an ambiguous or duplicate file, a misspelled id, an undeclared source, a short SHA, an unfetched commit, `--launch` with `--launch-file`, a secret-scan hit); `pair list` given an archive path as its one positional; `pair test` input problems (no such pairing or an unreadable one, a pairing id beginning with `.`, a script that is unreadable, empty, over 1 MiB or not UTF-8, no or two `--expect-*` flags, a pattern that does not compile, an empty match value or one the prompt already meets, a `--timeout` below 1, a prompt over 64 KiB or not UTF-8, a secret-scan hit in the script or prompt); CLI framework usage errors |
+| 1 | archive/usage | path is not an archive, or a marker the gate refuses; a marker-1 archive (`migrate` in `next`); `sources.json` unreadable or newer; `pairings/` or a directory under `sources/` that is a symlink; a declared source whose bare repo is missing; `pair test` on a `pairing.json` newer than this tool; `pair add` or `pair test` on a produced version whose record or recipe needs a newer reader |
+| 2 | user input | any input problem above (a file not archived or with no SHA-256, an unknown produced version or a file not in its record, a wrong role count, an ambiguous or duplicate file, a misspelled id, an undeclared source, a short SHA, an unfetched commit, `--launch` with `--launch-file`, a secret-scan hit); `pair list` given an archive path as its one positional; `pair test` input problems (no such pairing or an unreadable one, a pairing id beginning with `.`, a script that is unreadable, empty, over 1 MiB or not UTF-8, no or two `--expect-*` flags, a pattern that does not compile, an empty match value or one the prompt already meets, a `--timeout` below 1, a prompt over 64 KiB or not UTF-8, a secret-scan hit in the script or prompt); CLI framework usage errors |
 | 3 | local environment | git missing or older than 2.32; the pairing directory could not be written (nothing is left behind); a partial closure whose worst fault is a held claim or an unreachable host; `pair test` off Linux, without `bwrap`, with a sandbox that does not start, or with a probe that sees an interface besides `lo` or reaches a masked socket (nothing ran); a `pair test` run that cannot start, or whose sandbox reported no started script (nothing ran, no result written); `pair test`'s result file could not be written (the envelope still carries the result) |
 | 4 | hub-side (the git server) | a partial closure for upstream reasons only |
-| 5 | integrity | an archived file missing on disk, not a regular file, or of a size its record does not say; a bare repo changed outside the tool ([repo-config check](#the-repo-config-check)); a partial closure that reached such a repo; for `pair test`, a paired file whose record no longer lists it with the pinned SHA-256, and a test that ran and failed or timed out (the result is written; `data.outcome` tells the two apart) |
+| 5 | integrity | an archived file missing on disk, not a regular file, or of a size its record does not say; a produced version's recipe that no longer hashes to its record's pin; a bare repo changed outside the tool ([repo-config check](#the-repo-config-check)); a partial closure that reached such a repo; for `pair test`, a paired file whose record no longer lists it with the pinned SHA-256, a produced file whose file or version pin no longer matches or whose version is gone, and a test that ran and failed or timed out (the result is written; `data.outcome` tells the two apart) |
 | 130 | interrupted | Ctrl-C; under `pair test`, any test processes are ended and no result is written |
 | 129 / 143 | terminated | SIGHUP / SIGTERM under `pair test`; the same as Ctrl-C |
 
@@ -2681,7 +2758,7 @@ and `--plan` (ADR 0005).
 | `--command TEXT` | The command that made the outputs, stored verbatim and never parsed. UTF-8, at most 1 MiB. The recipe stores it JSON-escaped (non-ASCII and control characters take up to six bytes each), and a recipe above 8 MiB once written is refused at exit 2, naming `--command / --note`, because no reader would read it. |
 | `--command-file FILE` | Read the command from a file instead: its bytes verbatim, minus one trailing newline. Use it for anything with quotes or `$VARS`. Exactly one of `--command` and `--command-file` is required. |
 | `--config FILE` | A file the command read (a merge config, a quantization recipe, a training config). Repeatable. Copied into the version's `recipe/configs/` under its base name. UTF-8 text, at most 1 MiB; two with the same base name are refused. |
-| `--aux FILE` | An auxiliary input: an imatrix, a calibration set, training data. Repeatable. Hashed and recorded by base name, SHA-256, and size, marked `stored: false`; **no copy is kept** (storing one is spec 0037's). Two with the same base name (compared ignoring case) are refused, as for `--config`. |
+| `--aux FILE` | An auxiliary input: an imatrix, a calibration set, training data. Repeatable. Hashed and recorded by base name, SHA-256, and size, marked `stored: false`; **no copy is kept** (storing one is spec 0038's). Two with the same base name (compared ignoring case) are refused, as for `--config`. |
 | `--reproducible` | `deterministic`, `nondeterministic`, or `unknown` (the default). The owner's claim; recorded, never checked. |
 | `--note TEXT` | Free text stored verbatim in the recipe. |
 | `--plan` | Run every check and report the version that would be written; copy, hash outputs, pin, and write nothing. |
@@ -2976,8 +3053,9 @@ follow the hub models in the same table, one row per version, labelled
 `@NAMESPACE/NAME v<N>`. The size is the version's recorded outputs,
 and the completeness cell is read from the version's record like any
 other (a version is never flagged `no license`: its input licenses
-live in the recipe). The pairing cell is `-`: pairings of produced
-versions are spec 0037's.
+live in the recipe). The pairing cell takes the same marks as a hub
+row ([below](#pairing-marks-and-engine-sources)), per version: it
+counts only the pairings that use a file of that version (spec 0037).
 
 Narrow the view with `--models` (the model table only) or `--engines`
 (the engine section only); both flags, like neither, show everything.
@@ -3080,13 +3158,23 @@ about it is stored in the record.
 | `unpaired` | No pairing references any file of this model, as primary or as a companion |
 | `<pairing id> proven` | The newest pairing referencing the model is filed under the model itself, and at least one readable [`pair test`](#pair-test) result of it passed |
 | `<pairing id> recorded` | The same, with no passing test result yet |
-| `<owner>/<repo>/<pairing id> proven` (or `recorded`) | The newest pairing referencing the model is filed under another model, which uses this one as a companion (a projector, a draft model) |
+| `<owner>/<repo>/<pairing id> proven` (or `recorded`) | The newest pairing referencing the model is filed under another model, which uses this one as a companion (a projector, a draft model). A pairing filed under a produced id reads `@<namespace>/<name>/<pairing id>` |
 | `..., last test failed <date>` | That pairing's latest test result (newest start time) is a `fail` or a `timeout`; `<date>` is its UTC start date. A pairing can be `proven` and still show this: a later failure does not undo an earlier pass |
 | `..., closure incomplete` | That pairing's engine or dependency pin lacks its full submodule closure |
 | `..., <older id> proven` | The newest pairing is not `proven`, but an older pairing referencing the model is; the newest such one is named, in the same bare or `<owner>/<repo>/<id>` form. A correction recorded as a new pairing does not hide the model's proven route |
 | `unknown` | A pairing filed under this model cannot be read, or `pairings/` itself cannot be read |
 | `newer pairing` | A pairing filed under this model needs a newer tool to read: its `min_reader_version` (or, without one, its `schema_version`) is newer than this tool |
 | `-` | A base the archive does not hold (nothing to pair) |
+
+A produced version's row (`@NAMESPACE/NAME v<N>`) uses the same cells,
+scoped to that version: it counts the pairings that use any file of
+`v<N>`, wherever they are filed. The id is bare for a pairing filed
+under the produced id and qualified (`<owner>/<repo>/<pairing id>`)
+for one filed under a hub model that pairs the version as a companion.
+A pairing filed under the produced id that cannot be read makes every
+version row of that id `unknown` (or `newer pairing`): it may use any
+version. A row counts only the pairings that use a file of that
+version, so a version no pairing uses stays `unpaired`.
 
 The suffixes appear in that order:
 `2026-12-11-llama.cpp proven, last test failed 2026-12-12, closure incomplete`,
@@ -3186,7 +3274,30 @@ carried through one), and the version's files with sizes and SHA-256s.
 A version this tool cannot read is listed as `unreadable`, or as
 `newer, not shown` when it needs a newer tool, with the reason. Only a
 version's direct inputs are listed; walking the whole lineage is spec
-0037's. A malformed id, or one the archive does not hold (spelled
+0038's.
+
+Under each version, a `pairings:` block lists the pairings that use
+any file of that version, wherever they are filed (under the produced
+id, or under a hub model that pairs it as a companion), each in the
+hub form above, with only that version's files listed by role
+(spec 0037):
+
+```text
+  pairings:
+    - @acme/tiny-chat-q4/2026-12-12-llama.cpp  proven
+      last test: pass 2026-12-12 (1 result)
+      engine: https://github.com/ggml-org/llama.cpp @ <40-hex-sha>
+      primary: gguf/tiny-chat-Q4_K_M.gguf
+```
+
+A version no pairing uses reads `pairings: none`, and `pairings:
+unknown` when `pairings/` cannot be read. Pairings filed under the id
+that cannot be read are listed once after the versions, under
+`Pairings filed under this id that could not be read:`, since any of
+them may use any version. A hub model's `show` lists a pairing that
+uses a produced companion as it lists any pairing.
+
+A malformed id, or one the archive does not hold (spelled
 exactly), exits 1, as an unknown model id does.
 
 Every form only reads.
@@ -3356,7 +3467,8 @@ pairing acme/other-GGUF 2026-12-11-llama.cpp-2  1 problem(s)
 
 For each pairing:
 
-- `pairing.json` parses as a schema-1 pairing.
+- `pairing.json` parses as a pairing this tool reads (schema 1, or
+  schema 2 when it holds a produced file).
 - Each pinned engine and dependency commit is still a declared source
   whose bare repo exists, passes the
   [repo-config check](#the-repo-config-check), and holds the commit.
@@ -3364,6 +3476,14 @@ For each pairing:
   SHA-256 the pairing pins, and on disk as a regular file at its
   recorded size. No file is hashed here: the model audit above is
   what re-hashes payloads.
+- Each produced file (spec 0037) is checked as a recipe input from a
+  produced version is: its version must still exist with a readable
+  record, the version's recipe must still hash to the SHA-256 the
+  pairing pins (the recipe is small and is re-hashed, also under
+  `--quick`), and the file must be in that version's record with the
+  pinned SHA-256 and on disk at its recorded size. A mismatch or a
+  missing version is a pairing problem, named
+  `<role> file @NAMESPACE/NAME/v<N>/PATH: ...`.
 
 **Any pairing problem makes `verify` exit 5**, naming the pairing, as
 model drift does. An unparseable `pairing.json` is a problem too.
@@ -3390,10 +3510,18 @@ Other outcomes:
 - A commit git cannot check (git missing, too old, or timed out) is
   printed as `not fully checked`; if no pairing has a problem, `verify`
   exits 3.
+- A produced file whose version needs a newer reader cannot be
+  checked, so the pairing is printed as `not fully checked`, with a
+  `not checked:` line naming the file and the schema that is too new,
+  and the summary does not count it intact; if no pairing has a
+  problem, `verify` exits 3 (upgrade llm-preserver to check it). This
+  holds under `--repo` of a hub model too, where that version itself
+  is not checked at all.
 - `--quick` keeps every pairing check: none of them hashes payload
   bytes.
-- `--repo OWNER/REPO` checks only the pairings filed under that model
-  (unlike engine sources, which `--repo` skips).
+- `--repo OWNER/REPO` (or `--repo @NAMESPACE/NAME`) checks only the
+  pairings filed under that id (unlike engine sources, which `--repo`
+  skips).
 - `pairings/` itself a symlink, or a `sources.json` that cannot be
   read or is newer while a pairing needs it: `error: pairings not
   checked`, exit 1 unless something else exits 5.
@@ -3467,9 +3595,9 @@ recipe needs a newer tool is reported as `newer than this tool, not
 checked` and exits 1, unless something else exits 5. A tool commit git
 cannot check (git missing, too old, or timed out) is printed as `not
 fully checked`; if no version has a problem, `verify` then exits 3.
-`--repo @NAMESPACE/NAME` checks only that id's versions (and skips the
-hub models, sources, and pairings); a hub `--repo` skips produced
-versions. An unknown `@` id exits as an unknown hub model does.
+`--repo @NAMESPACE/NAME` checks only that id's versions and the
+pairings filed under it (and skips the hub models, sources, and other
+pairings); a hub `--repo` skips produced versions. An unknown `@` id exits as an unknown hub model does.
 `--staging` skips this section.
 
 ### Abandoned downloads (`--staging`)
@@ -3552,7 +3680,7 @@ parsing:
 | 0 | clean — every checked model valid or complete; unhashed/unrecorded findings, undeclared source directories, `closure incomplete` and superseded-copy notes on pairings, abandoned-download (`.staging/`) notes, and manifest-refresh warnings are informational and do not change the code. An empty archive also exits 0, saying so explicitly. `--staging` always exits 0 (or 1/2 for a bad path/`--repo`) |
 | 1 | archive/usage — path is not an archive; a marker whose `min_reader_version` is newer than the tool; malformed `--repo` syntax; a directory whose layout is `unmigrated` (ADR 0003); `sources/sources.json` unreadable, invalid, or newer than the tool; a `pairing.json` newer than the tool, or a `pairings/` that is a symlink; a produced version whose record or recipe is newer than the tool |
 | 2 | user input — `--repo` names no archived model (the error lists the archive's model ids so a typo self-corrects). The CLI framework's own usage errors — a missing path with no `LLM_PRESERVER_ARCHIVE` set, an unknown flag — also exit 2, so treat 2 as "fix the invocation", not specifically "unknown model" |
-| 3 | local environment — a source repo, a pairing's commit, or a produced version's tool commit could not be checked: `git` is missing or older than 2.32, or a git call timed out. Each such repo or pairing is named, and the others are still checked |
+| 3 | local environment — a source repo, a pairing's commit, or a produced version's tool commit could not be checked: `git` is missing or older than 2.32, or a git call timed out; or a pairing's produced file could not be checked because its version needs a newer reader (upgrade llm-preserver). Each such repo or pairing is named, and the others are still checked |
 | 5 | integrity — drift found: any model incomplete, invalid, missing its record, or with an unreadable record or payload file; any engine-source problem (a missing bare repo, an altered config, a failed `git fsck`, a missing or wrong pin, a pin ref on a tag object); or any pairing problem (an unparseable `pairing.json`, a commit no longer in `sources/`, a file no longer recorded with the pinned SHA-256 or not on disk at its size); or any produced-version problem (an output missing or changed, a recipe, config, or manifest that no longer matches, an unrecorded file inside a version, an unreadable version, a recipe input or tool commit no longer archived as pinned), or any stray under `models/@NAMESPACE/` that is no valid id or `v<N>` directory (an OS metadata file such as `.DS_Store` is a note, not drift). 5 outranks 1 and 3 |
 | 130 | interrupted — Ctrl-C; the in-progress model's sidecar is untouched |
 
@@ -3795,6 +3923,18 @@ line (which keeps `--version`) are the same as for a hub model.
   apply inside a version.
 - A version that another version's recipe takes an input from is
   refused at exit 2, naming the pinning versions.
+- **A paired version is never removed** (spec 0037). A version any
+  pairing uses a file of, as primary under the produced id or as a
+  companion in a pairing filed under a hub model, is refused at exit
+  2, naming each pairing, and nothing is deleted. There is no
+  `--force`; the version stays until a later spec adds pairing
+  retirement. As for hub files, a `pairing.json` that cannot be read
+  or is newer than the tool makes `remove` refuse at exit 1 (fail
+  closed). The tool never deletes anything under `pairings/`. This
+  check is new in 0.4.0: a 0.3.0 `remove --version` does not check
+  pairings and would delete a paired version, so upgrade every host
+  that shares the archive before recording the first produced pairing
+  (see [Where a pairing lives](#where-a-pairing-lives)).
 - A `--version` the id does not have exits 2 and lists the versions it
   does have.
 - A version whose own record or recipe is damaged, unreadable, or newer
@@ -3809,7 +3949,7 @@ Exit codes match the rest of the tool:
 | --- | --- | --- |
 | 0 | success | model or files removed; also a declined confirmation ("nothing removed") |
 | 1 | archive/usage | path is not an archive; malformed `<owner>/<repo>` or `@NAMESPACE/NAME`; a symlinked model or version directory (refused, never followed); pattern removal against a model with no readable record; a `pairing.json` that cannot be read or is newer than the tool, or a symlinked `pairings/`; a produced version's record or recipe that cannot be read or is newer than the tool (nothing removed) |
-| 2 | user input | unknown model (the archive's model ids are listed so a typo self-corrects); a pattern matching nothing; any non-interactive run (no terminal on stdin) without `--yes`; a planned file that a pairing references, or that a produced version's recipe pins; `--version` misuse (missing for an `@` id, given for a hub id, below 1, or with `--include`); a version the id does not have, or one another version's recipe pins (nothing removed) |
+| 2 | user input | unknown model (the archive's model ids are listed so a typo self-corrects); a pattern matching nothing; any non-interactive run (no terminal on stdin) without `--yes`; a planned file that a pairing references, or that a produced version's recipe pins; `--version` misuse (missing for an `@` id, given for a hub id, below 1, or with `--include`); a version the id does not have, one another version's recipe pins, or one a pairing uses (nothing removed) |
 | 130 | interrupted | Ctrl-C during deletion — paste the re-run command (printed as the last line) to finish |
 
 Removing whole models, pattern subsets, or whole produced versions is
@@ -3867,7 +4007,7 @@ once seeded) and **not usable** (one short reason per model —
 safetensors-only models need a copying import; unhashed files have no
 digest to name a blob with; sharded GGUF sets are not linked in phase
 1; a produced `@NAMESPACE/NAME` id is skipped whole, since views of
-produced artifacts are spec 0037's). Companion files riding in GGUF
+produced artifacts are spec 0039's). Companion files riding in GGUF
 artifacts (READMEs, docs) are expected and stay out of the display; genuine problems (an unhashed
 quant, a sharded set) surface under the model they belong to. If
 nothing is eligible, nothing is written and the run exits 1.

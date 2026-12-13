@@ -101,7 +101,7 @@ def test_a_newer_pairing_json_is_reported_as_newer_not_as_a_problem(arch: Shelf)
     result = paired(arch)
     newer = Path(result.path).parent / "2026-01-05-llama.cpp"  # type: ignore[attr-defined]
     stored = read_pairing(Path(result.path))  # type: ignore[attr-defined]
-    write_pairing(newer, {**stored, "schema_version": 2, "id": newer.name, "added_in_v2": True})
+    write_pairing(newer, {**stored, "schema_version": 3, "id": newer.name, "added_in_v3": True})
 
     check = checks(arch.root)[newer.name]
 

@@ -230,7 +230,7 @@ def test_pair_list_json_tests_are_empty_when_untested_and_null_when_unreadable(
     broken.mkdir()
     (broken / "pairing.json").write_text("{not json", encoding="utf-8")
     newer = home / "2026-01-06-llama.cpp"
-    write_pairing(newer, {**read_pairing(arch.pairing_dir), "schema_version": 2, "id": newer.name})
+    write_pairing(newer, {**read_pairing(arch.pairing_dir), "schema_version": 3, "id": newer.name})
 
     result, _ = run("pair", "list", MODEL_ID, str(arch.root), "--json")
 

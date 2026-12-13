@@ -88,16 +88,24 @@ uv run llm-preserver pair test unsloth/Qwen3-4B-GGUF/<pairing-id> --script ./tes
   pairing; `list` reads them back. `test` runs a declared script once
   with the network denied (Linux, under `bwrap`) and records the
   result beside the pairing: a pairing is `recorded` until a test
-  passes, then `proven`. `status` marks unpaired models and engines
-  and shows each pairing's state, `remove` refuses paired files, and
-  `verify` checks every pairing.
+  passes, then `proven`. A model you made with `admit` is paired and
+  tested the same way, under its `@NAMESPACE/NAME` id, with each file
+  pinned by its SHA-256 and its version's recipe. `status` marks
+  unpaired models and engines and shows each pairing's state, `remove`
+  refuses paired files and paired versions, and `verify` checks every
+  pairing. Upgrade every host that shares an archive before recording
+  the first pairing of a produced version: a tool at 0.3.0 or earlier
+  reads it as newer, so its `verify` exits 1 and its hub `remove`
+  fails closed, but its `remove @NAMESPACE/NAME --version N` does not
+  check pairings and would delete a paired version.
 - **`admit`** — archives a model you made from archived ones (a quant,
   a merge, a fine-tune) as an immutable version of an
   `@NAMESPACE/NAME` id, with a recipe that pins every input by
   SHA-256, the tool commit, and the command. The tool never runs your
   quantizer or trainer; it checks the inputs, then copies, hashes,
   locks, and records the outputs. `status`, `show`, and `verify` read
-  the versions, and `remove` refuses to delete a recipe's inputs. The
+  the versions, `pair` records and tests the engine that runs them,
+  and `remove` refuses to delete a recipe's inputs. The
   first `admit` raises the archive marker to 4, so every host that
   uses the archive needs this release.
 - **`views`** — makes runtimes able to run archived models *in place*:

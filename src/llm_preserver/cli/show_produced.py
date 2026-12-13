@@ -3,9 +3,13 @@
 For each version: its recipe SHA-256, the pinned inputs, the tool URL
 and commit, the command verbatim, the configs, the auxiliary inputs
 (marked "not stored"), the reproducibility claim, the note, the input
-licenses as the recipe carries them, and the version's files. A version
-this tool cannot read is named with the reason (a newer one says to
-upgrade). An id the archive does not hold fails as an unknown hub model
+licenses as the recipe carries them, the version's files, and the
+pairings that use a file of the version (spec 0037 criterion 8), filed
+under the id or under a hub model that pairs it as a companion, each
+with its state. A version this tool cannot read is named with the
+reason (a newer one says to upgrade). Pairings filed under the id that
+cannot be read are listed after the versions, since any of them may
+use any version. An id the archive does not hold fails as an unknown hub model
 does. Reads only; never writes.
 """
 
@@ -14,6 +18,9 @@ from pathlib import Path
 import typer
 
 from llm_preserver.cli.app import fail
+from llm_preserver.cli.show_pairings import pairing_lines, unread_line
+from llm_preserver.cli.status_sources import UNKNOWN, read_pairings
+from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.produced.ids import ProducedId, produced_ids
 from llm_preserver.produced.index import IndexedVersion, UnreadableVersion, scan_recipes
 from llm_preserver.produced.recipe import Recipe
@@ -43,6 +50,7 @@ def show_produced(path: Path, target: str) -> None:
     entries: list[IndexedVersion | UnreadableVersion] = [*index.versions, *index.unreadable]
     if not entries:
         raise fail(f"no produced versions for {target} in {path}")
+    pairings, note = read_pairings(path)
     typer.echo(f"# {produced_id}")
     for entry in sorted(entries, key=lambda item: item.version):
         typer.echo("")
@@ -54,8 +62,33 @@ def show_produced(path: Path, target: str) -> None:
                 f"  {entry.error}",
             ]
         )
+        lines += _version_pairings(pairings, produced_id, entry.version)
         for line in lines:
             typer.echo(clean_text(line, single_line=True))
+    unread = [] if pairings is None else pairings.unread_filed_under(str(produced_id))
+    if unread:
+        typer.echo("")
+        typer.echo("Pairings filed under this id that could not be read:")
+        for skipped in unread:
+            typer.echo(clean_text(unread_line(skipped), single_line=True))
+    if note:
+        typer.echo(note)
+
+
+def _version_pairings(
+    index: PairingIndex | None, produced_id: ProducedId, version: int
+) -> list[str]:
+    """The pairings that use a file of the version, wherever filed, with their state."""
+    if index is None:
+        return [f"  pairings: {UNKNOWN}"]
+    found = index.referencing_version(str(produced_id), version)
+    if not found:
+        return ["  pairings: none"]
+    home = f"{produced_id}/v{version}"
+    lines = ["  pairings:"]
+    for entry in found:
+        lines += [f"    {line}" for line in pairing_lines(entry, home)]
+    return lines
 
 
 def _version_lines(entry: IndexedVersion) -> list[str]:

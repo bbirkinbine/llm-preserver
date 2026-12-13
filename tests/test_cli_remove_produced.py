@@ -9,7 +9,9 @@ and Ctrl-C mid-removal prints a re-run command that carries
 ``--version``. Flag misuse is refused at exit 2 naming the flag: an
 ``@`` id without ``--version``, ``--version`` on a hub id, and file
 patterns on a version. A hub file a recipe pins is refused at exit 2
-naming the version; a recipe this tool cannot read is exit 1. After a
+naming the version; a recipe this tool cannot read is exit 1. A version
+a pairing uses is refused at exit 2 naming the pairing, deleting nothing
+(spec 0037 criterion 10). After a
 removal, ``verify`` reports nothing left of the removed version.
 
 Output is ``click.unstyle``d; nothing here counts lines through a
@@ -29,9 +31,10 @@ import click
 import pytest
 import typer.testing
 from migrate_shapes import tree_snapshot
-from pairing_shapes import COMPANION_ID, MMPROJ_REL, MODEL_ID, Shelf
+from pairing_shapes import COMPANION_ID, MMPROJ_REL, MODEL_ID, Shelf, pair, request
 from produced_shapes import (
     OUTPUT,
+    OUTPUT_REL,
     PRODUCED_ID,
     admit_version,
     plant_newer_recipe,
@@ -167,6 +170,26 @@ def test_a_newer_recipe_makes_remove_fail_at_exit_one(arch: Shelf) -> None:
 
     assert result.exit_code == 1, out
     assert LABEL in out
+    assert tree_snapshot(arch.root) == before
+
+
+def test_removing_a_version_a_pairing_uses_is_refused_at_exit_two_deleting_nothing(
+    arch: Shelf,
+) -> None:
+    # Spec 0037 criterion 10; the guard's cases live in
+    # test_remove_pairings_produced.py.
+    paired = pair(
+        arch.root, request(arch, model_id=PRODUCED_ID, files=[f"v1/{OUTPUT_REL}:primary"])
+    )
+    pairing_dir = Path(paired.path)  # type: ignore[attr-defined]
+    before = tree_snapshot(arch.root)
+
+    result, out = remove(arch.root, PRODUCED_ID, "--version", "1", "--yes")
+
+    assert result.exit_code == 2, out
+    assert paired.id in out  # type: ignore[attr-defined]
+    assert (version_path(arch.root) / OUTPUT_REL).is_file()
+    assert (pairing_dir / "pairing.json").is_file()
     assert tree_snapshot(arch.root) == before
 
 

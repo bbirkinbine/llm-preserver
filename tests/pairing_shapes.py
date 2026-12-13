@@ -210,13 +210,15 @@ def corrupt_sources_json(root: Path) -> None:
 def newer_readable_pairing(content: dict) -> dict:
     """``content`` (a ``pairing.json`` dict) as a newer, still-readable tool writes it.
 
-    ``schema_version`` 2 with ``min_reader_version`` 1 (spec 0034
+    ``schema_version`` 3 with ``min_reader_version`` 1 (spec 0034
     criterion 7), plus an unknown ``future_<level>`` key at every
     nesting level: the file, the engine reference, each dependency
     reference, each file entry, and each file entry's reference.
+    Schema 3, because schema 2 is this tool's own produced-file format
+    (spec 0037 criterion 5).
     """
     shaped = copy.deepcopy(content)
-    shaped.update(schema_version=2, min_reader_version=1, future_file=FUTURE)
+    shaped.update(schema_version=3, min_reader_version=1, future_file=FUTURE)
     shaped["engine"]["future_engine"] = FUTURE
     for reference in shaped["depends"]:
         reference["future_depends"] = FUTURE

@@ -5,8 +5,9 @@ and one :class:`PairingRefusedError` lists them all: exit 2 for an
 input problem, 5 when any is 5. A pairing a newer tool wrote raises
 :class:`SourceArchiveError` at once (exit 1, upgrade).
 
-Checked here: the qualified pairing id (whose last part never starts
-with ``.``) and its ``pairing.json``; the script (readable, non-empty,
+Checked here: the qualified pairing id, ``OWNER/REPO/PAIRING_ID`` or
+``@NAMESPACE/NAME/PAIRING_ID`` (spec 0037 criterion 6; its last part
+never starts with ``.``), and its ``pairing.json``; the script (readable, non-empty,
 at most :data:`MAX_SCRIPT_BYTES` read, UTF-8);
 exactly one ``--expect-*`` flag, a regex that compiles, and a rule that
 is neither empty nor already met by the prompt (criterion 2: an engine
@@ -22,7 +23,6 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from llm_preserver.layout import model_dir_for
 from llm_preserver.pairings.checks import check_secrets
 from llm_preserver.pairings.models import (
     PairingFile,
@@ -32,8 +32,8 @@ from llm_preserver.pairings.models import (
 )
 from llm_preserver.pairings.paths import model_pairings_dir
 from llm_preserver.pairings.problems import Findings, PairingRefusedError
+from llm_preserver.pairings.produced_files import archived_file_path
 from llm_preserver.pairings.result_file import MatchRule
-from llm_preserver.references import split_model_file_target
 from llm_preserver.sources.errors import SourceArchiveError
 
 from .paired_files import check_paired_files
@@ -51,7 +51,10 @@ SCAN_HIT_REMEDY = (
 )
 """What a secret-scan hit in the script or prompt tells the human."""
 
-_ID_FORM = "name the pairing as OWNER/REPO/PAIRING_ID, the form `status` and `pair list` print"
+_ID_FORM = (
+    "name the pairing as OWNER/REPO/PAIRING_ID, or @NAMESPACE/NAME/PAIRING_ID for one "
+    "filed under a produced id, the form `status` and `pair list` print"
+)
 
 
 @dataclass(frozen=True)
@@ -59,10 +62,12 @@ class CheckedTest:
     """A request whose inputs passed every check.
 
     Attributes:
-        qualified_id: ``OWNER/REPO/PAIRING_ID``, as given.
+        qualified_id: ``OWNER/REPO/PAIRING_ID`` or
+            ``@NAMESPACE/NAME/PAIRING_ID``, as given.
         pairing_dir: The pairing's directory (absolute when the root is).
         pairing: Its ``pairing.json``.
-        primary: The primary file's path in the archive.
+        primary: The primary file's path in the archive (inside the
+            version directory for a produced version's file).
         script: The script text, read once.
         match: The declared match rule.
     """
@@ -141,8 +146,7 @@ def _find_pairing(
         findings.add(2, qualified, f"the pairing cannot be read: {exc}")
         return None
     try:
-        model_id, path = split_model_file_target(pairing.primary().ref.target)
-        primary = model_dir_for(root, model_id) / path
+        primary = archived_file_path(root, pairing.primary().ref.target)
     except ValueError as exc:
         findings.add(2, qualified, f"its primary file reference cannot be resolved: {exc}")
         return None

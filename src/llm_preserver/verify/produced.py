@@ -23,8 +23,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from llm_preserver.pairings.inputs import RecordBook
-from llm_preserver.pairings.problems import Findings
-from llm_preserver.produced.chain_inputs import InputVersionNewerError, check_produced_input
 from llm_preserver.produced.ids import ProducedId
 from llm_preserver.produced.index import IndexedVersion, scan_recipes
 from llm_preserver.produced.recipe import RecipeInput
@@ -42,6 +40,7 @@ from llm_preserver.verify.produced_files import (
     recipe_problems,
     unrecorded_problems,
 )
+from llm_preserver.verify.produced_refs import check_produced_ref
 
 
 @dataclass
@@ -182,25 +181,9 @@ def _check_input(root: Path, item: RecipeInput, book: RecordBook, check: Version
                 f"{named} was replaced; the pinned bytes are kept as superseded copy {kept_as}"
             )
         return
-    findings = Findings()
-    try:
-        found = check_produced_input(root, ref.target, ref.target, findings)
-    except InputVersionNewerError:
-        # The input's version is itself reported as newer; nothing here can judge it.
-        check.notes.append(f"{named} not checked: its version needs a newer reader")
-        return
-    check.problems += [f"{named}: {problem.detail}" for problem in findings.problems]
-    if found is None:
-        return
-    if found.sha256 != ref.pin:
-        check.problems.append(
-            f"{named}: the record holds SHA-256 {found.sha256}, the recipe pins {ref.pin}"
-        )
-    if found.version is not None and found.version.pin != item.version.pin:
-        check.problems.append(
-            f"{named}: its version's recipe SHA-256 is {found.version.pin}, "
-            f"the recipe pins {item.version.pin}"
-        )
+    outcome = check_produced_ref(root, ref, item.version, named, "the recipe")
+    check.problems += outcome.problems
+    check.notes += outcome.notes
 
 
 def _clean(text: str) -> str:

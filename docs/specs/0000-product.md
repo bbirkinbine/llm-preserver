@@ -1,7 +1,7 @@
 # 0000 — llm-preserver (product spec)
 
 **Status:** evergreen
-**Last updated:** 2026-12-10
+**Last updated:** 2026-12-12
 
 > Distilled from the vault note "Local AI Model Preservation Plan"
 > (Obsidian, `Research/AI/`, 2026-07-09). That note is the design
@@ -200,11 +200,16 @@ Planned features, spec pending (in rough priority order):
 - **Pairings and the offline load test** (ADR 0004) — which engine
   commit ran which model files with which launch settings, proven by a
   network-denied test. This generalizes the earlier per-model smoke
-  test. Pairings are specced as `0033-pairings.md` (shipping
-  2026-12-11; patches and copied files deferred); the load test is
-  next.
+  test. Pairings shipped as `0033-pairings.md` (PR #93; patches and
+  copied files deferred), the load test (`pair test`) as
+  `0035-pair-test.md` (PR #95).
 - **Produced artifacts** (ADR 0006) — the user's own quants, merges,
-  and fine-tunes, admitted with a recipe and versioned.
+  and fine-tunes, admitted with a recipe and versioned. The first half
+  (`admit`, `@NAMESPACE/NAME/v<N>` versions) shipped as
+  `0036-produced-artifacts.md` (PR #97); pairings and `pair test` on
+  produced versions as `0037-pairings-on-produced-versions.md`. Queued:
+  stored auxiliary inputs, copied input license files, and the lineage
+  walk in `show` (0038); `views` for produced versions (0039).
 - **Agent-first output** (ADR 0005) — `--json` on new commands from
   their first version; existing commands adopt it as queued in
   TODO.md.

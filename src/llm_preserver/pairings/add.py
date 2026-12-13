@@ -42,6 +42,7 @@ from .models import (
     PairingFile,
     PairingReadError,
     load_pairing,
+    written_schema_version,
 )
 from .paths import base_name, model_pairings_dir, next_free_name, pairing_dirs, taken_names
 from .request import PairRequest, PairResult
@@ -81,7 +82,10 @@ def add_pairing(
 
     Raises:
         PairingRefusedError: The request has problems (exit 2, or 5 for
-            an archived file whose size disagrees with its record).
+            an archived file whose size disagrees with its record, or a
+            produced version whose recipe no longer hashes to its pin).
+        InputVersionNewerError: A produced version's record or recipe
+            needs a newer reader (exit 1).
         SourceError: A fault of the archive or the environment, raised
             as ``sources pin`` raises it.
     """
@@ -98,14 +102,15 @@ def add_pairing(
     if findings.problems:
         raise PairingRefusedError(findings.problems, next_steps=findings.next_steps)
     engine, depends = commits[0], commits[1:]
+    paired = [_paired(found) for found in files]
     candidate = PairingFile(
-        schema_version=PAIRING_SCHEMA_VERSION,
+        schema_version=written_schema_version(paired),
         id="",
         model_id=request.model_id,
         created_at=utc_now(),
         engine=_commit_ref(engine),
         depends=[_commit_ref(commit) for commit in depends],
-        files=[_paired(found) for found in files],
+        files=paired,
         launch=launch,
         note=request.note,
     )
@@ -200,4 +205,5 @@ def _paired(found: ResolvedFile) -> PairedFile:
             pin=sha256,
             target_schema_version=found.record_schema_version,
         ),
+        version=found.version,
     )

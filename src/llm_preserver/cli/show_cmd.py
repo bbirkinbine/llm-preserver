@@ -8,7 +8,8 @@ A model id prints the record, the archived repos deriving from it, and
 every pairing that references the model's files (spec 0033 criterion
 8): its state (``proven`` or ``recorded``), its latest test result
 (spec 0035 criterion 12), engine URL and commit, dependencies, and the
-role each of this model's files plays. A URL (anything with ``://``) prints the source's
+role each of this model's files plays (listed by
+:mod:`llm_preserver.cli.show_pairings`). A URL (anything with ``://``) prints the source's
 pins and the pairings using each instead (criterion 8a; see
 :mod:`llm_preserver.cli.show_source`). A produced id
 (``@NAMESPACE/NAME``) prints every version and its recipe instead (spec
@@ -29,10 +30,9 @@ from llm_preserver.archive import (
     require_readable_archive,
 )
 from llm_preserver.cli.app import ArchivePath, fail
+from llm_preserver.cli.show_pairings import echo_pairings
 from llm_preserver.cli.show_produced import show_produced
 from llm_preserver.cli.show_source import looks_like_url, show_source
-from llm_preserver.cli.status_sources import NEWER, UNKNOWN, last_test_line, read_pairings
-from llm_preserver.pairings.index import IndexedPairing
 from llm_preserver.records import (
     ID_COMPONENT_RE,
     RECORD_FILENAME,
@@ -41,7 +41,6 @@ from llm_preserver.records import (
     load_record,
     peek_record_schema_version,
 )
-from llm_preserver.references import split_model_file_target
 from llm_preserver.render import clean_text, render_model_record
 
 
@@ -111,7 +110,7 @@ def show(
         )
     typer.echo(render_model_record(record, file_header=False))
     _echo_derivatives(path, target)
-    _echo_pairings(path, target)
+    echo_pairings(path, target)
 
 
 def _echo_derivatives(path: Path, model_id: str) -> None:
@@ -136,47 +135,3 @@ def _echo_derivatives(path: Path, model_id: str) -> None:
     typer.echo("Archived repos deriving from this one:")
     for child in sorted(derived):
         typer.echo(f"- {clean_text(child, single_line=True)}")
-
-
-def _echo_pairings(path: Path, model_id: str) -> None:
-    """List every pairing that references ``model_id``'s files, companions included.
-
-    Derived by scanning ``pairings/`` (reverse links are never stored).
-    A pairing filed under the model that cannot be read is listed as
-    ``unknown (unreadable)``, a newer-schema one as ``newer pairing``.
-    Prints nothing when no pairing references the model, plus a note
-    when some pairings could not be read.
-    """
-    index, note = read_pairings(path)
-    found = [] if index is None else index.referencing_model(model_id)
-    unread = [] if index is None else index.unread_filed_under(model_id)
-    if found or unread:
-        typer.echo("Pairings referencing this model:")
-        for entry in found:
-            for line in _pairing_lines(entry, model_id):
-                typer.echo(clean_text(line, single_line=True))
-        for skipped in unread:
-            state = NEWER if skipped.newer else f"{UNKNOWN} (unreadable)"
-            line = f"- {skipped.model_id}/{skipped.id}  {state}"
-            typer.echo(clean_text(line, single_line=True))
-    if note:
-        typer.echo(note)
-
-
-def _pairing_lines(entry: IndexedPairing, model_id: str) -> list[str]:
-    """One pairing: id and state, latest test, engine, dependencies, files by role."""
-    state = entry.tests.state
-    if entry.closure_incomplete:
-        state += ", closure incomplete"
-    pairing = entry.pairing
-    lines = [
-        f"- {entry.model_id}/{entry.id}  {state}",
-        f"  {last_test_line(entry.tests)}",
-        f"  engine: {pairing.engine.target} @ {pairing.engine.pin}",
-    ]
-    lines += [f"  depends: {ref.target} @ {ref.pin}" for ref in pairing.depends]
-    for paired in pairing.files:
-        owner, file_path = split_model_file_target(paired.ref.target)
-        if owner.casefold() == model_id.casefold():
-            lines.append(f"  {paired.role}: {file_path}")
-    return lines

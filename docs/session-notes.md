@@ -1041,6 +1041,28 @@ is in `AGENTS.md`.
     EXL3 service ran a different engine than the one assumed.
   Owed: upgrade the tool on both hosts after merge; spec 0035
   (`pair test`).
+- **Session 41, continued (2026-12-12, PRs #98, #99): flaky burst test
+  and spec 0037 pairings on produced versions.** PR #98 pinned the
+  test client's receive buffer (Linux autotuning let the server send
+  ahead of the reader). The first real `admit` ran: a CPU-only
+  `llama-quantize` built from the archived llama.cpp source at its
+  pinned commit made a deterministic Q8_0, admitted as v1 (marker 4).
+  Spec 0037 ran unattended; the orchestrator split ADR 0006's
+  remainder into 0037 (pairings), 0038 (aux storage, license files,
+  lineage walk) and 0039 (views), and logged 12 decisions Brian kept.
+  Hard-won facts:
+  - **Check every older-tool path, not only the readers.** The spec
+    said a 0.3.0 tool's `remove` fails closed on a schema-2 pairing;
+    the adversarial reviewer ran the real 0.3.0 code and showed its
+    `remove --version` never reads `pairings/` and deletes a paired
+    version at exit 0. The fix was documentation plus "upgrade first";
+    the lesson is to test the old tool against the new archive.
+  - **A label must claim only what was checked.** A paired file whose
+    version needs a newer reader was a note under an `intact` line;
+    it is now `not fully checked`, exit 3.
+  - **A "newer" fixture must carry a newer `min_reader_version`.** A
+    schema-99 file that keeps `min_reader_version: 2` is readable by
+    design (spec 0034); one test-first fixture got this wrong.
 - **Session 41 (2026-12-12, PRs #96, #97): docs follow-up and spec 0036
   produced artifacts.** PR #96 documented testing container-launched
   engines with `pair test`. Spec 0036 ran unattended under Brian's

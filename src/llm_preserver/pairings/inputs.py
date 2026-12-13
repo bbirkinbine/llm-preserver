@@ -7,6 +7,11 @@ model's record holds it; otherwise ``OWNER/REPO/PATH`` names a file of
 the companion model ``OWNER/REPO``. A path both readings resolve is
 refused as ambiguous: GGUF repos use subdirectories, so a path inside
 the model can look like a companion's.
+
+Files of produced versions (spec 0037) are resolved in
+:mod:`.produced_files`; this module stays hub-only and never imports
+``llm_preserver.produced``. :func:`find_file_entry` lives in
+:mod:`.file_entries` and is re-exported here.
 """
 
 import logging
@@ -18,8 +23,10 @@ from pydantic import ValidationError
 
 from llm_preserver.layout import model_dir_for
 from llm_preserver.records import ID_COMPONENT_RE, FileEntry, ModelRecord, load_record
+from llm_preserver.references import Reference
 from llm_preserver.render import clean_text
 
+from .file_entries import find_file_entry as find_file_entry
 from .models import ROLES, Role
 
 logger = logging.getLogger(__name__)
@@ -65,6 +72,11 @@ class ResolvedFile:
         entry: The record's entry for it.
         model_dir: That model's directory.
         record_schema_version: The record's ``record_schema_version``.
+        version: For a file of a produced version, that version's
+            ``produced`` reference (spec 0037 criterion 4); None for a
+            hub file. ``model_id`` is then ``@NAMESPACE/NAME``,
+            ``path`` is ``v<N>/<path>`` and ``model_dir`` is
+            ``models/@NAMESPACE/NAME``.
     """
 
     text: str
@@ -74,10 +86,14 @@ class ResolvedFile:
     entry: FileEntry
     model_dir: Path
     record_schema_version: int
+    version: Reference | None = None
 
     @property
     def target(self) -> str:
-        """The ``model-file`` reference target, ``<owner>/<repo>/<path>``."""
+        """The ``model-file`` reference target, ``<owner>/<repo>/<path>``.
+
+        For a produced version's file, ``@NAMESPACE/NAME/v<N>/<path>``.
+        """
         return f"{self.model_id}/{self.path}"
 
 
@@ -143,15 +159,6 @@ def _archived_spelling(directory: Path) -> str:
     return "/".join(parts)
 
 
-def find_file_entry(record: ModelRecord, path: str) -> FileEntry | None:
-    """The record's entry for ``path``, or None."""
-    for artifact in record.artifacts:
-        for entry in artifact.files:
-            if entry.path == path:
-                return entry
-    return None
-
-
 def recorded_sha256s(record: ModelRecord) -> dict[str, str]:
     """Each recorded path's SHA-256, lowercased, for the paths that have one.
 
@@ -174,8 +181,8 @@ def resolve_file(text: str, path: str, role: Role, own_id: str, book: RecordBook
     Raises:
         ValueError: Neither reading resolves, or both do (ambiguous).
     """
-    own = _lookup(book, own_id, path, text, role)
-    companion_id, companion = _companion(book, path, text, role)
+    own = lookup_file(book, own_id, path, text, role)
+    companion_id, companion = companion_file(book, path, text, role)
     if own is not None and companion is not None:
         raise ValueError(
             f"ambiguous: {path} is a file of {own_id} and also names {companion_id}'s "
@@ -192,20 +199,28 @@ def resolve_file(text: str, path: str, role: Role, own_id: str, book: RecordBook
     raise ValueError(f"no file at this path in {where}")
 
 
-def _companion(
+def companion_file(
     book: RecordBook, path: str, text: str, role: Role
 ) -> tuple[str | None, ResolvedFile | None]:
+    """Read ``path`` as ``OWNER/REPO/PATH``, a file of the hub model ``OWNER/REPO``.
+
+    Returns:
+        ``(OWNER/REPO, file)``: the id is None when ``path`` does not
+        start with a valid id, the file None when that model's record
+        does not hold it (why is in ``book.errors``).
+    """
     owner, _, rest = path.partition("/")
     repo, _, inner = rest.partition("/")
     if not inner or not ID_COMPONENT_RE.fullmatch(owner) or not ID_COMPONENT_RE.fullmatch(repo):
         return None, None
     companion_id = f"{owner}/{repo}"
-    return companion_id, _lookup(book, companion_id, inner, text, role)
+    return companion_id, lookup_file(book, companion_id, inner, text, role)
 
 
-def _lookup(
+def lookup_file(
     book: RecordBook, model_id: str, path: str, text: str, role: Role
 ) -> ResolvedFile | None:
+    """``path`` inside the hub model ``model_id``, when its record holds it; else None."""
     record = book.get(model_id)
     entry = find_file_entry(record, path) if record is not None else None
     if record is None or entry is None:
