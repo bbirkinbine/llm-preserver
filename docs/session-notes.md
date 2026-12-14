@@ -1041,6 +1041,26 @@ is in `AGENTS.md`.
     EXL3 service ran a different engine than the one assumed.
   Owed: upgrade the tool on both hosts after merge; spec 0035
   (`pair test`).
+- **Session 43 (2026-12-13, PRs #101, #102, #103): docs for
+  newcomers and agents, 0.5.1, and spec 0039 lineage walk.** PR #101
+  restructured the README and added `docs/agents.md`. The spec 0038
+  live check (an imatrix IQ4_XS quant with `--store-aux`) found that
+  an SMB share lists the reserved name `aux` under a mangled 8.3 name,
+  so `verify` read the stored copy as drift; PR #102 (0.5.1) moved it
+  to `recipe/auxiliary/` and refuses reserved Windows names in every
+  owner-chosen path. The owner removed the 0.5.0-layout version and it
+  was re-admitted. Spec 0039 ran unattended; 10 decisions kept.
+  Hard-won facts:
+  - **Tests on a local disk cannot see SMB name mangling.** Device
+    names (`aux`, `con`, `nul`, ...) open fine by name but list under
+    another name; only a real share run caught it.
+  - **A display command that starts reading other ids inherits their
+    failure modes.** The walk made `show` list other ids' directories,
+    so an unlistable one crashed `show` until it became a problem
+    line; `verify` still crashes the same way (TODO Hardening).
+  - **Check the thing whose content decides what you walk.** Not
+    re-hashing the shown version's recipe let `show` print "unbroken"
+    while `verify` exited 5, and print two verdicts on the same bytes.
 - **Session 42 (2026-12-13, PR #100): spec 0037 live check and spec
   0038 stored aux and license files.** The spec 0037 live check passed:
   a Q4_K_M quant made with `llama-quantize` built from archived

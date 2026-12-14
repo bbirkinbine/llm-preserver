@@ -20,6 +20,7 @@ recipe lists (spec 0038), which ``admit`` copies from the version.
 
 import hashlib
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -39,6 +40,7 @@ from .checked_input import CheckedInput
 from .ids import ProducedId, archived_case_variant, existing_versions, produced_ids, version_dir
 from .recipe import (
     MAX_RECIPE_BYTES,
+    Recipe,
     RecipeLicense,
     RecipeNewerError,
     RecipeReadError,
@@ -80,10 +82,10 @@ def check_produced_input(
     except ValueError:
         findings.add(2, name, FORM)
         return None
-    vdir = _admitted_version(root, produced_id, number, name, findings)
-    record = _version_record(vdir, name, findings) if vdir is not None else None
-    if vdir is None or record is None or record.produced is None:
+    resolved = _resolve_version(root, produced_id, number, name, findings)
+    if resolved is None:
         return None
+    vdir, record, recipe_sha256 = resolved
     entry = find_file_entry(record, path)
     if entry is None or entry.sha256 is None:
         missing = "no file at" if entry is None else "no SHA-256 for"
@@ -91,16 +93,11 @@ def check_produced_input(
         return None
     before = len(findings.problems)
     check_entry_on_disk(name, entry, vdir / path, findings)
-    recipe_sha256 = record.produced.recipe_sha256.lower()
     _check_recipe_bytes(vdir, recipe_sha256, name, findings)
     if len(findings.problems) > before:
         return None
-    try:
-        recipe = load_recipe(vdir)
-    except RecipeNewerError as exc:
-        raise InputVersionNewerError(f"{name}: {exc}") from exc
-    except RecipeReadError as exc:
-        findings.add(2, name, str(exc))
+    recipe = _load_version_recipe(vdir, name, findings)
+    if recipe is None:
         return None
     return CheckedInput(
         target=text,
@@ -119,6 +116,96 @@ def check_produced_input(
         version_dir=vdir,
         license_files=tuple(recipe.license_files),
     )
+
+
+@dataclass(frozen=True)
+class CheckedVersion:
+    """A produced version whose record and recipe passed the version-level checks.
+
+    Attributes:
+        path: The version directory.
+        record: Its parsed ``model-record.json``.
+        recipe: Its parsed ``recipe/recipe.json``.
+        recipe_sha256: The recipe SHA-256 its record holds (lowercase),
+            which the recipe bytes were re-hashed against.
+    """
+
+    path: Path
+    record: ModelRecord
+    recipe: Recipe
+    recipe_sha256: str
+
+
+def check_version(root: Path, home: str, name: str, findings: Findings) -> CheckedVersion | None:
+    """The version-level checks of an ``@NAMESPACE/NAME/v<N>`` home; problems are collected.
+
+    The same checks :func:`check_produced_input` makes of a version
+    (archived and spelled exactly, a readable produced record, recipe
+    bytes matching the record, a readable recipe), without the file
+    checks, so the lineage walk (spec 0039) can make them once per
+    version and the file checks once per input.
+
+    Args:
+        root: The archive root.
+        home: ``@NAMESPACE/NAME/v<N>``.
+        name: How problems name it.
+        findings: Where problems are collected.
+
+    Returns:
+        The checked version, or None when it has a problem.
+
+    Raises:
+        InputVersionNewerError: The version's record or recipe needs a
+            newer reader.
+    """
+    try:
+        id_text, number = split_produced_version(home)
+        produced_id = ProducedId.parse(id_text)
+    except ValueError:
+        findings.add(2, name, FORM)
+        return None
+    resolved = _resolve_version(root, produced_id, number, name, findings)
+    if resolved is None:
+        return None
+    vdir, record, recipe_sha256 = resolved
+    before = len(findings.problems)
+    _check_recipe_bytes(vdir, recipe_sha256, name, findings)
+    if len(findings.problems) > before:
+        return None
+    recipe = _load_version_recipe(vdir, name, findings)
+    if recipe is None:
+        return None
+    return CheckedVersion(vdir, record, recipe, recipe_sha256)
+
+
+def _resolve_version(
+    root: Path, produced_id: ProducedId, number: int, name: str, findings: Findings
+) -> tuple[Path, ModelRecord, str] | None:
+    """The archived version's directory, produced record, and recorded recipe SHA-256.
+
+    Raises:
+        InputVersionNewerError: The record needs a newer reader.
+    """
+    vdir = _admitted_version(root, produced_id, number, name, findings)
+    record = _version_record(vdir, name, findings) if vdir is not None else None
+    if vdir is None or record is None or record.produced is None:
+        return None
+    return vdir, record, record.produced.recipe_sha256.lower()
+
+
+def _load_version_recipe(vdir: Path, name: str, findings: Findings) -> Recipe | None:
+    """The version's recipe; an unreadable one is an exit-2 problem.
+
+    Raises:
+        InputVersionNewerError: The recipe needs a newer reader.
+    """
+    try:
+        return load_recipe(vdir)
+    except RecipeNewerError as exc:
+        raise InputVersionNewerError(f"{name}: {exc}") from exc
+    except RecipeReadError as exc:
+        findings.add(2, name, str(exc))
+        return None
 
 
 def _admitted_version(

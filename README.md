@@ -22,7 +22,8 @@ recording the result as evidence.
   card and license its repo ships.
 - **Getting models** — `discover` finds a repo by name interactively;
   `pull` fetches an exact repo id, and `pull --plan` previews it.
-- **Checking** — `status` (inventory), `show` (one model's record),
+- **Checking** — `status` (inventory), `show` (one model's record, or a
+  model you made with its lineage back to the hub files),
   `verify` (every file present, every SHA-256 intact; offline).
 - **Deleting** — `remove` is the only sanctioned way to delete from the
   archive; it previews first. Never delete archive files by hand.
@@ -118,6 +119,11 @@ format as newer and stops or fails closed, except where noted:
   version itself excepted). Its `admit` into
   an id that already holds a 0.5.0 version does not fail closed:
   repeating the same admission writes a duplicate version.
+- **`admit --store-aux` from 0.5.1** stores copies under
+  `recipe/auxiliary/` (0.5.0 used `recipe/aux/`, which an SMB share
+  lists under a mangled name). Each release reports the other's
+  stored copies as drift, so upgrade every host to 0.5.1 or later
+  before the next `admit --store-aux`.
 
 Details: [`docs/cli.md`](docs/cli.md) (the marker under `init`,
 "Where a pairing lives", "Upgrade every host before the first admit
