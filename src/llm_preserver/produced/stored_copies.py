@@ -2,7 +2,7 @@
 
 A recipe names each copy it keeps: every aux input marked ``stored``,
 at :func:`~llm_preserver.produced.recipe_parts.stored_aux_rel`
-(``recipe/aux/<name>``), and every license copy, at its ``stored_as``
+(``recipe/auxiliary/<name>``), and every license copy, at its ``stored_as``
 under ``recipe/licenses/``. ``verify`` checks them, ``remove`` lists
 and counts them, and ``verify``'s expected set includes them; all read
 them from :func:`stored_copies`, so the paths are defined once.
@@ -70,7 +70,7 @@ def stored_rels(recipe: Recipe) -> set[str]:
 
 
 def is_stored_copy_path(rel: str) -> bool:
-    """True for a path under ``recipe/aux/`` or ``recipe/licenses/``.
+    """True for a path under ``recipe/auxiliary/`` or ``recipe/licenses/``.
 
     For a version whose recipe cannot be read, this is how a file on
     disk is known to be a recipe copy rather than an output.

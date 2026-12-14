@@ -13,14 +13,18 @@ from llm_preserver.records.file_entry import FileEntry
 from llm_preserver.references import Reference
 
 RECIPE_DIRNAME = "recipe"
-AUX_DIRNAME = "aux"
-"""Stored aux inputs live under ``recipe/aux/`` (spec 0038)."""
+AUX_DIRNAME = "auxiliary"
+"""Stored aux inputs live under ``recipe/auxiliary/`` (spec 0038).
+
+Not ``aux``: that is a reserved Windows device name, which an SMB
+server lists under a mangled name (see :mod:`llm_preserver.reserved_names`).
+"""
 LICENSES_DIRNAME = "licenses"
 """License copies live under ``recipe/licenses/`` (spec 0038)."""
 
 
 def stored_aux_rel(name: str) -> str:
-    """``recipe/aux/<name>``: where a stored aux input's copy is, inside the version."""
+    """``recipe/auxiliary/<name>``: where a stored aux input's copy is, inside the version."""
     return f"{RECIPE_DIRNAME}/{AUX_DIRNAME}/{name}"
 
 
@@ -62,7 +66,7 @@ class RecipeAux(StrictModel):
         name: Its base name.
         sha256: SHA-256 of its bytes.
         size: Its size in bytes.
-        stored: True when a copy is kept under ``recipe/aux/<name>``
+        stored: True when a copy is kept under ``recipe/auxiliary/<name>``
             (``admit --store-aux``, spec 0038); False when only its
             hash is recorded (ADR 0006 rule 3). Part of the recipe's
             identity.

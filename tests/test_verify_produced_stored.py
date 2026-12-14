@@ -11,7 +11,7 @@ produced_id=None)`` returns a report whose ``versions`` each have
 ``id``, ``version``, ``problems``, ``newer``, ``unchecked`` and
 ``notes``.
 
-Criterion 6 (aux half): a stored aux copy, ``recipe/aux/<name>``, named
+Criterion 6 (aux half): a stored aux copy, ``recipe/auxiliary/<name>``, named
 by the recipe (``stored: true``) is an expected file, checked like an
 output: by size only under ``--quick``, by a streamed hash otherwise,
 with the output progress events (the version's file count and bytes

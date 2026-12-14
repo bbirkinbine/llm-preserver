@@ -5,7 +5,7 @@ is checked against the version's record as hub payload is (existence,
 size, then a re-hash; ``--quick`` stops at size); the recipe, each
 stored config, the manifest and the absence of unrecorded files are
 checked by :mod:`llm_preserver.verify.produced_files`; each copy the
-recipe stores (``recipe/aux/<name>``, spec 0038) is checked like an
+recipe stores (``recipe/auxiliary/<name>``, spec 0038) is checked like an
 output by :mod:`llm_preserver.verify.produced_stored`; each recipe input
 must still be archived with its pinned SHA-256 (a superseded copy that
 keeps it counts, as for pairings) and the tool commit must still

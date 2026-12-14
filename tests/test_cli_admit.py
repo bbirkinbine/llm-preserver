@@ -197,7 +197,7 @@ def test_admit_store_aux_stores_the_file_and_lists_it_in_the_json_payload(
 
     assert result.exit_code == 0, click.unstyle(result.output)
     vdir = version_path(arch.root, 1)
-    assert (vdir / "recipe" / "aux" / "calibration.txt").read_bytes() == b"calibration text\n"
+    assert (vdir / "recipe" / "auxiliary" / "calibration.txt").read_bytes() == b"calibration text\n"
     assert [(a["name"], a["stored"]) for a in read_recipe(vdir)["aux"]] == [
         ("calibration.txt", True)
     ]

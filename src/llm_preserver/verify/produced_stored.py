@@ -2,7 +2,7 @@
 
 A recipe names each copy it keeps
 (:func:`llm_preserver.produced.stored_copies.stored_copies`): every aux
-input marked ``stored`` (``recipe/aux/<name>``) is checked like an
+input marked ``stored`` (``recipe/auxiliary/<name>``) is checked like an
 output: existence and size always, then, unless ``--quick``, a streamed re-hash through the
 late-bound :func:`llm_preserver.hashing.sha256_of` with the same
 per-file progress events outputs fire. A copy marked ``always_hash`` (a

@@ -4,11 +4,11 @@ API pinned here (through ``produced_shapes``): ``AdmitRequest`` gains
 ``store_aux`` (a list of ``Path``, one per ``--store-aux``, default
 empty). A stored aux input is recorded in the recipe's ``aux`` list as
 ``--aux`` records one, with ``stored: true``, and copied to
-``v<N>/recipe/aux/<name>``, hashed from the staged copy and locked
+``v<N>/recipe/auxiliary/<name>``, hashed from the staged copy and locked
 ``a-w`` like an output. Its refusals, and a file that changes during
 the admission, are pinned in ``test_admit_store_aux_checks.py``.
 Copy progress reuses the output copy and hash
-events, with path ``recipe/aux/<name>``. ``AdmitResult.to_dict()``
+events, with path ``recipe/auxiliary/<name>``. ``AdmitResult.to_dict()``
 gains ``stored_aux``: what this run stored (empty when the version was
 already admitted). The recipe pins the copy; the record and the
 manifest stay outputs only.
@@ -67,7 +67,7 @@ def hashed(tmp_path: Path) -> Path:
 
 
 def aux_rel(name: str) -> str:
-    return f"recipe/aux/{name}"
+    return f"recipe/auxiliary/{name}"
 
 
 def only_problem(error: object, flag: str) -> object:
@@ -120,7 +120,7 @@ def test_the_recipe_records_stored_and_hash_only_aux_inputs_with_their_storage_s
         },
     }
     assert not (vdir / aux_rel(HASHED_NAME)).exists()
-    assert sorted(p.name for p in (vdir / "recipe" / "aux").iterdir()) == [STORED_NAME]
+    assert sorted(p.name for p in (vdir / "recipe" / "auxiliary").iterdir()) == [STORED_NAME]
 
 
 def test_the_stored_copy_is_pinned_by_the_recipe_not_listed_in_the_record_or_manifest(

@@ -1,7 +1,7 @@
 """A stored auxiliary input laid into an admitted version by hand (spec 0038 criterion 2).
 
 ``admit --store-aux`` copies an auxiliary input to
-``v<N>/recipe/aux/<name>``, locks it ``a-w`` like an output, and records
+``v<N>/recipe/auxiliary/<name>``, locks it ``a-w`` like an output, and records
 it in the recipe's ``aux`` list with ``stored: true``, its SHA-256 and
 its size. The ``verify``, ``show`` and ``remove`` tests need such a
 version whatever ``admit`` does, so :func:`lay_stored_aux` builds one
@@ -22,8 +22,8 @@ STORED = b"calibration text the imatrix was computed from, spec 0038\n" * 40
 
 
 def stored_rel(name: str = STORED_NAME) -> str:
-    """``recipe/aux/<name>``: a stored aux input's path inside the version."""
-    return f"recipe/aux/{name}"
+    """``recipe/auxiliary/<name>``: a stored aux input's path inside the version."""
+    return f"recipe/auxiliary/{name}"
 
 
 def stored_aux_listing(name: str, content: bytes) -> dict[str, object]:

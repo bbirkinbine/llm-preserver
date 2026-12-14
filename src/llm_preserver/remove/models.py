@@ -49,7 +49,7 @@ class PlannedFile:
         unrecorded: True when the file is on disk but not named by the
             record (``verify``'s ``unrecorded`` class).
         recipe_copy: True for a copy a produced version stores beside
-            its recipe (``recipe/aux/``, ``recipe/licenses/``, spec 0038).
+            its recipe (``recipe/auxiliary/``, ``recipe/licenses/``, spec 0038).
     """
 
     path: str

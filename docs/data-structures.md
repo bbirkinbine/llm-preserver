@@ -47,7 +47,7 @@ graph TD
     MODELS --> PRODNS["@&lt;namespace&gt;/&lt;name&gt;/<br/>models the owner made<br/>(spec 0036)"]
     PRODNS --> VERSION["v&lt;N&gt;/<br/>one immutable version"]
     VERSION --> VRECORD["model-record.json<br/>provenance produced"]
-    VERSION --> RECIPE["recipe/recipe.json<br/>+ recipe/configs/, aux/, licenses/"]
+    VERSION --> RECIPE["recipe/recipe.json<br/>+ recipe/configs/, auxiliary/, licenses/"]
     VERSION --> VFMT["gguf/ hf-snapshot/ mlx/<br/>the outputs"]
     CREATOR --> MODEL["&lt;model&gt;/<br/>one logical model"]
 
@@ -705,7 +705,7 @@ models/
         recipe/
           recipe.json               # the recipe (canonical bytes, below)
           configs/                  # each --config the command read, by base name
-          aux/                      # each --store-aux, by base name, locked a-w (spec 0038)
+          auxiliary/                # each --store-aux, by base name, locked a-w (spec 0038)
           licenses/
             <owner>--<repo>/        # the hub model a license file came from
               <record path>         # the copy, at its path in that model's record, locked a-w
@@ -801,7 +801,7 @@ importance matrix stored (`--store-aux`):
 | `tool` | A `commit` reference: the tool's declared source URL and full commit. `admit` pins the commit with `sources pin`, so a sync or gc never drops it. |
 | `command` | The command, verbatim, never parsed. |
 | `configs` | `{name, sha256}` per config file, stored under `recipe/configs/<name>`. |
-| `aux` | `{name, sha256, size, stored}` per auxiliary input (an imatrix, a calibration set), hashed always and stored by choice (ADR 0006 rule 3). `stored` is `true` for a `--store-aux` input, whose copy is at `recipe/aux/<name>`, and `false` for an `--aux` one, recorded by hash only. `stored` is part of the identity (below). |
+| `aux` | `{name, sha256, size, stored}` per auxiliary input (an imatrix, a calibration set), hashed always and stored by choice (ADR 0006 rule 3). `stored` is `true` for a `--store-aux` input, whose copy is at `recipe/auxiliary/<name>`, and `false` for an `--aux` one, recorded by hash only. `stored` is part of the identity (below). |
 | `reproducible` | `deterministic`, `nondeterministic`, or `unknown`: the owner's claim, recorded, never checked. |
 | `note` | Free text, verbatim, or `null`. |
 | `licenses` | `{model_id, license, via}` for every input model, the license as its record states it (`null` when it records none), carried and never judged (ADR 0006 rule 6). An input from a produced version carries that version's recipe licenses forward, each with `via` naming the version (`@<namespace>/<name>/v<N>`); the version itself adds no entry. |
@@ -1043,7 +1043,7 @@ staging leaf indistinguishable from dead leftovers.
 2. Each output is copied in and fsynced, hashed from that copy (never
    from the owner's file), and locked `a-w`, with one `output-copy` and
    one `output-hash` event per output.
-3. Each `--store-aux` file is copied to `recipe/aux/<name>` and each
+3. Each `--store-aux` file is copied to `recipe/auxiliary/<name>` and each
    license file to its `stored_as` under `recipe/licenses/`, the same
    way (spec 0038). A staged copy whose hash differs from the one its
    check took refuses the admission at exit 5 ("changed during
@@ -1125,12 +1125,12 @@ versions are read through `produced/index.py`: a version whose record
 or recipe cannot be read is listed apart with the reason, never
 raised, and one that needs a newer reader is marked newer and not
 checked. A schema-1 recipe reads with `license_files` empty and every
-aux input unstored. The stored copies under `recipe/aux/` and
+aux input unstored. The stored copies under `recipe/auxiliary/` and
 `recipe/licenses/` are read only by `verify` (hashed against the
 recipe) and by `admit` (a produced input's license copies, carried
 into the new version); `show` and `remove` take their paths and sizes
 from the recipe, except that `remove` of an unreadable or newer
-version, having no recipe it can read, lists `recipe/aux/` and
+version, having no recipe it can read, lists `recipe/auxiliary/` and
 `recipe/licenses/` from disk.
 
 ## How the layers stack

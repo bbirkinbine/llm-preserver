@@ -2,7 +2,7 @@
 
 For each version: its recipe SHA-256, the pinned inputs, the tool URL
 and commit, the command verbatim, the configs, the auxiliary inputs
-(each marked "stored" with its path under ``recipe/aux/``, or "not
+(each marked "stored" with its path under ``recipe/auxiliary/``, or "not
 stored", spec 0038), the reproducibility claim, the note, the input
 licenses as the recipe carries them with the license files copied into
 the version (model, stored path, and ``via`` the version a carried copy

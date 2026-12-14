@@ -2,7 +2,7 @@
 
 :func:`llm_preserver.produced.stage.stage_version` drives these inside
 ``.staging/@NAMESPACE/NAME/admit-<pid>/``. Each output, and each stored
-aux input (``recipe/aux/<name>``) and license copy
+aux input (``recipe/auxiliary/<name>``) and license copy
 (``recipe/licenses/...``, spec 0038), is copied in and fsynced,
 hashed from the staged copy through the late-bound
 :func:`llm_preserver.hashing.sha256_of`, and locked ``a-w``; a stored
@@ -49,7 +49,7 @@ class RecipeMaterial:
 
     Attributes:
         configs: The checked configs, stored under ``recipe/configs/``.
-        stored_aux: The ``--store-aux`` files, copied to ``recipe/aux/``.
+        stored_aux: The ``--store-aux`` files, copied to ``recipe/auxiliary/``.
         license_copies: The input models' license files, copied to
             ``recipe/licenses/``, one per ``stored_as``.
     """

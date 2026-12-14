@@ -264,7 +264,7 @@ queue entry did **not** make the spec and stay open here:
 
 - 0038 Stored aux inputs and copied license files (PR #100):
   `admit --store-aux` keeps a copy of an auxiliary input under
-  `recipe/aux/`; every version copies its inputs' license files under
+  `recipe/auxiliary/`; every version copies its inputs' license files under
   `recipe/licenses/<owner>--<repo>/`, carried through chains, with a
   `<sha12>/` path when two differ. Recipe schema 2 (min reader 2); the
   identity ignores format fields and license data. `verify` checks the
@@ -767,6 +767,20 @@ queue entry did **not** make the spec and stay open here:
   `hf_xet`'s lazy import — the ordering the whole flag rests on.
 
 ## Smaller items (from live use)
+
+- [ ] **Reserved Windows names** (found 2026-12-13 by spec 0038's live
+  check, which hit it with the stored-aux directory, now
+  `recipe/auxiliary/`): an archive on an SMB share lists `con`, `prn`,
+  `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9` (any extension) under a
+  mangled short name, so `verify`'s walk calls such a path unrecorded
+  (drift, exit 5, inside a produced version). `admit` refuses them in
+  every owner-chosen path since 0.5.1 (`--store-aux`, `--config`,
+  `--output` segments, the produced NAME;
+  `reserved_names.is_windows_reserved`). Still open, all hub-derived:
+  `owner/repo` directories and pulled file names; and license copies into a version,
+  whose `<owner>--<repo>/<record path>` comes from the hub (refuse, skip,
+  or flatten?). Characters Windows forbids are not affected on a CIFS
+  mount with `mapposix`, which remaps them.
 
 - [ ] **Pull's doc selection misses `LICENSE-MODEL`-style names** (spec
   0038 review round 1). Spec 0038 widened only `admit`'s license
