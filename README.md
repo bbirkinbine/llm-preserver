@@ -15,6 +15,46 @@ recording the result as evidence.
 > maintained product. Issues and PRs are welcome but won't get fast
 > turnaround. Pin a specific commit if you depend on a snapshot.
 
+## How it fits together
+
+- **The archive** — one directory (a big disk or a NAS path) made by
+  `init`. Each model keeps a record, a SHA-256 per file, and the model
+  card and license its repo ships.
+- **Getting models** — `discover` finds a repo by name interactively;
+  `pull` fetches an exact repo id, and `pull --plan` previews it.
+- **Checking** — `status` (inventory), `show` (one model's record),
+  `verify` (every file present, every SHA-256 intact; offline).
+- **Deleting** — `remove` is the only sanctioned way to delete from the
+  archive; it previews first. Never delete archive files by hand.
+- **Engine source** — `sources` keeps each inference engine's git repo
+  in the archive and pins exact commits.
+- **Pairings** — `pair add` records which engine commit ran which model
+  files; `pair test` runs a script offline (Linux) and turns `recorded`
+  into `proven`.
+- **Your own models** — `admit` files a quant, merge, or fine-tune you
+  made as `@NAMESPACE/NAME` `v<N>`, with a recipe pinning its inputs,
+  copies of their license files, and (`--store-aux`) aux inputs such as
+  an imatrix.
+- **Runtime views** — `views` lets a runtime (Ollama, best effort) serve
+  archived models in place through symlinks outside the archive.
+
+## Typical workflow
+
+1. `init ~/models` once; export `LLM_PRESERVER_ARCHIVE=~/models`.
+2. Find the exact repo id (`discover '<name>'`, or you know it), then
+   preview: `pull <repo> --include '<pattern>' --plan`.
+3. Run the same `pull` without `--plan`.
+4. `verify --repo <repo>` to confirm every file and hash.
+5. `sources add <engine URL>` to keep the engine's source.
+6. `pair add <repo> --engine <URL> --commit <sha> --file <path>:primary`
+   to record what ran it.
+7. `pair test <repo>/<pairing-id> --script ./test.sh ...` to prove it
+   offline (Linux only).
+
+For a model you make yourself: run your tool, then `admit
+@NAMESPACE/NAME ... --plan`, the same `admit` without `--plan`, and
+steps 6 and 7 with the `@NAMESPACE/NAME` id.
+
 ## Requirements
 
 - Python 3.12+ and [`uv`](https://github.com/astral-sh/uv)
@@ -39,7 +79,7 @@ uv run llm-preserver init ~/models   # create an archive
 uv run llm-preserver discover 'qwen3 coder' ~/models   # know only a name? search hub + model tree, then pull
 uv run llm-preserver pull unsloth/Qwen3-4B-GGUF ~/models --include '*Q4_K_M*'
 uv run llm-preserver status ~/models # inventory: what's on the shelf
-uv run llm-preserver show Qwen/Qwen3-4B ~/models   # one model's record
+uv run llm-preserver show unsloth/Qwen3-4B-GGUF ~/models   # one model's record
 uv run llm-preserver verify ~/models # audit: every file present, every hash intact
 uv run llm-preserver sources add https://github.com/ggml-org/llama.cpp ~/models   # keep the engine's source too
 uv run llm-preserver pair add unsloth/Qwen3-4B-GGUF --engine https://github.com/ggml-org/llama.cpp \
@@ -48,91 +88,51 @@ uv run llm-preserver pair test unsloth/Qwen3-4B-GGUF/<pairing-id> --script ./tes
   --prompt 'The capital of France is' --expect-contains Paris ~/models   # test it offline
 ```
 
-- **`discover`** — covers the step before an exact repo id: searches
-  the hub, walks the model tree (originals, quants, fine-tunes — hub
-  facts only, the tool never ranks), and lands in the same pull flow.
-  No browser needed.
-- **`pull --plan`** — dry run: shows exactly what a pull would
-  download (files, sizes, disk check, companion advisories) without
-  moving a byte.
-- **`pull --whole-repo`** — archives a repo's entire tree instead of
-  selected files (the full-precision masters).
-- **`pull --revision`** — pulls from a branch, tag, or commit instead
-  of the default branch, for publishers who keep each quant on its own
-  branch. The selector resolves to an immutable commit, and only that
-  commit is downloaded and recorded.
-- **`pull --progress`** — a plain-text progress line every 30 seconds
-  and a closing summary, for agent-driven and piped pulls where a
-  terminal progress bar cannot be read.
-- **`pull --max-rate 20M`** (or `LLM_PRESERVER_MAX_RATE`) — caps a
-  pull's download speed so it does not take the whole link; see
-  "Capping download speed" in [`docs/cli.md`](docs/cli.md).
-- **`verify`** — audits disk against the records: every recorded file
-  present (*complete*), every SHA256 intact (*valid*). `--quick` skips
-  hashing for a seconds-long structural check; the exit code makes it
-  cron-friendly. `--staging` surfaces abandoned downloads an interrupted
-  pull left behind (a hash-free `.staging/` scan).
-- **`remove`** — the archive's one sanctioned deletion path: a whole
-  model, or a `--include` pattern subset (a quant swap), with the
-  record, files, and interrupted-pull staging kept consistent. Always
-  previews before it deletes.
-- **`sources`** — keeps each inference engine's git repo in the
-  archive as a bare repo: `add` declares and fetches, `sync` refreshes
-  without ever pruning, `pin` holds an exact commit and its submodule
-  commits so upstream rewrites cannot remove them, `list` reports
-  offline. Plain git over anonymous HTTPS; `--json` and `--plan` for
-  agents. `verify` checks the repos (`git fsck`) and every pin.
-- **`pair`** — records which engine commit ran which archived model
-  files with which launch line: `add` checks every input, scans the
-  launch line and note for pasted tokens, and writes an immutable
-  pairing; `list` reads them back. `test` runs a declared script once
-  with the network denied (Linux, under `bwrap`) and records the
-  result beside the pairing: a pairing is `recorded` until a test
-  passes, then `proven`. A model you made with `admit` is paired and
-  tested the same way, under its `@NAMESPACE/NAME` id, with each file
-  pinned by its SHA-256 and its version's recipe. `status` marks
-  unpaired models and engines and shows each pairing's state, `remove`
-  refuses paired files and paired versions, and `verify` checks every
-  pairing. Upgrade every host that shares an archive before recording
-  the first pairing of a produced version: a tool at 0.3.0 or earlier
-  reads it as newer, so its `verify` exits 1 and its hub `remove`
-  fails closed, but its `remove @NAMESPACE/NAME --version N` does not
-  check pairings and would delete a paired version.
-- **`admit`** — archives a model you made from archived ones (a quant,
-  a merge, a fine-tune) as an immutable version of an
-  `@NAMESPACE/NAME` id, with a recipe that pins every input by
-  SHA-256, the tool commit, and the command. The tool never runs your
-  quantizer or trainer; it checks the inputs, then copies, hashes,
-  locks, and records the outputs. Each version also carries copies of
-  its input models' license files, and `--store-aux` keeps a copy of
-  an auxiliary input (an imatrix, a calibration set) that `--aux`
-  would only record by hash. `status`, `show`, and `verify` read
-  the versions, `pair` records and tests the engine that runs them,
-  and `remove` refuses to delete a recipe's inputs. The
-  first `admit` raises the archive marker to 4, so every host that
-  uses the archive needs this release. From 0.5.0 every `admit` writes
-  a recipe a 0.4.0 host reads as newer: its `verify` and `show` report
-  the version as newer and its `remove` fails closed, but its `admit`
-  of the same outputs again writes a duplicate version instead of
-  failing. Upgrade every host that shares an archive to 0.5.0 before
-  the first `admit` with it.
-- **`views`** — makes runtimes able to run archived models *in place*:
-  a disposable tree of symlinks and generated paperwork outside the
-  archive, pointing into it (the archive stays read-only). Phase 1
-  targets Ollama (best effort — Ollama has no supported external-store
-  mode, and the command says so loudly).
+Flags worth knowing early: `pull --plan` (files, sizes, disk check,
+and companion advisories, no bytes moved); `pull --whole-repo` (the
+whole tree, for full-precision masters); `pull --revision` (a branch,
+tag, or commit, resolved to one immutable commit); `pull --progress`
+(a plain-text line every 30 seconds, for agents and pipes);
+`pull --max-rate 20M` (cap the download speed); `verify --quick`
+(no hashing, seconds long); `verify --staging` (abandoned downloads).
+Every command, flag, and exit code is in [`docs/cli.md`](docs/cli.md).
 
-### Using with Ollama
+## Sharing an archive between machines
+
+**Every host that shares an archive upgrades before the first use of a
+feature that changes the archive format.** An older tool reads a newer
+format as newer and stops or fails closed, except where noted:
+
+- **Marker 3** — any archive this release creates, or an older one
+  once a `sources` command writes to it. `v0.1.0` refuses every
+  command on it.
+- **Marker 4, from the first `admit`** (0.3.0). `v0.2.x` and earlier
+  refuse every command on it, reads included.
+- **The first pairing of a produced version** (0.4.0) writes
+  `pairing.json` schema 2. On a 0.3.0 host `verify` exits 1 and a hub
+  `remove` fails closed, but `remove @NAMESPACE/NAME --version N`
+  does not check pairings and would delete a paired version.
+- **Every `admit` from 0.5.0** writes recipe schema 2. A 0.4.0 host
+  reports the version as newer in `verify` and `show`, and its
+  `remove` fails closed while one is in the archive (removing that
+  version itself excepted). Its `admit` into
+  an id that already holds a 0.5.0 version does not fail closed:
+  repeating the same admission writes a duplicate version.
+
+Details: [`docs/cli.md`](docs/cli.md) (the marker under `init`,
+"Where a pairing lives", "Upgrade every host before the first admit
+with 0.5.0") and [`docs/data-structures.md`](docs/data-structures.md)
+("Version numbers and how the tool reacts").
+
+## Using with Ollama
 
 Two commands connect the archive to a local Ollama, one in each
 direction:
 
 - **Archive what you already run** — `discover --match-ollama
-  <name[:tag]>` reads the model's SHA256 from Ollama's local store
-  and checks which Hugging Face repos hold byte-identical GGUFs
-  (same-named repos often carry different builds whose outputs
-  diverge; the digest settles it). The last line of output is the
-  exact `pull` command to paste:
+  <name[:tag]>` reads the model's SHA256 from Ollama's local store and
+  checks which Hugging Face repos hold byte-identical GGUFs. The last
+  line of output is the exact `pull` command to paste:
 
   ```bash
   llm-preserver discover --match-ollama bge-m3:latest
@@ -143,16 +143,22 @@ direction:
   ```
 
 - **Run what you've archived** — `views --seed-store` builds a
-  disposable Ollama-shaped store of symlinks pointing into the
-  archive, so archived models `ollama list` and serve in place with
-  zero bytes copied. The recommended day-to-day shape runs that view
-  server alongside a normal Ollama install on a second port — the
-  worked setup lives in [`docs/ollama-hybrid.md`](docs/ollama-hybrid.md).
+  disposable Ollama-shaped store of symlinks into the archive, so
+  archived models `ollama list` and serve in place with zero bytes
+  copied. The worked setup, a view server on a second port beside a
+  normal Ollama install, is [`docs/ollama-hybrid.md`](docs/ollama-hybrid.md).
 
-Both are detailed in [`docs/cli.md`](docs/cli.md) (the
-`discover --match-ollama` and `views` sections).
+## Using it with an AI agent
 
-### Install the command on your PATH (optional, recommended)
+[`docs/agents.md`](docs/agents.md) has a copy-paste instruction block,
+worked task prompts, and a table of which commands are safe
+unattended. In short: preview with `pull --plan` and approve the files
+and size; real pulls run with `--yes --progress`; `sources`, `pair`,
+and `admit` take `--json` and list follow-up commands in `next`; and
+nothing is deleted except through `remove`, after you approve its
+preview.
+
+## Install the command on your PATH (optional, recommended)
 
 `uv run` works only from the project directory. To run `llm-preserver`
 from anywhere — which is also what the resume hint printed by
@@ -166,33 +172,50 @@ llm-preserver status ~/models  # now works from any directory
 
 `uv tool install` resolves dependencies fresh and ignores `uv.lock`,
 so without `-c` two installs of the same commit can run different
-Hugging Face and Xet clients (issue #85: the lock said hf-xet 1.6.0,
-one install ran 1.8.0, a reinstall picked 1.8.2). Exporting the lock
-as constraints installs exactly the locked versions; uv keeps the
-constraints in the tool's receipt, so `uv tool upgrade` honors them
-too. Every pull logs the client versions it ran with, and the record
-keeps them per file.
+Hugging Face and Xet clients (issue #85). Exporting the lock as
+constraints installs exactly the locked versions, and `uv tool upgrade`
+honors them too. `--editable` runs the live source tree, so pulling new
+commits needs no reinstall; when `uv.lock` changes, re-run both
+commands with `--reinstall` added to the second. `uv tool update-shell`
+wires up PATH if the shim isn't found.
 
-`--editable` runs the live source tree, so pulling new commits needs
-no reinstall. When `uv.lock` changes, re-run both commands with
-`--reinstall` added to the second. `uv tool update-shell` wires up
-PATH if the shim isn't found.
+## Documentation
 
-Full command reference — selection patterns, model grouping, roles,
-re-pull/idempotency behavior, exit codes, gated-repo auth — in
-[`docs/cli.md`](docs/cli.md).
+Using the tool:
 
-Deciding *what* to pull for a given model —
-why a quant alone is a one-way export, and what a backup you can
-re-quantize or fine-tune from actually contains — is
-[`docs/what-to-archive.md`](docs/what-to-archive.md).
+- [`docs/cli.md`](docs/cli.md) — the command reference: behavior,
+  idempotency, exit codes, `--json`.
+- [`docs/agents.md`](docs/agents.md) — driving the tool through an AI
+  agent.
+- [`docs/what-to-archive.md`](docs/what-to-archive.md) — why a quant
+  alone is a one-way export, and what a backup you can re-quantize or
+  fine-tune from contains.
+- [`docs/quant-names.md`](docs/quant-names.md) — reading GGUF quant
+  names (`Q4_K_M`, `UD-IQ4_XS`, `BF16`).
+- [`docs/ollama-hybrid.md`](docs/ollama-hybrid.md) — serving archived
+  models beside a normal Ollama install.
+- [`docs/data-structures.md`](docs/data-structures.md) — the on-disk
+  layout, records, and version numbers.
+
+Developing the repo: [`AGENTS.md`](AGENTS.md) (the agent contract),
+[`WORKFLOW.md`](WORKFLOW.md) (the spec-driven loop),
+[`docs/specs/`](docs/specs/) (feature specs; `0000-product.md` is the
+product plan), [`docs/adr/`](docs/adr/) (architecture decisions),
+[`docs/session-notes.md`](docs/session-notes.md),
+[`docs/agent-handoff.md`](docs/agent-handoff.md),
+[`docs/hf-client-maintenance.md`](docs/hf-client-maintenance.md)
+(qualifying Hugging Face client updates), and the scaffold docs
+[`docs/project-types.md`](docs/project-types.md),
+[`docs/workflow-diagram.md`](docs/workflow-diagram.md),
+[`docs/codex-cli.md`](docs/codex-cli.md), and
+[`docs/pi-agent.md`](docs/pi-agent.md).
 
 ## Repository layout
 
 - `src/llm_preserver/` — the package (CLI + archive/manifest/download logic)
 - `tests/` — pytest suite
 - `docs/specs/` — design specs; `0000-product.md` is the product-level plan
-- `docs/` — ADRs, runbooks, workflow docs
+- `docs/` — user docs, ADRs, runbooks, workflow docs
 
 ## Development
 
@@ -203,12 +226,6 @@ uv run ruff format --check .  # format check
 uv run mypy src/              # type-check
 uv run pre-commit install     # wire the local gate (+ secret scan) to every commit
 ```
-
-See [`AGENTS.md`](AGENTS.md) for the per-project agent contract (what
-Claude Code should and shouldn't do in this repo) and
-[`WORKFLOW.md`](WORKFLOW.md) for the spec-driven loop.
-Hugging Face dependency updates use the qualification checklist in
-[`docs/hf-client-maintenance.md`](docs/hf-client-maintenance.md).
 
 ## Acknowledgements
 

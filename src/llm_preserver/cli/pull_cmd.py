@@ -92,7 +92,7 @@ def pull(
         bool,
         typer.Option(
             "--yes",
-            help="Auto-accept the size confirmation (never the grouping confirm).",
+            help="Auto-accept the size confirmation.",
         ),
     ] = False,
     verbose: Annotated[
