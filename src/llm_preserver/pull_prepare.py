@@ -116,12 +116,10 @@ def prepare_pull(
 ) -> PullPreparation:
     """Resolve, select, group, plan, and advise — download nothing.
 
-    Asks ``confirm`` the plan-affecting questions (grouping,
-    every-weight); the size confirmation belongs to the caller. When
-    the plan finds nothing to download and nothing to adopt AND the
-    home is not hub-derived, no question is asked at all (spec 0014) —
-    a no-op pull at a user-chosen home needs no answers. A hub-derived
-    home (the declared ``base_model``) always confirms first. Does not
+    Asks ``confirm`` the plan-affecting question (every-weight); the
+    size confirmation belongs to the caller. When the plan finds
+    nothing to download and nothing to adopt, no question is asked at
+    all (spec 0014). Does not
     raise on insufficient disk — the caller compares ``needed_bytes``
     against ``disk_free`` and picks its own refusal.
 

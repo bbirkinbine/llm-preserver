@@ -179,8 +179,8 @@ uv run llm-preserver pull unsloth/Qwen3.6-27B-MTP-GGUF ~/models
 
 # 8-bit (~29GB — needs a large-memory machine):
 uv run llm-preserver pull unsloth/Qwen3.6-27B-MTP-GGUF ~/models --include '*Q8_0*'
-# → confirms grouping under Qwen/Qwen3.6-27B (from the repo's
-#   base_model metadata), then downloads Qwen3.6-27B-Q8_0.gguf
+# → lands in models/unsloth/Qwen3.6-27B-MTP-GGUF/ (the repo id you
+#   typed), then downloads Qwen3.6-27B-Q8_0.gguf
 
 # later, add the 4-bit for a 24GB GPU — merges into the same model
 # directory and record; already-archived files are skipped:
@@ -189,10 +189,6 @@ uv run llm-preserver pull unsloth/Qwen3.6-27B-MTP-GGUF ~/models --include '*Q4_K
 # multimodal models: pull a vision projector alongside the weights
 uv run llm-preserver pull unsloth/Qwen3.6-27B-MTP-GGUF ~/models \
     --include '*Q8_0*' --include 'mmproj-F16*'
-
-# skip the grouping confirmation with an explicit target:
-uv run llm-preserver pull unsloth/Qwen3.6-27B-MTP-GGUF ~/models \
-    --include '*Q8_0*'
 ```
 
 The trailing archive path is optional whenever `LLM_PRESERVER_ARCHIVE`
@@ -526,10 +522,7 @@ Behavior worth knowing:
   and the "nothing to pull" summary print, the final line reads
   "`<repo>` is already archived in `<dir>`; nothing new to pull", and
   the command exits 0. (Any answer would reach the same no-op, so the
-  question is not worth your keystroke.) A home proposed from the
-  repo's *declared base model* still asks the grouping question
-  first, even on a complete re-pull — hub metadata never names an
-  archive directory without a human yes. A selection with any work
+  question is not worth your keystroke.) A selection with any work
   left — a new file, an unrecorded on-disk file to adopt, a
   `--refresh-docs` replacement — asks the usual questions. A file
   whose upstream content *changed* is a hard stop — the archive never
@@ -716,8 +709,7 @@ Behavior worth knowing:
   --include '<pattern>'`. It is the exact
   direct command that reproduces this pull — absolute archive path
   (works without `LLM_PRESERVER_ARCHIVE` and from any directory),
-  shell-quoted patterns, and the grouping you just confirmed replayed
-  `--hf-logging` rides along when the pull ran with it — the
+  shell-quoted patterns. `--hf-logging` rides along when the pull ran with it — the
   stalled-transfer scenario the hint serves is the one that flag
   exists for (`--verbose` does not; the hint replays the pull's
   shape, not general diagnostics). `--progress` rides along the same
@@ -1284,14 +1276,14 @@ installing the exact locked versions.
 ## pull --plan — dry run (verify, then run)
 
 `--plan` runs the whole decision half of a pull — resolve the tree,
-apply the selection and grouping rules, evaluate advisories, total
+apply the selection rules, evaluate advisories, total
 the sizes, check disk — prints the itemized result, and exits without
 downloading or writing anything:
 
 ```bash
 uv run llm-preserver pull unsloth/Qwen3.6-27B-MTP-GGUF ~/models \
     --include '*Q8_0*' --plan
-# plan: pull from unsloth/Qwen3.6-27B-MTP-GGUF into …/models/Qwen/Qwen3.6-27B
+# plan: pull from unsloth/Qwen3.6-27B-MTP-GGUF into …/models/unsloth/Qwen3.6-27B-MTP-GGUF
 #      28.9 GiB  Qwen3.6-27B-Q8_0.gguf
 #       12 KiB   README.md  — doc, rides along
 # total to download: 28.9 GiB (2 of 2 files)
@@ -1314,7 +1306,7 @@ without it. Details:
   branch or tag you asked for and the commit it resolved to, so you can
   check the immutable pin before starting a large transfer.
 - Asks no confirmation prompts. Questions a real pull would ask
-  (grouping, "selection covers every weight?") are resolved to the
+  ("selection covers every weight?") are resolved to the
   answer that lets planning continue and printed as `would ask:`
   lines — scripted for real, those still need a narrower
   `--include`.
@@ -1366,10 +1358,7 @@ Snapshot behavior:
   disk preflight.
 - **Re-running a completed snapshot downloads nothing.** It reports
   "nothing to pull: every selected file is already archived" and
-  exits 0 — no size prompt, no downloads. The grouping question is
-  skipped when the plan has no work; a home
-  proposed from the declared base model still confirms first (see the
-  selective-pull section).
+  exits 0 — no size prompt, no downloads.
 - **One source repo per format subdirectory.** A second same-format
   snapshot from a *different* source repo is refused (two verbatim
   trees cannot share one directory honestly) — archive it under a

@@ -130,7 +130,7 @@ def test_compatibility_workflow_reports_the_resolved_hf_xet_version() -> None:
 def _install_section_commands() -> list[list[str]]:
     """Shell commands in the README's install-on-PATH section, as argv lists."""
     readme = README_PATH.read_text(encoding="utf-8")
-    heading = "### Install the command on your PATH"
+    heading = "## Install the command on your PATH"
     assert heading in readme
     section = readme.split(heading, 1)[1]
     section = re.split(r"\n#{1,3} ", section, maxsplit=1)[0]
