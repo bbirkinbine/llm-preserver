@@ -227,11 +227,6 @@ structure versioned, every cross-link pinned).
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
   existing CLI, not a hand-built forge API client.
-- [ ] **0039 — lineage walk in `show`** (ADR 0006 rule 5; split out
-  of spec 0038, which stored aux inputs and copied license files).
-  `show @NAMESPACE/NAME` lists a version's direct inputs only; walk the
-  whole chain back to the hub models, through every produced input.
-  Read-only, no schema change.
 - [ ] **0040 — `views` for produced versions** (ADR 0006 follow-on 1):
   `views` lists an `@NAMESPACE/NAME` id and skips it whole today, with
   a reason naming this spec. Take it up here, or later when a runtime
@@ -280,6 +275,15 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0039 Lineage walk in `show` (PR #103): `show @NAMESPACE/NAME`
+  prints a `lineage:` block per version, every recipe input down to
+  the hub files, with one verdict (unbroken, complete but not
+  hub-verified, not fully checked, broken) and a caveat that it
+  checked records, sizes, and pins, never model-file bytes. Each step
+  makes `verify`'s checks in `verify`'s words; the shown version's own
+  recipe is re-hashed; `(see above)`, cycles, unparseable targets, and
+  unreadable directories are reported, never a crash. `show` exits 0.
+  Version 0.5.2.
 - 0038 Stored aux inputs and copied license files (PR #100):
   `admit --store-aux` keeps a copy of an auxiliary input under
   `recipe/auxiliary/`; every version copies its inputs' license files under

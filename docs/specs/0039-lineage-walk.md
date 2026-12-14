@@ -1,6 +1,6 @@
 # 0039 — Lineage Walk in `show`
 
-**Status:** shipping
+**Status:** shipped (PR #103)
 **Last updated:** 2026-12-13
 **Depends on:** 0036, 0037, 0038
 
