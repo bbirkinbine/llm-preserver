@@ -3423,10 +3423,67 @@ produced input:
       acme/tiny-chat  gguf/docs/acme--tiny-chat/LICENSE  recipe/licenses/acme--tiny-chat/gguf/docs/acme--tiny-chat/LICENSE
 ```
 
+After the input licenses, a `lineage:` block (spec 0039, ADR 0006
+rule 5) walks the version's recipes back to the hub: each input on its
+own line, a produced input followed by its own inputs one level deeper,
+until every branch ends at a hub model file (a root). A two-hop chain:
+
+```text
+  lineage:
+    @me/coder-q4 v1
+      @me/coder-merge v2  hf-snapshot/model-00001-of-00002.safetensors
+        acme/coder-base  hf-snapshot/model-00001-of-00002.safetensors  hub-verified
+        acme/coder-instruct  hf-snapshot/model-00001-of-00002.safetensors  not hub-verified (hashed-locally)
+  lineage: complete, but 1 root file(s) are not hub-verified
+  (checked from records and sizes; run verify --repo on each id above to re-hash)
+```
+
+Each step is checked as `verify` checks one input: the file is in its
+record at the pinned SHA-256 and on disk at its recorded size, and for
+a produced input, the version is archived, its `recipe.json` still
+hashes to the SHA-256 its record holds, and that SHA-256 equals the
+recipe's pin. A failed check prints `problem:` under the input, in
+`verify`'s words, and the walk does not go below it. A root says
+`hub-verified` when its record marks the file `verified` (its SHA-256
+matched a hub-declared hash at pull time), else `not hub-verified
+(<provenance>)`, or `not hub-verified (unknown)` for an older record
+with no per-file provenance. The shown version gets the same checks as
+a produced input (its `recipe.json` still hashes to the SHA-256 its
+record holds); if they fail, its `problem:` prints under its own line
+and nothing below it is walked. An input whose target does not parse
+(only a hand-edited or newer recipe holds one) is a `problem:`, not a
+crash, and so is a step whose directory cannot be read (`problem:
+cannot read ...`). The walk covers the recipe chain, not the shown
+version's own output files: the `files:` block lists those, and
+`verify --repo` checks them. Other lines:
+
+- `not checked: its version needs a newer reader (...)`: the input's
+  version needs a newer tool; the walk does not go below it.
+- `note: was replaced; the pinned bytes are kept as superseded copy
+  <path>`: a root replaced by `pull --replace` still has the pinned
+  bytes.
+- `(see above)` after an input: that version was already expanded
+  higher in the same tree, so it is not repeated (its own checks still
+  run).
+- `problem: cycle: @NAMESPACE/NAME vN is already on this path`: only a
+  hand-edited recipe can make one; the walk stops there.
+
+The verdict is the first of these that applies: `broken (P
+problem(s))`, `not fully checked (U step(s) need a newer reader)`,
+`complete, but K root file(s) are not hub-verified`, then `unbroken back
+to hub hashes (N step(s), R hub root(s))`. The caveat line
+under it is literal: the walk reads records and file sizes and never
+hashes a model file; it re-hashes one small `recipe.json` per distinct
+version.
+To re-hash the chain, run `verify --repo` on each id in the tree:
+`verify --repo` on the shown id re-hashes only its own files, and
+checks its direct inputs from records and sizes as the walk does.
+`show` exits 0 whatever the walk finds: it reports; branch on
+`verify`'s exit codes.
+
 A version this tool cannot read is listed as `unreadable`, or as
-`newer, not shown` when it needs a newer tool, with the reason. Only a
-version's direct inputs are listed; walking the whole lineage is spec
-0039's. `show` has no `--json` yet.
+`newer, not shown` when it needs a newer tool, with the reason, and
+has no lineage block. `show` has no `--json` yet.
 
 Under each version, a `pairings:` block lists the pairings that use
 any file of that version, wherever they are filed (under the produced

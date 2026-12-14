@@ -22,6 +22,24 @@ Check items off as they ship; update when priorities shift.
 
 ## Hardening (independent of any spec)
 
+- [ ] **Spec 0039 review notes (archive trusted, so deferred).**
+  `verify` crashes (`ValueError` from `split_model_file_target`) on a
+  hand-edited recipe input with an `@` target and its `version`
+  reference removed; the lineage walk reports it as a problem.
+  Neither `verify` nor the walk compares a recipe input's
+  `version.target` with its file target's home (only the pins), so a
+  hand-edited `version.target` naming another version goes unnoticed.
+  A hand-edited recipe with no inputs (admit refuses one) gets the
+  vacuous verdict `unbroken back to hub hashes (0 step(s), 0 hub
+  root(s))`. `verify` checks an edge's file entry before the input
+  recipe's bytes while the walk checks the version first, so with two
+  breaks on one edge the two can name different problems (both say
+  broken); with a newer input recipe and a broken file entry the walk
+  says `not fully checked` where `verify` says broken. `verify --repo`
+  on a produced id still crashes with `PermissionError` when an input
+  id's directory cannot be listed (the walk now reports it as a
+  problem); give `verify` the same treatment.
+
 - [ ] **Spec 0034 review notes (archive trusted, so deferred).** A
   hand-edited `last_sync_failure.at` without a timezone makes the
   `failed_since_success` comparison raise `TypeError`, and `status`
@@ -197,7 +215,7 @@ Check items off as they ship; update when priorities shift.
   private validator to check `stored_as`. Make it a public function
   of `records` and call that.
 
-## Next spec (0039) — pick one
+## Next spec (0040) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each

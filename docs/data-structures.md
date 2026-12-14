@@ -721,14 +721,18 @@ models/
 `iter_model_dirs` skips every `@` directory, so code that splits an id
 as `<owner>/<repo>` never sees one; `status`, `show`, `verify`,
 `remove`, `migrate`, and `views` walk produced versions through
-`produced/walk.py`. Only real directories named `v<N>` (`N` from 1, no
-leading zero) count as versions. Anything else under `@<namespace>/`
-(a `v2 copy/`, a `v01/`, a symlink, a loose file, an id directory
-whose name breaks the id rule) is a stray, which `verify` reports as
-drift (`produced_strays`). A version is never changed: a
-different recipe or different output bytes make a new version, and a
-version leaves only through `remove @<namespace>/<name> --version N`,
-whole.
+`produced/walk.py`. Recipes form the lineage graph (ADR 0006 rule 5):
+`show @<namespace>/<name>` follows each produced input to its
+version's recipe until every branch ends at a hub file
+(`produced/chain_walk.py`, spec 0039), checking each edge from
+records, sizes, and pins; it never hashes a model file. Only real
+directories named `v<N>` (`N` from 1, no leading zero) count as
+versions. Anything else under `@<namespace>/` (a `v2 copy/`, a `v01/`,
+a symlink, a loose file, an id directory whose name breaks the id
+rule) is a stray, which `verify` reports as drift (`produced_strays`).
+A version is never changed: a different recipe or different output
+bytes make a new version, and a version leaves only through `remove
+@<namespace>/<name> --version N`, whole.
 
 ### `recipe/recipe.json`
 

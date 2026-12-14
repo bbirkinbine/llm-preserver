@@ -6,7 +6,8 @@ and commit, the command verbatim, the configs, the auxiliary inputs
 stored", spec 0038), the reproducibility claim, the note, the input
 licenses as the recipe carries them with the license files copied into
 the version (model, stored path, and ``via`` the version a carried copy
-came through), the version's files, and the
+came through), the lineage walk back to hub roots with its verdict
+(spec 0039), the version's files, and the
 pairings that use a file of the version (spec 0037 criterion 8), filed
 under the id or under a hub model that pairs it as a companion, each
 with its state. A version this tool cannot read is named with the
@@ -21,9 +22,11 @@ from pathlib import Path
 import typer
 
 from llm_preserver.cli.app import fail
+from llm_preserver.cli.show_lineage import lineage_lines
 from llm_preserver.cli.show_pairings import pairing_lines, unread_line
 from llm_preserver.cli.status_sources import UNKNOWN, read_pairings
 from llm_preserver.pairings.index import PairingIndex
+from llm_preserver.produced.chain_walk import LineageWalker
 from llm_preserver.produced.ids import ProducedId, produced_ids
 from llm_preserver.produced.index import IndexedVersion, UnreadableVersion, scan_recipes
 from llm_preserver.produced.recipe import Recipe, stored_aux_rel
@@ -54,11 +57,12 @@ def show_produced(path: Path, target: str) -> None:
     if not entries:
         raise fail(f"no produced versions for {target} in {path}")
     pairings, note = read_pairings(path)
+    walker = LineageWalker(path)
     typer.echo(f"# {produced_id}")
     for entry in sorted(entries, key=lambda item: item.version):
         typer.echo("")
         lines = (
-            _version_lines(entry)
+            _version_lines(entry, walker)
             if isinstance(entry, IndexedVersion)
             else [
                 f"## v{entry.version}  {'newer, not shown' if entry.newer else 'unreadable'}",
@@ -94,10 +98,11 @@ def _version_pairings(
     return lines
 
 
-def _version_lines(entry: IndexedVersion) -> list[str]:
-    """One readable version: recipe, then files."""
+def _version_lines(entry: IndexedVersion, walker: LineageWalker) -> list[str]:
+    """One readable version: recipe, its lineage (spec 0039), then files."""
     lines = [f"## v{entry.version}", f"  recipe sha256: {entry.recipe_sha256}"]
     lines += _recipe_lines(entry.recipe)
+    lines += lineage_lines(*walker.walk(entry))
     lines.append("  files:")
     for artifact in entry.record.artifacts:
         for item in artifact.files:

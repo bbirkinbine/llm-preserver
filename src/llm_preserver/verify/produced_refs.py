@@ -71,20 +71,50 @@ def check_produced_ref(
         found = check_produced_input(root, file_ref.target, file_ref.target, findings)
     except InputVersionNewerError as exc:
         # Nothing here can judge it; each caller decides what an unchecked input means.
-        detail = str(exc).removeprefix(f"{file_ref.target}: ").removesuffix(_UPGRADE)
+        detail = newer_detail(exc, file_ref.target)
         outcome.newer = True
         outcome.notes.append(f"{named} not checked: its version needs a newer reader ({detail})")
         return outcome
     outcome.problems += [f"{named}: {problem.detail}" for problem in findings.problems]
     if found is None:
         return outcome
-    if found.sha256 != file_ref.pin.lower():
-        outcome.problems.append(
-            f"{named}: the record holds SHA-256 {found.sha256}, {pinned_by} pins {file_ref.pin}"
-        )
-    if found.version is not None and found.version.pin != version_ref.pin.lower():
-        outcome.problems.append(
-            f"{named}: its version's recipe SHA-256 is {found.version.pin}, "
-            f"{pinned_by} pins {version_ref.pin}"
-        )
+    version_sha256 = found.version.pin if found.version is not None else None
+    outcome.problems += [
+        f"{named}: {detail}"
+        for detail in pin_problems(found.sha256, version_sha256, file_ref, version_ref, pinned_by)
+    ]
     return outcome
+
+
+def newer_detail(exc: InputVersionNewerError, target: str) -> str:
+    """Why a version needs a newer reader, without the target prefix or the remedy."""
+    return str(exc).removeprefix(f"{target}: ").removesuffix(_UPGRADE)
+
+
+def pin_problems(
+    file_sha256: str,
+    version_sha256: str | None,
+    file_ref: Reference,
+    version_ref: Reference,
+    pinned_by: str,
+) -> list[str]:
+    """Where the archived file and version differ from what the references pin, unprefixed.
+
+    Args:
+        file_sha256: The SHA-256 the version's record holds for the file.
+        version_sha256: The version's recipe SHA-256 its record holds.
+        file_ref: The ``model-file`` reference.
+        version_ref: The ``produced`` reference.
+        pinned_by: What pins them, as a message names it.
+
+    Returns:
+        One text per mismatched pin; empty when both match.
+    """
+    problems: list[str] = []
+    if file_sha256 != file_ref.pin.lower():
+        problems.append(f"the record holds SHA-256 {file_sha256}, {pinned_by} pins {file_ref.pin}")
+    if version_sha256 is not None and version_sha256 != version_ref.pin.lower():
+        problems.append(
+            f"its version's recipe SHA-256 is {version_sha256}, {pinned_by} pins {version_ref.pin}"
+        )
+    return problems
