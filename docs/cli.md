@@ -2752,15 +2752,15 @@ and `--plan` (ADR 0005).
 
 | Flag | Meaning |
 | --- | --- |
-| `@NAMESPACE/NAME` | The produced id. Each part is a letter or digit followed by letters, digits, `.`, `_`, or `-` (the hub id rule). The leading `@` keeps it apart from every hub id. |
-| `--output LOCAL:ARCHIVED` | A file the owner's tool wrote, and its path inside the version. Repeatable; at least one. Split at the last `:`. `ARCHIVED` is `<format>/<file>` at least, the format one of `gguf`, `hf-snapshot`, `mlx`. |
+| `@NAMESPACE/NAME` | The produced id. Each part is a letter or digit followed by letters, digits, `.`, `_`, or `-` (the hub id rule). The leading `@` keeps it apart from every hub id. A NAME that is a reserved Windows device name (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`, with any extension) is refused at exit 2 (0.5.1). |
+| `--output LOCAL:ARCHIVED` | A file the owner's tool wrote, and its path inside the version. Repeatable; at least one. Split at the last `:`. `ARCHIVED` is `<format>/<file>` at least, the format one of `gguf`, `hf-snapshot`, `mlx`. A segment that is a reserved Windows device name is refused at exit 2 (0.5.1), as for `--store-aux`. |
 | `--input PATH` | An archived file the outputs were made from. Repeatable; at least one. `OWNER/REPO/PATH` names a hub model's file, as `pair add --file` does; `@NAMESPACE/NAME/v<N>/PATH` names a file of an admitted version. |
 | `--tool URL@SHA` | The tool that made the outputs: a declared source URL ([URL rules](#url-rules)) and a full 40-hex commit. Exactly one; required. Split at the last `@`. |
 | `--command TEXT` | The command that made the outputs, stored verbatim and never parsed. UTF-8, at most 1 MiB. The recipe stores it JSON-escaped (non-ASCII and control characters take up to six bytes each), and a recipe above 8 MiB once written is refused at exit 2, naming `--command / --note`, because no reader would read it. |
 | `--command-file FILE` | Read the command from a file instead: its bytes verbatim, minus one trailing newline. Use it for anything with quotes or `$VARS`. Exactly one of `--command` and `--command-file` is required. |
-| `--config FILE` | A file the command read (a merge config, a quantization recipe, a training config). Repeatable. Copied into the version's `recipe/configs/` under its base name. UTF-8 text, at most 1 MiB; two with the same base name are refused. |
+| `--config FILE` | A file the command read (a merge config, a quantization recipe, a training config). Repeatable. Copied into the version's `recipe/configs/` under its base name. UTF-8 text, at most 1 MiB; two with the same base name are refused, and so is a reserved Windows device name (as for `--store-aux`). |
 | `--aux FILE` | An auxiliary input: an imatrix, a calibration set, training data. Repeatable. Hashed and recorded by base name, SHA-256, and size, marked `stored: false`; **no copy is kept**. Two with the same base name (compared ignoring case, across `--aux` and `--store-aux`) are refused, as for `--config`. |
-| `--store-aux FILE` | An auxiliary input to keep with the version. Repeatable. Checked and recorded as `--aux` is, marked `stored: true`, and copied into the version's `recipe/aux/` under its base name, hashed from the staged copy and locked read-only like an output (spec 0038). A base name that is empty or holds control characters is refused at exit 2. Storing is chosen per input: a re-admission that stores an input an earlier version did not is a different recipe and writes a new version. |
+| `--store-aux FILE` | An auxiliary input to keep with the version. Repeatable. Checked and recorded as `--aux` is, marked `stored: true`, and copied into the version's `recipe/auxiliary/` under its base name, hashed from the staged copy and locked read-only like an output (spec 0038). A base name that is empty, holds control characters, or is a reserved Windows device name (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`, with any extension) is refused at exit 2: an archive on an SMB share lists such a name under a mangled short name, and `verify` would report it as drift. Storing is chosen per input: a re-admission that stores an input an earlier version did not is a different recipe and writes a new version. |
 | `--reproducible` | `deterministic`, `nondeterministic`, or `unknown` (the default). The owner's claim; recorded, never checked. |
 | `--note TEXT` | Free text stored verbatim in the recipe. |
 | `--plan` | Run every check and report the version that would be written; copy, hash outputs, pin, and write nothing. |
@@ -2824,7 +2824,7 @@ Each version's `recipe/recipe.json` records:
 - the tool's source URL and commit;
 - the command, the configs (base name and SHA-256), the auxiliary
   inputs (base name, SHA-256, size, and `stored`: `true` for a
-  `--store-aux` input kept at `recipe/aux/<name>`, `false` for an
+  `--store-aux` input kept at `recipe/auxiliary/<name>`, `false` for an
   `--aux` one), `reproducible`, and the note;
 - the license of every input model, as its record states it, carried
   and never judged. For an input from a produced version, that
@@ -2915,7 +2915,7 @@ models/
         recipe/
           recipe.json               # the recipe, canonical bytes
           configs/                  # each --config, under its base name (empty when none)
-          aux/                      # each --store-aux, under its base name, locked a-w (absent when none)
+          auxiliary/                # each --store-aux, under its base name, locked a-w (absent when none)
             imatrix.dat
           licenses/                 # the input models' license files, locked a-w (absent when none)
             acme--tiny-chat/        # <owner>--<repo> of the model the file came from
@@ -3007,7 +3007,7 @@ never calls its directory killed. `verify --staging` lists it as
 files and the input models' license files (the recipe SHA-256 needs
 them), and reports the id, the version `N` it would write, the recipe
 SHA-256, each output with its size, each aux input it would store
-(`would store aux <name> as recipe/aux/<name>  <size> bytes`), and
+(`would store aux <name> as recipe/auxiliary/<name>  <size> bytes`), and
 each license file it would copy
 (`would copy license <owner>/<repo>/<path> as <stored_as>`, with
 `via @NAMESPACE/NAME/v<N>` for a carried one). A real run prints the
@@ -3023,7 +3023,7 @@ stderr per output, `output-copy` (`{path, size}`) and `output-hash`
 (`{path}`): a `copying ...` / `hashing ...` line, or under `--json` a
 JSON line as `sources pin` writes its fetch events. Each stored aux
 input and each license copy fires the same two events, with its path
-inside the version (`recipe/aux/<name>`, `recipe/licenses/...`). An
+inside the version (`recipe/auxiliary/<name>`, `recipe/licenses/...`). An
 identical re-admission's in-place hash is an `output-hash` event too,
 with the local path as `local`.
 
@@ -3072,6 +3072,23 @@ reader:
 `admit` with it.** Versions 0.4.0 wrote keep schema 1 and stay
 readable.
 
+**0.5.0 stored aux copies under `recipe/aux/`; 0.5.1 uses
+`recipe/auxiliary/`.** `aux` is a reserved Windows device name, and an
+archive on an SMB share lists it under a mangled short name, so on such
+a share 0.5.0's own `verify` reported the stored copy's directory as
+unrecorded. Under 0.5.1 a version that 0.5.0 admitted with
+`--store-aux` reports its stored copy as missing and the old directory
+as unrecorded (exit 5), on any filesystem. The reverse also holds: a
+0.5.0 host reports a version 0.5.1 admitted with `--store-aux` as
+drift, and its own `admit --store-aux` still writes `recipe/aux/`, so
+upgrade every host that shares an archive to 0.5.1 before the next
+`admit --store-aux`. To fix an affected version, copy its outputs and
+stored copies out first if you no longer have them, remove it with
+`remove @NAMESPACE/NAME --version N` (allowed while no pairing uses it
+and no other version's recipe takes an input from it), and admit it
+again with 0.5.1. Versions admitted without `--store-aux` are
+unaffected.
+
 ### Example: a GGUF quant made with `llama-quantize`
 
 The `llama-quantize` usage below is from llama.cpp's
@@ -3107,7 +3124,7 @@ uv run llm-preserver admit @acme/tiny-chat-q4 \
 ```
 
 The version lands at `models/@acme/tiny-chat-q4/v1/`, with the
-imatrix stored at `recipe/aux/imatrix.dat` and `acme/tiny-chat`'s
+imatrix stored at `recipe/auxiliary/imatrix.dat` and `acme/tiny-chat`'s
 license files under `recipe/licenses/acme--tiny-chat/`. With `--aux`
 instead of `--store-aux` the imatrix is recorded by SHA-256 and size
 only, so keep it elsewhere if a re-run must reproduce the quant. A later `Q5_K_M` from the same input is
@@ -3138,7 +3155,7 @@ models_without_license_files}`:
   pinned, unfetchable, complete, plan}`).
 - `leftover_staging` lists staging directories a killed run left.
 - `stored_aux` is `[{name, path, size, sha256}]`, one per aux input
-  this run stored at `path` (`recipe/aux/<name>`), or would store for
+  this run stored at `path` (`recipe/auxiliary/<name>`), or would store for
   a plan; empty when already admitted.
 - `license_files` is the recipe's `license_files` entries this run
   copied, or would copy for a plan (`[{model_id, source_path,
@@ -3401,7 +3418,7 @@ order. Each version shows its recipe SHA-256, the pinned inputs (an
 input from another produced version names that version and its recipe
 SHA-256), the tool URL and commit, the command (multi-line commands
 keep their lines), the configs, the auxiliary inputs with their sizes
-and either `stored  recipe/aux/<name>` or `not stored`, the
+and either `stored  recipe/auxiliary/<name>` or `not stored`, the
 `reproducible` claim, the note, the input licenses as the recipe
 carries them (`via` a produced input when carried through one), and
 the version's files with sizes and SHA-256s. When the version carries
@@ -3699,14 +3716,14 @@ For each version:
   are small and are hashed under `--quick` too.
 - `manifest-sha256.txt` must match the record.
 - Each copy the recipe stores (spec 0038) must be on disk as the
-  recipe pins it. A stored aux input (`recipe/aux/<name>`) is checked
+  recipe pins it. A stored aux input (`recipe/auxiliary/<name>`) is checked
   like an output: size under `--quick`, a full re-hash otherwise, with
   progress. A license copy (`recipe/licenses/...`) is small and is
   hashed every time, `--quick` included. A missing, resized, or changed
   copy is drift, named by its path.
 - Nothing unrecorded may sit inside the version: a file under
   `recipe/` that the recipe does not name (an extra file in
-  `recipe/aux/` or `recipe/licenses/`, say) is drift too. Unlike a hub model,
+  `recipe/auxiliary/` or `recipe/licenses/`, say) is drift too. Unlike a hub model,
   where an unrecorded file is only reported, a version never changes,
   so anything extra in it is drift. OS metadata files are the
   exception (see below).
@@ -4076,7 +4093,7 @@ empty. The preview lists and counts the stored copies, each marked
 calibration set is not deleted uncounted. When the version's record or
 recipe cannot be read or is newer than the tool, the preview says so
 and reads the file list from disk: the outputs, and every file under
-`recipe/aux/` and `recipe/licenses/` as a recipe copy, each with its
+`recipe/auxiliary/` and `recipe/licenses/` as a recipe copy, each with its
 size on disk. The preview, the confirmation,
 `--yes`, the crash-safe order (record first), and the Ctrl-C re-run
 line (which keeps `--version`) are the same as for a hub model.

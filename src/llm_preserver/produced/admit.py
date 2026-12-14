@@ -7,7 +7,7 @@ secret scan of the command, the note and every config; the input
 models' license files found and checked (:mod:`.license_copies`, spec
 0038), so ``--plan`` refuses on a damaged one too; the auxiliary
 inputs hashed once everything else passed (``--store-aux`` ones are
-also copied into ``recipe/aux/``, spec 0038); the recipe built from what
+also copied into ``recipe/auxiliary/``, spec 0038); the recipe built from what
 passed; ``sources pin`` for the tool commit, exactly as ``pair add``
 pins its engine; then, unless ``--plan``, the version assembled in
 staging and renamed into ``models/@NAMESPACE/NAME/v<N>/``

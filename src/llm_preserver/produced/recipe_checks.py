@@ -5,7 +5,7 @@ recipe): UTF-8 text of at most 1 MiB, stored under the version's
 ``recipe/configs/`` by base name, so two with the same base name are
 refused. An auxiliary input (an imatrix, a calibration set) is hashed
 and recorded by base name, SHA-256 and size; ``--aux`` never copies it
-(ADR 0006 rule 3), ``--store-aux`` also copies it under ``recipe/aux/``
+(ADR 0006 rule 3), ``--store-aux`` also copies it under ``recipe/auxiliary/``
 (spec 0038), so two with the same base name across both flags are
 refused too; it is only
 stat'ed while the other checks run and hashed once they all pass,
@@ -23,6 +23,7 @@ from typing import cast, get_args
 from llm_preserver import hashing
 from llm_preserver.pairings.problems import Findings
 from llm_preserver.render import clean_text
+from llm_preserver.reserved_names import is_windows_reserved
 
 from .recipe import (
     MAX_CONFIG_BYTES,
@@ -63,7 +64,7 @@ class PendingAux:
     Attributes:
         label: How a problem names it (``--aux PATH`` or ``--store-aux PATH``).
         local: The file.
-        stored: True for ``--store-aux``: a copy goes under ``recipe/aux/``.
+        stored: True for ``--store-aux``: a copy goes under ``recipe/auxiliary/``.
     """
 
     label: str
@@ -81,7 +82,7 @@ class StoredSource:
     Attributes:
         label: How a problem names it (``--store-aux PATH``).
         local: The file to copy.
-        rel: Its path inside the version (``recipe/aux/<name>``).
+        rel: Its path inside the version (``recipe/auxiliary/<name>``).
         sha256: The SHA-256 the check took.
         size: Its size in bytes when checked.
     """
@@ -91,6 +92,12 @@ class StoredSource:
     rel: str
     sha256: str
     size: int
+
+
+RESERVED_NAME_DETAIL = (
+    "its base name is a reserved Windows device name (con, prn, aux, nul, com1-9, lpt1-9), "
+    "which an SMB file server lists under a mangled name; rename the file"
+)
 
 
 def check_configs(paths: list[Path], findings: Findings) -> list[CheckedConfig]:
@@ -114,6 +121,9 @@ def _read_config(path: Path, label: str, findings: Findings) -> CheckedConfig | 
     name = path.name
     if not name or clean_text(name, single_line=True) != name:
         findings.add(2, label, "its base name is empty or holds control characters")
+        return None
+    if is_windows_reserved(name):
+        findings.add(2, label, RESERVED_NAME_DETAIL)
         return None
     try:
         info = path.stat()
@@ -144,8 +154,9 @@ def check_aux(aux: list[Path], store_aux: list[Path], findings: Findings) -> lis
     The recipe records each by base name, so two with the same base
     name across both flags (compared case-insensitively, as configs
     are) are refused. A ``--store-aux`` base name becomes a file name
-    under ``recipe/aux/``, so an empty or control-character one is
-    refused, as ``--config`` refuses one (spec 0038 criterion 13).
+    under ``recipe/auxiliary/``, so an empty, control-character, or
+    reserved Windows device name is refused, as ``--config`` refuses one
+    (spec 0038 criterion 13).
     """
     pending: list[PendingAux] = []
     names: set[str] = set()
@@ -155,6 +166,9 @@ def check_aux(aux: list[Path], store_aux: list[Path], findings: Findings) -> lis
         stored = flag == "--store-aux"
         if stored and (not path.name or clean_text(path.name, single_line=True) != path.name):
             findings.add(2, label, "its base name is empty or holds control characters")
+            continue
+        if stored and is_windows_reserved(path.name):
+            findings.add(2, label, RESERVED_NAME_DETAIL)
             continue
         if path.name.casefold() in names:
             findings.add(2, label, f"another --aux or --store-aux is also named {path.name}")
@@ -179,7 +193,7 @@ def hash_aux(
 
     Returns:
         The recipe's ``aux`` entries, and the stored ones as sources to
-        copy into ``recipe/aux/``, each with the hash taken here.
+        copy into ``recipe/auxiliary/``, each with the hash taken here.
     """
     hashed: list[RecipeAux] = []
     sources: list[StoredSource] = []

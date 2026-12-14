@@ -10,7 +10,7 @@ fsynced, hashed from that staged copy (never from ``LOCAL``) through
 the late-bound :func:`llm_preserver.hashing.sha256_of`, and locked
 ``a-w`` like pulled payload, with one ``output-copy`` and one
 ``output-hash`` event per output. Each ``--store-aux`` file is copied
-to ``recipe/aux/<name>``, and each input license file to its
+to ``recipe/auxiliary/<name>``, and each input license file to its
 ``recipe/licenses/`` path, the same way (spec 0038); one whose staged
 hash differs from its check's refuses the admission at exit 5 once
 staging is swept. Then ``recipe/recipe.json`` and
@@ -102,7 +102,7 @@ def stage_version(
         digests: ``(recipe SHA-256, identity SHA-256)``: the stored
             bytes' hash and :func:`~.recipe.identity_sha256`.
         material: The configs, stored under ``recipe/configs/``, the
-            ``--store-aux`` files, copied to ``recipe/aux/``, and the
+            ``--store-aux`` files, copied to ``recipe/auxiliary/``, and the
             license copies, copied to ``recipe/licenses/``.
         on_event: Receives one ``output-copy`` and one ``output-hash``
             event per output, stored aux input and license copy.

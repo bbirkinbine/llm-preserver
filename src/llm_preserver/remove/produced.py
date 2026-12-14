@@ -1,7 +1,7 @@
 """Planning the removal of one produced version, whole (spec 0036 criterion 20).
 
 A version is ``models/@NAMESPACE/NAME/v<N>``: its record, its recipe,
-its output files, and the copies its recipe stores (``recipe/aux/``
+its output files, and the copies its recipe stores (``recipe/auxiliary/``
 and ``recipe/licenses/``, spec 0038), which the plan lists and counts
 as recipe copies, with their recipe sizes. It changes only by being
 removed whole, so the plan always covers the
@@ -13,7 +13,7 @@ and ``@NAMESPACE`` directories once they are empty.
 A version whose own record or recipe is unreadable, damaged or newer
 is still removable whole, as a degraded hub model is: its file list is
 then read from disk, the outputs as unrecorded files and anything under
-``recipe/aux/`` or ``recipe/licenses/`` as recipe copies, each with its
+``recipe/auxiliary/`` or ``recipe/licenses/`` as recipe copies, each with its
 size on disk. Only another version's recipe pinning it, a
 pairing using one of its files (spec 0037), or a recipe or pairing that
 cannot be read, blocks the removal. Removing the highest version
@@ -133,7 +133,7 @@ def _disk_files(directory: Path) -> list[PlannedFile]:
     """The files on disk of a version whose record or recipe cannot be read.
 
     Every real output file (unrecorded) and every recipe copy under
-    ``recipe/aux/`` or ``recipe/licenses/``, each with its size on
+    ``recipe/auxiliary/`` or ``recipe/licenses/``, each with its size on
     disk; the record, manifest, recipe and configs are not listed.
     """
     found: list[PlannedFile] = []

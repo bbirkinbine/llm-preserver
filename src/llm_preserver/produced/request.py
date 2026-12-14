@@ -32,7 +32,7 @@ class AdmitRequest:
         aux: Auxiliary inputs (recorded by hash, never copied), one
             per ``--aux``.
         store_aux: Auxiliary inputs recorded by hash and copied into the
-            version's ``recipe/aux/`` (spec 0038), one per ``--store-aux``.
+            version's ``recipe/auxiliary/`` (spec 0038), one per ``--store-aux``.
         reproducible: The ``--reproducible`` text, checked by ``admit``.
     """
 
@@ -91,7 +91,7 @@ class AdmitResult:
         pins: ``sources pin``'s result for the tool commit.
         leftover_staging: Staging directories a killed ``admit`` of this
             id left behind; never deleted automatically.
-        stored_aux: The aux inputs this run stored under ``recipe/aux/``
+        stored_aux: The aux inputs this run stored under ``recipe/auxiliary/``
             (or would store, for a plan); empty when already admitted.
         license_files: The license copies this run made under
             ``recipe/licenses/`` (or would make, for a plan), one per

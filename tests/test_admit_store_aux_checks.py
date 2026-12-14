@@ -3,7 +3,7 @@
 A ``--store-aux`` file takes ``--aux``'s checks: a regular file, and a
 base name unique case-insensitively across ``--aux`` and
 ``--store-aux``. Its base name becomes a file name in the archive
-(``recipe/aux/<name>``), so an empty or control-character one is
+(``recipe/auxiliary/<name>``), so an empty or control-character one is
 refused at exit 2, as ``--config`` refuses one. Each refusal is exit 2
 naming the flag, with nothing written. A file that changes between the
 checks' hash and the staged copy's hash is exit 5 naming it ("changed

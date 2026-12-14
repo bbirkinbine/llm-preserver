@@ -20,6 +20,7 @@ from llm_preserver.pairings.checks import MAX_LAUNCH_FILE_BYTES, read_launch
 from llm_preserver.pairings.commits import CheckedCommit, check_commits
 from llm_preserver.pairings.problems import Findings, PairingRefusedError
 from llm_preserver.records import ArtifactFormat, FileEntry
+from llm_preserver.reserved_names import RESERVED_PATH_DETAIL, is_windows_reserved
 from llm_preserver.sources.models import SourcesFile
 from llm_preserver.sources.urls import UrlPolicy
 
@@ -66,6 +67,9 @@ def check_id(root: Path, text: str, findings: Findings) -> ProducedId | None:
         produced_id = ProducedId.parse(text)
     except ValueError as exc:
         findings.add(2, text, str(exc))
+        return None
+    if is_windows_reserved(produced_id.name):
+        findings.add(2, text, f"its NAME {RESERVED_PATH_DETAIL}")
         return None
     variant = archived_case_variant(root, produced_id)
     if variant is not None:
@@ -159,6 +163,9 @@ def _archived_problem(archived: str) -> str | None:
         return f"the archived path must be <format>/<file>, the format one of {', '.join(FORMATS)}"
     if parts[0] not in FORMATS:
         return f"{parts[0]} is not a known format directory; use one of {', '.join(FORMATS)}"
+    reserved = [part for part in parts if is_windows_reserved(part)]
+    if reserved:
+        return f"the archived path's segment {reserved[0]} {RESERVED_PATH_DETAIL}"
     return None
 
 

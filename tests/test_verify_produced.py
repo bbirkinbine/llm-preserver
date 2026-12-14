@@ -149,11 +149,11 @@ def test_a_changed_or_missing_file_of_the_version_is_a_problem_naming_it(
         "notes.txt",
         "recipe/configs/extra.yaml",
         "recipe/scratch.json",
-        # Spec 0038: recipe/aux/ holds only the aux inputs the recipe marks
+        # Spec 0038: recipe/auxiliary/ holds only the aux inputs the recipe marks
         # stored; an unnamed file, or a copy of one recorded by hash only
         # (the fixture's imatrix.dat, stored: false), is still drift.
-        "recipe/aux/unnamed.dat",
-        "recipe/aux/imatrix.dat",
+        "recipe/auxiliary/unnamed.dat",
+        "recipe/auxiliary/imatrix.dat",
         # A file under recipe/licenses/ that the recipe's license_files
         # does not name is drift too.
         "recipe/licenses/x--y/LICENSE",

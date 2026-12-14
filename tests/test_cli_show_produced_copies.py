@@ -1,7 +1,7 @@
 """``show @NAMESPACE/NAME`` lists the copies a version stores (spec 0038 criterion 7).
 
 Under each version, an auxiliary input the recipe marks stored prints
-with ``stored`` and its path inside the version, ``recipe/aux/<name>``;
+with ``stored`` and its path inside the version, ``recipe/auxiliary/<name>``;
 one recorded by hash only keeps ``not stored``, in the same version.
 Each license copy the recipe lists prints under the input licenses
 block (after its header, before the version's ``files:``) with its

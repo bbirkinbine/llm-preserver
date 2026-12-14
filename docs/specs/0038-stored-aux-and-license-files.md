@@ -4,6 +4,11 @@
 **Last updated:** 2026-12-13
 **Depends on:** 0036, 0037
 
+> **Superseded in 0.5.1:** stored aux copies live under
+> `recipe/auxiliary/`, not `recipe/aux/` as written below. `aux` is a
+> reserved Windows device name that an SMB share lists under a mangled
+> name, which `verify` read as drift.
+
 ## Goal
 
 Finish ADR 0006 rules 3 and 6 for `admit` (spec 0036). Today an

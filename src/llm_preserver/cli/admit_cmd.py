@@ -70,7 +70,7 @@ StoreAuxOption = Annotated[
     typer.Option(
         "--store-aux",
         help="An auxiliary input to keep: hashed, recorded, and a copy stored in the "
-        "version under recipe/aux/ by its base name. Repeatable.",
+        "version under recipe/auxiliary/ by its base name. Repeatable.",
     ),
 ]
 ReproducibleOption = Annotated[
