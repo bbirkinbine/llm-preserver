@@ -60,7 +60,7 @@ The layout is documented in
 [`docs/data-structures.md`](docs/data-structures.md), so the archive
 stays readable without this tool.
 
-## Install
+## Install the command on your PATH
 
 You need Python 3.12 or newer, [`uv`](https://github.com/astral-sh/uv),
 and `git` 2.32 or newer. `pair test` also needs Linux with

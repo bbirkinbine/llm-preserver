@@ -26,7 +26,7 @@ rules below are strict about deletion. Command details are in
 ## Setup
 
 1. Install the command on your PATH (see
-   [the README](../README.md#install)), so the agent can run
+   [the README](../README.md#install-the-command-on-your-path)), so the agent can run
    `llm-preserver` from any directory.
 2. Set the archive once, in the shell profile the agent's shell reads:
 
