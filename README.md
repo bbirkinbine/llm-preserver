@@ -1,10 +1,10 @@
 # llm-preserver
 
-A command-line tool that keeps local LLMs usable for years, not just
-downloaded. It copies model files from Hugging Face into a plain
-directory archive, records where every byte came from, keeps the source
-of the engine that runs them, and tests offline that the two still work
-together.
+A command-line tool that keeps local LLMs usable in the future, not
+just downloaded today. It copies model files from Hugging Face into a
+plain directory archive, records where every byte came from, keeps the
+source of the engine that runs them, and tests offline that the two
+still work together.
 
 > ## Status
 >
@@ -16,10 +16,9 @@ together.
 
 ## Why it exists
 
-Downloading a model is easy. Knowing two years later that you still
-have every file it needs, that none has changed, and which engine
-build loads it is the part that goes wrong. This tool keeps the
-evidence:
+Downloading a model is easy. Knowing later that you still have every
+file it needs, that none has changed, and which engine build loads it
+is the part that goes wrong. This tool keeps the evidence:
 
 - **Proof that it loads.** `pair test` runs your test script against an
   archived model and an archived engine commit with the network denied,
