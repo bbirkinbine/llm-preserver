@@ -3,7 +3,7 @@
 The gate rules are pinned once in ``test_archive_marker_gates.py``; this
 is the one wiring test per command. On a marker newer than this tool
 whose ``min_reader_version`` (2) is not, the reads (``status``,
-``show``, ``verify``, ``views``, ``sources list``) work, and the writes
+``show``, ``verify``, ``sources list``) work, and the writes
 (``pull``, ``remove``, ``migrate``, ``discover``, ``init`` on an
 existing archive, ``sources add`` / ``sync``) are refused at exit 1
 naming the upgrade, with the archive untouched.
@@ -72,7 +72,6 @@ READS: dict[str, Callable[[Path, Path], list[str]]] = {
     "status": lambda root, tmp: ["status", str(root)],
     "show": lambda root, tmp: ["show", "acme/tiny-chat", str(root)],
     "verify": lambda root, tmp: ["verify", "--quick", str(root)],
-    "views": lambda root, tmp: ["views", str(root), "--dest", str(tmp / "views")],
     "sources list": lambda root, tmp: ["sources", "list", str(root)],
 }
 WRITES: dict[str, Callable[[Path, Path], list[str]]] = {

@@ -2,8 +2,8 @@
 
 Spec 0013 phase B, CLI end to end. The 0011 clean invalid-id error
 gains shape detection: an Ollama ``name:tag`` id adds a hint naming
-``discover`` / ``discover --match-ollama``; an ``hf.co/<org>/<repo>``
-id adds the exact mechanical ``pull`` translation. Exit codes and the
+``discover <name>`` (spec 0040 dropped its ``--match-ollama`` clause);
+an ``hf.co/<org>/<repo>`` id adds the exact mechanical ``pull`` translation. Exit codes and the
 0011 message itself are unchanged, and non-Ollama-shaped invalid ids
 get no hint.
 
@@ -70,7 +70,8 @@ def test_name_tag_id_adds_the_ollama_shape_hint(tmp_path, monkeypatch):
 
     assert result.exit_code == 2, output
     assert "Ollama" in output
-    assert "--match-ollama" in output
+    assert "llm-preserver discover qwen3-vl" in output
+    assert "--match-ollama" not in output
 
 
 def test_hf_co_id_adds_the_mechanical_pull_translation(tmp_path, monkeypatch):

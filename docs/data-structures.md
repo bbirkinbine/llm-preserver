@@ -3,8 +3,7 @@
 Visual reference for the on-disk and in-memory structures the tool is
 built on. This is the foundation layer (spec 0001, layout decided by
 ADR 0001 — `docs/adr/0001-model-storage.md`); every later feature —
-pull, verify, remove, runtime views (shipped — views at phase
-1, the Ollama adapter), engine sources (spec 0031), pairings (spec
+pull, verify, remove, engine sources (spec 0031), pairings (spec
 0033), the offline load test (`pair test`, spec 0035), produced
 artifacts (`admit`, spec 0036) — reads, writes, or deletes these same
 structures. Diagrams
@@ -720,7 +719,7 @@ models/
 
 `iter_model_dirs` skips every `@` directory, so code that splits an id
 as `<owner>/<repo>` never sees one; `status`, `show`, `verify`,
-`remove`, `migrate`, and `views` walk produced versions through
+`remove`, and `migrate` walk produced versions through
 `produced/walk.py`. Recipes form the lineage graph (ADR 0006 rule 5):
 `show @<namespace>/<name>` follows each produced input to its
 version's recipe until every branch ends at a hub file
@@ -867,7 +866,7 @@ differently to each:
 | Version | Lives in | Constant | On a *newer* value |
 | --- | --- | --- | --- |
 | Archive schema | `archive.json` → `schema_version` | `archive_marker.SCHEMA_VERSION = 4` | **Refuse writes.** `pull`, `discover`, `remove`, `migrate`, `init` on an existing archive, `sources add` / `sync` / `pin`, `pair add`, `pair test`, and `admit` error and tell the user to upgrade. |
-| Minimum reader | `archive.json` → `min_reader_version` | (compared with `SCHEMA_VERSION`) | **Refuse reads.** `status`, `show`, `verify`, `views`, `sources list`, and `pair list` refuse only when this is newer than the tool. A marker without the field reads as `min_reader_version == schema_version`. |
+| Minimum reader | `archive.json` → `min_reader_version` | (compared with `SCHEMA_VERSION`) | **Refuse reads.** `status`, `show`, `verify`, `sources list`, and `pair list` refuse only when this is newer than the tool. A marker without the field reads as `min_reader_version == schema_version`. |
 | Record schema | `model-record.json` → `record_schema_version` | `records.RECORD_SCHEMA_VERSION = 7` | **Flag, don't refuse.** `status` shows it in the completeness column; `show` warns on stderr but still renders. Read-only inspection stays useful. |
 | Sources file | `sources/sources.json` → `schema_version` + `min_reader_version` | `sources.models.SOURCES_SCHEMA_VERSION = 2`, `SOURCES_MIN_READER_VERSION = 1` | **Read within reach, never write newer** (spec 0034). A newer file whose `min_reader_version` this tool meets is read by `status`, `show`, `sources list`, `verify`, and the pairing checks, ignoring unknown fields; `sources add` / `sync` / `pin` and `pair add` refuse it at exit 1 asking for an upgrade. Beyond `min_reader_version`, every command refuses it as newer. |
 | Pairing file | `pairings/.../pairing.json` → `schema_version` + `min_reader_version` | `pairings.models.PAIRING_SCHEMA_VERSION = 2` (written as 1 for hub files only, as 2 with `min_reader_version` 2 when a produced file is present; spec 0037) | **Read within reach, else report as newer** (spec 0034). Tools at 0.3.0 or earlier read only schema 1, so they report every schema-2 pairing as newer (their `verify` exits 1 and their hub `remove` fails closed), but a 0.3.0 `remove @NAMESPACE/NAME --version N` does not check pairings and would delete a paired version: every host sharing the archive upgrades before the first produced pairing. Within reach, the pairing is read and its unknown fields ignored. Beyond it, `verify` exits 1 (5 if anything else drifted), `pair list` lists it as `newer`, `status` marks the model it is filed under `newer pairing`, and `remove` refuses (exit 1), since it cannot prove a file unreferenced. |
@@ -1154,7 +1153,6 @@ flowchart LR
         DL["pull: selective + whole-repo<br/>(specs 0003/0004)"]
         VER["verify: re-hash disk against records<br/>(spec 0009)"]
         RM["remove: whole-model + pattern deletion<br/>(spec 0010)"]
-        VIEWS["views: disposable runtime views<br/>(spec 0002, phase 1: ollama)"]
         SRC["sources: bare engine repos,<br/>pins, submodule closure<br/>(spec 0031)"]
         PAIR["pairings: engine commit +<br/>model files + launch line<br/>(spec 0033)"]
         PTEST["pair test: offline load test,<br/>result files in tests/<br/>(spec 0035)"]
@@ -1166,7 +1164,6 @@ flowchart LR
     PAIR -- "pins model files<br/>by SHA-256" --> REC
     PAIR -- "pins engine commits" --> SRC
     PTEST -- "runs a pairing offline;<br/>adds tests/ results,<br/>never edits pairing.json" --> PAIR
-    VIEWS -- "reads only; generates<br/>disposable symlink/config views" --> REC
     RM -- "deletes payload + entries;<br/>whole-model or pattern subset;<br/>regenerates record + manifest" --> REC
     VER -- "git fsck + pin refs<br/>for every declared source" --> SRC
     ADMIT -- "pins inputs by SHA-256;<br/>writes a version's record" --> REC

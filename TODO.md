@@ -215,7 +215,7 @@ Check items off as they ship; update when priorities shift.
   private validator to check `stored_as`. Make it a public function
   of `records` and call that.
 
-## Next spec (0040) — pick one
+## Next spec (0041) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -227,23 +227,6 @@ structure versioned, every cross-link pinned).
   rule 3 amendment): only if an engine the owner depends on cannot be
   rebuilt from source without its prebuilt wheels or kernels. Use an
   existing CLI, not a hand-built forge API client.
-- [ ] **0040 — `views` for produced versions** (ADR 0006 follow-on 1):
-  `views` lists an `@NAMESPACE/NAME` id and skips it whole today, with
-  a reason naming this spec. Take it up here, or later when a runtime
-  needs it.
-
-- [ ] **Runtime views, later phases** (spec 0002; phase 1 shipped,
-  PR #20 — see Shipped): LM Studio / llama.cpp / vLLM adapters over
-  the same core, plus the phase-1 deferrals (sharded-GGUF linking,
-  `--model` scoping). Candidate addition (researched 2026-08-01):
-  **Unsloth Studio** — Unsloth's local inference app (beta;
-  installer-based, not the `unsloth` pip fine-tuning library). Runs
-  GGUF/safetensors via llama.cpp, serves OpenAI/Anthropic-compatible
-  APIs, and detects models from the HF hub cache or a user-selected
-  folder — so unlike Ollama, no manifest/blob synthesis: the adapter
-  is likely just a directory of symlinks to archived GGUFs (same
-  shape as the planned LM Studio / llama.cpp adapters). Hold until
-  it leaves beta before pinning tests to its layout.
 - [ ] **Interactive listing TUI** (promoted from smaller items —
   consolidated here from its duplicate smaller-item entry): after
   0006's live testing, the numbered-pick UX is workable but the scroll
@@ -993,7 +976,7 @@ queue entry did **not** make the spec and stay open here:
   The skill should teach the agent-safe forms: `--plan` before any
   pull, `--include` + `--yes` + `--progress` for unattended runs,
   `--revision` for repos that keep quants on branches (spec 0024),
-  `views` for Ollama instead of copying into its store, what each exit
+  what each exit
   code means and which ones need the human, and that deletion inside
   an archive goes through `remove`, never `rm`. Open questions: a
   checked-in file vs a `llm-preserver skills` command that generates

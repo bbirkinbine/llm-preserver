@@ -3,18 +3,17 @@
 ``ollama_shape_hint`` inspects a raw id that the hub's own validator
 already rejected and, when the id is Ollama-shaped, composes a courtesy
 hint pointing at the deterministic recovery command: ``name:tag`` gets
-``discover``/``discover --match-ollama`` pointers, ``hf.co/<org>/<repo>``
-gets the exact mechanical ``pull`` translation. Detection only: no id
+a ``discover <name>`` pointer, ``hf.co/<org>/<repo>`` gets the exact
+mechanical ``pull`` translation. Spec 0040 removed the local-store
+match mode, so no hint names it and the hint module reads no store. Detection only: no id
 is ever rewritten, nothing here talks to a network, and an id that is
 not Ollama-shaped (or whose embedded repo id is not a valid pasteable
 token — 0007 rule) yields None, never a guess and never an exception.
-
-Split from test_ollama_store.py preemptively (300-line rule).
 """
 
 import pytest
 
-from llm_preserver.ollama_store import ollama_shape_hint
+from llm_preserver.ollama_name_hint import ollama_shape_hint
 
 
 def tokens_of(hint: str) -> list[str]:
@@ -43,18 +42,20 @@ def test_name_tag_hint_points_discover_at_the_tag_stripped_name():
     hint = ollama_shape_hint("qwen3-vl:30b-a3b-instruct")
 
     assert hint is not None
-    assert "discover" in hint
-    # The tag-stripped model name must appear as its own token — not
-    # merely as the prefix of the full name:tag form.
+    # The pasteable command, with the tag-stripped model name as its
+    # own token, not merely as the prefix of the full name:tag form.
+    assert "llm-preserver discover qwen3-vl" in hint
     assert "qwen3-vl" in tokens_of(hint)
 
 
-def test_name_tag_hint_points_match_ollama_at_the_full_name_tag():
+def test_name_tag_hint_never_names_match_ollama():
+    # Spec 0040 criterion 4: the bare-name hint is the old sentence
+    # without its --match-ollama clause; discover is the one command left.
     hint = ollama_shape_hint("qwen3-vl:30b-a3b-instruct")
 
     assert hint is not None
-    assert "--match-ollama" in hint
-    assert "qwen3-vl:30b-a3b-instruct" in hint
+    assert "--match-ollama" not in hint
+    assert hint.rstrip().endswith("llm-preserver discover qwen3-vl")
 
 
 # --- hf.co/<org>/<repo>[:<quant>] shape -------------------------------------

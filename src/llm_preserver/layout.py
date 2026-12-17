@@ -223,8 +223,8 @@ class UnmigratedArchiveError(Exception):
 def require_migrated_archive(archive_root: Path) -> None:
     """Refuse to add or relocate content in a pre-ADR-0003 archive.
 
-    Reads and runtime views stay available — ``status``, ``show``,
-    ``verify`` and ``views`` all keep working, and ``verify`` still
+    Reads stay available — ``status``, ``show`` and ``verify`` all
+    keep working, and ``verify`` still
     refreshes its own manifest. What is gated is *writing new content*:
     a pull into an unconverted archive would create the publisher's
     directory while the same repo's files still sat under another one,

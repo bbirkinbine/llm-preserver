@@ -94,9 +94,7 @@ runtime-locked working copies, not archives.
   adopted only when its SHA256 matches the hub's published hash.
   Importing from Ollama, LM Studio, or Hugging Face caches, or from
   arbitrary local files, is out of scope. Not import: copying between
-  archives (`migrate --to`), reading a local store to find the repo
-  to pull (`discover --match-ollama`), or seeding a runtime from the
-  archive (`views`). Tradeoff: a model no longer on the hub cannot be
+  archives (`migrate --to`). Tradeoff: a model no longer on the hub cannot be
   archived, so archive what you want to keep while it is still
   published. *Revised 2026-12-10:* one exception — a **produced**
   artifact (the user's own quant, merge, or fine-tune) whose recipe
@@ -148,8 +146,10 @@ numbers):
   bulk storage and local disks, so generate disposable symlink/config
   views that let runtimes run models *in place* from the (payload-
   immutable) archive — LM Studio symlink tree, llama.cpp/vLLM direct
-  paths, optional best-effort Ollama linker. Ships after the download
-  specs.
+  paths, optional best-effort Ollama linker. Phase 1 (Ollama) shipped
+  in PR #20; **superseded by `0040-remove-runtime-views.md`**, which
+  removed `views` and `discover --match-ollama` (2026-12-17): the
+  agent that builds a runtime copies or links files itself.
 - `0003-selective-pull.md` — **shipped 2026-07-11 (PR #4)**: `pull`
   downloads selected files from an exact hub repo id with checksums,
   pinned commit, and a schema-v2 record; per-file provenance,
@@ -210,7 +210,8 @@ Planned features, spec pending (in rough priority order):
   produced versions as `0037-pairings-on-produced-versions.md`; stored
   auxiliary inputs and copied input license files as
   `0038-stored-aux-and-license-files.md`. Queued: the lineage walk in
-  `show` (0039); `views` for produced versions (0040).
+  `show` (0039). `views` for produced versions was dropped when spec
+  0040 removed `views`.
 - **Agent-first output** (ADR 0005) — `--json` on new commands from
   their first version; existing commands adopt it as queued in
   TODO.md.

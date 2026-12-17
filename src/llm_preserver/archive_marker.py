@@ -181,7 +181,7 @@ def require_archive(path: Path) -> None:
 def require_readable_archive(path: Path) -> None:
     """The read gate: ``path`` is an archive this tool may read.
 
-    Read-only commands (``status``, ``show``, ``verify``, ``views``,
+    Read-only commands (``status``, ``show``, ``verify``,
     ``sources list``) call this. It refuses only when the marker's
     ``min_reader_version`` is newer than this tool.
 

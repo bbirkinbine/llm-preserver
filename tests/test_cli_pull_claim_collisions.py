@@ -128,7 +128,8 @@ def test_ollama_shaped_id_keeps_its_error_and_creates_no_staging(
     out = everything(result)
     assert result.exit_code == 2, out
     assert "not a valid Hugging Face repo id" in out
-    assert "--match-ollama" in out
+    assert "llm-preserver discover qwen3-vl" in out
+    assert "--match-ollama" not in out
     assert "Traceback" not in out
     assert not (archive / ".staging").exists()
     # Control: a valid id against the same archive does create (and hold) a leaf.

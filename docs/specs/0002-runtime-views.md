@@ -1,12 +1,16 @@
 # 0002 — Runtime views
 
-**Status:** paused
-**Last updated:** 2026-09-23
+**Status:** superseded-by-0040
+**Last updated:** 2026-12-17
 **Depends on:** 0001
 
-**Phase:** Phase 1 (shared core + Ollama) shipped in PR #20. Later adapters
-remain candidates in `TODO.md`; no runtime-view implementation is currently
-in flight.
+**Superseded:** [spec 0040](0040-remove-runtime-views.md) removed the
+`views` command and every later phase (Brian, 2026-12-17): each engine
+has its own requirements, and the agent that builds a runtime copies or
+links model files itself.
+
+**Phase:** Phase 1 (shared core + Ollama) shipped in PR #20 and was
+removed by spec 0040. The later adapters were never built.
 
 ## Goal
 

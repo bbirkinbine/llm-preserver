@@ -2,9 +2,9 @@
 
 An archive still holding pre-ADR-0003 content must convert before it
 accepts new content. ``pull`` and ``remove`` refuse (exit 2) naming
-``migrate`` and how many directories are affected; ``status``, ``show``,
-``verify`` and ``views`` keep working, so the archive stays inspectable
-and runnable for the whole conversion window.
+``migrate`` and how many directories are affected; ``status``, ``show``
+and ``verify`` keep working, so the archive stays inspectable for the
+whole conversion window.
 
 Criterion 25 is the reason the gate exists at all: a pull writing the
 new layout into an unconverted archive would create ``unsloth/X-GGUF/``
@@ -152,15 +152,6 @@ def test_verify_still_audits_an_unmigrated_archive(unmigrated: Path) -> None:
     out = output_of(result)
     assert "unmigrated" in out
     assert (unmigrated / "models" / "Qwen" / "tiny-chat" / MANIFEST_FILENAME).is_file()
-
-
-def test_views_still_builds_from_an_unmigrated_archive(unmigrated: Path, tmp_path: Path) -> None:
-    """Runnable, not just inspectable: a curator mid-conversion can still
-    load a model."""
-    result = runner.invoke(app, ["views", str(unmigrated), "--dest", str(tmp_path / "view")])
-
-    assert result.exit_code == 0
-    assert "eligible" in output_of(result)
 
 
 def test_a_migrated_archive_lets_remove_through_again(unmigrated: Path) -> None:

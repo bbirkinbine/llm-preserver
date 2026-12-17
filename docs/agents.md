@@ -1,23 +1,33 @@
 # Using llm-preserver through an AI agent
 
-This page is for people who run `llm-preserver` through a coding or
-terminal agent (Claude Code, Codex, or similar) instead of typing every
-command. The tool is built for that use (ADR 0005): `pull`,
-`sources`, `pair`, and `admit` take `--plan`; `sources`, `pair`, and
-`admit` take `--json` and never prompt; exit codes name the fault
-domain; and a prompt that stdin cannot answer fails with a message
-naming the flag that skips it, never a hang. The agent still needs a
-few rules, because the archive is data you may not be able to
-download again.
+`llm-preserver` is built to be run by a coding or terminal agent
+(Claude Code, Codex, or similar) while a human approves the few steps
+that matter. This page is the whole guide for that: what to tell the
+agent, which commands it may run alone, and how it reads results.
 
-The command reference is [`cli.md`](cli.md). This page covers only
-what an agent needs on top of it.
+## In short
+
+- **Preview first.** `pull`, `sources`, `pair`, and `admit` take
+  `--plan`, which reports what would happen and changes nothing.
+- **No hangs.** A prompt that stdin cannot answer exits 2 and names
+  the flag that skips it.
+- **One meaning per exit code.** 0 success, 2 fix the command, 3 local
+  problem, 4 retry later, 5 stop and report. The table is
+  [below](#exit-codes).
+- **JSON where it helps.** `sources`, `pair`, and `admit` take `--json`
+  and print one object whose `next` field lists the follow-up commands.
+- **The human approves two things:** the `pull --plan` output before a
+  pull, and the `remove` preview before a delete.
+
+The archive is data you may not be able to download again, so the
+rules below are strict about deletion. Command details are in
+[`cli.md`](cli.md).
 
 ## Setup
 
 1. Install the command on your PATH (see
-   [the README](../README.md#install-the-command-on-your-path-optional-recommended)), so the agent can run `llm-preserver` from
-   any directory.
+   [the README](../README.md#install)), so the agent can run
+   `llm-preserver` from any directory.
 2. Set the archive once, in the shell profile the agent's shell reads:
 
    ```bash
@@ -40,7 +50,8 @@ Copy this into the agent's instructions (for example a project
 
 ```text
 You operate llm-preserver, a CLI that archives local LLMs for
-long-term offline use. The archive path is in $LLM_PRESERVER_ARCHIVE;
+long-term offline use. It does not run or serve models; to use an
+archived model, copy or link its files out of the archive. The archive path is in $LLM_PRESERVER_ARCHIVE;
 omit the trailing path argument. The reference is
 https://github.com/bbirkinbine/llm-preserver/blob/main/docs/cli.md.
 Check `llm-preserver <command> --help` for exact flag names before
@@ -54,7 +65,6 @@ Rules:
    with --yes only after I approve that exact preview.
 2. Pull only exact repo ids I have chosen. `discover <query>` is
    interactive; do not drive it. You may suggest repo ids; I pick.
-   `discover --match-ollama NAME[:TAG]` is non-interactive and safe.
 3. Before any pull, run the same command with --plan. Show me the
    file list, the "total to download" line, the disk preflight line,
    and every advisory and "would ask:" line. Wait for my go-ahead.
@@ -78,7 +88,7 @@ Rules:
    interrupted.
 8. Never print, echo, or log credentials (HF_TOKEN, the Hugging Face
    token file). For a gated repo, ask me to run `hf auth login`.
-9. Do not run `migrate` or `views` unless I ask.
+9. Do not run `migrate` unless I ask.
 ```
 
 ## Example task prompts
@@ -151,13 +161,11 @@ command that has one.
 | --- | --- | --- | --- | --- | --- |
 | `init` | creates the skeleton; idempotent | yes | no | no | none |
 | `discover <query>` | through the pull it hands off to | no: interactive only | no | yes (the final pull) | every step is a numbered pick; no bypass. Use `pull` with an exact id |
-| `discover --match-ollama` | no | yes | no | no | none; prints facts and the `pull` command to run |
 | `pull` | adds files | after you approve its `--plan` | no | yes | file listing: `--include` or `--whole-repo`; size confirmation: `--yes`; "selection covers every weight file" (several quants in one repo): no flag, narrow `--include` or use `--whole-repo` |
 | `status`, `show` | no | yes | no | no | none |
 | `verify` | rewrites only the regenerable `manifest-sha256.txt`; `--quick` and `--staging` write nothing | yes | no | no | none |
 | `remove` | deletes | no: only after you approve its preview | no | no | the delete confirmation: `--yes`. Without `--yes` and with no terminal it prints the preview and exits 2 |
 | `migrate` | moves model directories | no | no | yes | the confirmation: `--yes` |
-| `views` | writes a view outside the archive | when asked | no | no | none |
 | `sources add`, `sync`, `pin` | adds repos, refs, pins | yes | yes | yes | none |
 | `sources list` | no | yes | yes | no | none |
 | `pair add` | writes an immutable pairing | yes | yes | yes | none |
@@ -195,8 +203,7 @@ table follows the gated-repo note),
 [pair](cli.md#--json-and-exit-codes-pair),
 [admit](cli.md#--json-and-exit-codes-admit),
 [verify](cli.md#verify--audit-the-archive-against-its-records),
-[remove](cli.md#remove--delete-a-model-or-some-of-its-files-from-the-archive),
-and [views](cli.md#views--run-archived-models-in-place-phase-1-ollama).
+and [remove](cli.md#remove--delete-a-model-or-some-of-its-files-from-the-archive).
 
 ## The `--json` envelope
 
@@ -227,13 +234,23 @@ their wording may change between releases: match on meaning (a byte
 count that moves, a nonzero rate), not exact text. See
 [`cli.md` → Agent-driven pulls](cli.md#agent-driven-pulls---progress).
 
+## Using an archive from the engine's side
+
+The tool does not stage models for a runtime. When the agent builds
+or starts an engine, it reads the pairing (`pair list --json`) for
+the engine commit, the model files, and the launch line, clones the
+archived source at that commit, and copies the model files to
+fast local disk or links to them. Treat the archive as read-only
+while doing so: copy out of it, never move.
+
 ## Sharing an archive between machines
 
 If the archive is on a NAS path used by several hosts, upgrade every
 host before the first use of a feature that changes the archive
 format. The current cases are listed in
-[the README](../README.md#sharing-an-archive-between-machines). An agent that sees exit 1 with "upgrade
-llm-preserver" has hit one of them on an older host.
+[`cli.md`](cli.md#upgrading-hosts-that-share-an-archive). An agent
+that sees exit 1 with "upgrade llm-preserver" has hit one of them on
+an older host.
 
 ## Not shipped yet
 

@@ -85,14 +85,6 @@ def migrate(
             help="Write a converted copy at this root instead of migrating in place.",
         ),
     ] = None,
-    view_dest: Annotated[
-        list[str] | None,
-        typer.Option(
-            "--view-dest",
-            help="A runtime-view destination to name in the refresh hint; repeatable. "
-            "Never opened — migrate only prints the command to re-run.",
-        ),
-    ] = None,
     plan_only: Annotated[
         bool,
         typer.Option("--plan", help="Show what would move and change nothing."),
@@ -104,7 +96,6 @@ def migrate(
 ) -> None:
     """Convert an archive to one directory per source repo (ADR 0003)."""
     repos = list(repo or [])
-    dests = [Path(dest) for dest in (view_dest or [])]
     try:
         require_archive(path)
         plan = plan_migration(path, repos or None)
@@ -116,7 +107,7 @@ def migrate(
 
     stale = _stale_marker(path) if plan.is_empty and to is None and not repos else None
     stuck = _stuck_directories(path) if stale is not None else []
-    echo_plan(plan, path, dests)
+    echo_plan(plan, path)
     if stuck:
         names = ", ".join(clean_text(model_id, single_line=True) for model_id in stuck)
         message = (
