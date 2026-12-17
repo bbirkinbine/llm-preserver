@@ -3,7 +3,7 @@
 CLI tool that archives local LLMs for long-term offline use.
 It pulls model artifacts (GGUF quants, full Hugging Face snapshots)
 from model hubs into a runtime-independent local archive, and preserves
-everything needed to still run them years later: weights, tokenizer/
+everything needed to still run them later: weights, tokenizer/
 config/chat template, license + model card, source URL, SHA256
 checksums, a per-model record, and offline smoke tests. Design source:
 "Local AI Model Preservation Plan" (Obsidian vault, Research/AI) —
@@ -13,9 +13,8 @@ Specs use **local-only numbering** (no GitHub issues): next number =
 highest existing 4-digit prefix in `docs/specs/` + 1; branches are
 `spec-NNNN-<slug>`. See `docs/specs/README.md` → "Local-only mode".
 
-This repo is **public** on GitHub (`github.com/bbirkinbine/llm-preserver`)
-or will become public after the first feature lands. Treat every change
-as world-readable from commit #1.
+This repo is **public** on GitHub (`github.com/bbirkinbine/llm-preserver`,
+public since 2026-12-17). Every change is world-readable from commit #1.
 
 `AGENTS.md` is the canonical contract for every agent (Claude Code,
 Codex, Pi). `CLAUDE.md` is a one-line `@AGENTS.md` import. The block
@@ -461,18 +460,22 @@ work.
   markers after every `--update` until the issues close.
 - **Spec 0031 (engine sources, ADR 0004) shipped in PR #90** on
   `spec-0031-engine-sources`; a live run on a network-share archive
-  and the `v0.2.0` tag are owed after merge. Spec 0032 (migrate keeps
+  was owed after merge. Spec 0032 (migrate keeps
   local derivatives, raises a stale marker) shipped in PR #91; running
   `migrate` on the owner's archive is owed after merge, then
   `sources add` there. Spec 0033 (pairings) shipped in PR #93;
-  the first real pairings were recorded on the owner's archive (2026-12-11). Spec 0034 (source upkeep: sync failures recorded, packed fetches, forward-compatible `sources.json` / `pairing.json` reading) shipped in PR #94; every host using an archive upgrades once after it, since `sources.json` moves to schema 2. Spec 0035 (`pair test`, the offline load test, ADR 0004 follow-on 3) shipped in PR #95; it needs Linux with `bwrap`; the first real run passed on the owner's archive (2026-12-12). Spec 0036 (produced artifacts, first half: `admit`, `@NS/NAME/v<N>` versions, archive marker 4) shipped in PR #97; every host using an archive upgrades before the first `admit`, which raises the marker to 4. Spec 0037 (pairings and `pair test` on produced versions; `pairing.json` schema 2; version 0.4.0) shipped in PR #99; every host sharing an archive upgrades before the first produced pairing, because a 0.3.0 host's `remove --version` does not check pairings. Spec 0038 (stored aux inputs, copied license files, recipe schema 2, version 0.5.0) shipped in PR #100; every host sharing an archive upgrades before the first admit with 0.5.0, because a 0.4.0 host's `admit` into the same id writes a duplicate version. Version 0.5.1 (2026-12-13, no spec) moves stored aux copies from `recipe/aux/` to `recipe/auxiliary/`, since an SMB share mangles the reserved name `aux` and `verify` read it as drift; `admit` now refuses reserved Windows names in every owner-chosen path. Every host upgrades to 0.5.1 before the next `admit --store-aux`. Spec 0039 (lineage walk in `show`, version 0.5.2) shipped in PR #103. Spec 0040 (remove `views`, `discover --match-ollama`, and `migrate --view-dest`; version 0.6.0) shipped in PR #106; no archive format change, so hosts upgrade in any order. The `v0.6.0` tag is owed after merge. The next free spec number is 0041.
-- **Releases** (Brian, 2026-12-10): hand-tagged SemVer, annotated
-  `v`-prefixed tags plus a GitHub Release, staying 0.x. Bump MINOR when
-  the archive format or a command group changes, PATCH for fixes. No
-  release-please (it needs Conventional Commits, which this log does
-  not use). `v0.1.0` = `44b34f7`, the last marker-2 tool; engine
-  sources (spec 0031) ships as `v0.2.0`. Tagging and publishing need
-  the human's explicit approval.
+  the first real pairings were recorded on the owner's archive (2026-12-11). Spec 0034 (source upkeep: sync failures recorded, packed fetches, forward-compatible `sources.json` / `pairing.json` reading) shipped in PR #94; every host using an archive upgrades once after it, since `sources.json` moves to schema 2. Spec 0035 (`pair test`, the offline load test, ADR 0004 follow-on 3) shipped in PR #95; it needs Linux with `bwrap`; the first real run passed on the owner's archive (2026-12-12). Spec 0036 (produced artifacts, first half: `admit`, `@NS/NAME/v<N>` versions, archive marker 4) shipped in PR #97; every host using an archive upgrades before the first `admit`, which raises the marker to 4. Spec 0037 (pairings and `pair test` on produced versions; `pairing.json` schema 2; version 0.4.0) shipped in PR #99; every host sharing an archive upgrades before the first produced pairing, because a 0.3.0 host's `remove --version` does not check pairings. Spec 0038 (stored aux inputs, copied license files, recipe schema 2, version 0.5.0) shipped in PR #100; every host sharing an archive upgrades before the first admit with 0.5.0, because a 0.4.0 host's `admit` into the same id writes a duplicate version. Version 0.5.1 (2026-12-13, no spec) moves stored aux copies from `recipe/aux/` to `recipe/auxiliary/`, since an SMB share mangles the reserved name `aux` and `verify` read it as drift; `admit` now refuses reserved Windows names in every owner-chosen path. Every host upgrades to 0.5.1 before the next `admit --store-aux`. Spec 0039 (lineage walk in `show`, version 0.5.2) shipped in PR #103. Spec 0040 (remove `views`, `discover --match-ollama`, and `migrate --view-dest`; version 0.6.0) shipped in PR #106; no archive format change, so hosts upgrade in any order. The next free spec number is 0041.
+- **Releases** (Brian, 2026-12-10; revised 2026-12-17, when the repo
+  went public): the version is `version` in `pyproject.toml`, SemVer,
+  staying 0.x. Bump MINOR when the archive format or a command group
+  changes, PATCH for fixes. Each version bump that merges gets an
+  annotated `v`-prefixed tag on its merge commit and a GitHub Release
+  whose notes say what changed and what an existing archive or host
+  must do. Tagging and publishing need the human's explicit approval;
+  ask once the PR is merged, and do not list a tag as owed before
+  then. Tags exist for `v0.1.0` (`44b34f7`, the last marker-2 tool)
+  and from `v0.6.0` on; 0.2.0 through 0.5.2 shipped untagged while the
+  repo was private and stay that way.
 
 - Specs: `0000` evergreen (revised 2026-12-10); `0002` runtime views
   superseded-by-0040 (phase 1 shipped in PR #20, removed by 0040);

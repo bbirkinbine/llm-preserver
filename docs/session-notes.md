@@ -1041,23 +1041,6 @@ is in `AGENTS.md`.
     EXL3 service ran a different engine than the one assumed.
   Owed: upgrade the tool on both hosts after merge; spec 0035
   (`pair test`).
-- **Session 43 (2026-12-13, PRs #101, #102, #103): docs for
-  newcomers and agents, 0.5.1, and spec 0039 lineage walk.** PR #101
-  restructured the README and added `docs/agents.md`. The spec 0038
-  live check (an imatrix IQ4_XS quant with `--store-aux`) found that
-  an SMB share lists the reserved name `aux` under a mangled 8.3 name,
-  so `verify` read the stored copy as drift; PR #102 (0.5.1) moved it
-  to `recipe/auxiliary/` and refuses reserved Windows names in every
-  owner-chosen path. The owner removed the 0.5.0-layout version and it
-  was re-admitted. Spec 0039 ran unattended; 10 decisions kept.
-  Hard-won facts:
-  - **Tests on a local disk cannot see SMB name mangling.** Device
-    names (`aux`, `con`, `nul`, ...) open fine by name but list under
-    another name; only a real share run caught it.
-  - **A display command that starts reading other ids inherits their
-    failure modes.** The walk made `show` list other ids' directories,
-    so an unlistable one crashed `show` until it became a problem
-    line; `verify` still crashes the same way (TODO Hardening).
 - **Session 44 (2026-12-17, PR #106): spec 0040, runtime views and
   `discover --match-ollama` removed; docs reframed.** Trigger: a
   pre-publication review of the repo. The owner's direction: each
@@ -1080,9 +1063,27 @@ is in `AGENTS.md`.
   - **The local lint gate and the pre-commit ruff hook can disagree.**
     The gate passed an import block the hook then re-sorted, which
     failed the first commit attempt.
-  Owed: the `v0.6.0` tag and host upgrades after merge (any order, no
-  format change); before publication, the dead links to the private
+  Owed: host upgrades after merge, in any order since the format did
+  not change. The repo went public the same day and `v0.6.0` was
+  tagged on the merge commit; still open after publication, the dead links to the private
   scaffold repo and the README's untagged version numbers.
+- **Session 43 (2026-12-13, PRs #101, #102, #103): docs for
+  newcomers and agents, 0.5.1, and spec 0039 lineage walk.** PR #101
+  restructured the README and added `docs/agents.md`. The spec 0038
+  live check (an imatrix IQ4_XS quant with `--store-aux`) found that
+  an SMB share lists the reserved name `aux` under a mangled 8.3 name,
+  so `verify` read the stored copy as drift; PR #102 (0.5.1) moved it
+  to `recipe/auxiliary/` and refuses reserved Windows names in every
+  owner-chosen path. The owner removed the 0.5.0-layout version and it
+  was re-admitted. Spec 0039 ran unattended; 10 decisions kept.
+  Hard-won facts:
+  - **Tests on a local disk cannot see SMB name mangling.** Device
+    names (`aux`, `con`, `nul`, ...) open fine by name but list under
+    another name; only a real share run caught it.
+  - **A display command that starts reading other ids inherits their
+    failure modes.** The walk made `show` list other ids' directories,
+    so an unlistable one crashed `show` until it became a problem
+    line; `verify` still crashes the same way (TODO Hardening).
   - **Check the thing whose content decides what you walk.** Not
     re-hashing the shown version's recipe let `show` print "unbroken"
     while `verify` exited 5, and print two verdicts on the same bytes.
