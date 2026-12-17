@@ -81,7 +81,7 @@ def test_an_archive_marked_newer_than_this_tool_is_still_refused(tmp_path: Path)
 
 
 def test_a_v1_archive_is_still_readable(tmp_path: Path) -> None:
-    # Criterion 23 keeps status / show / verify / views working on an
+    # Criterion 23 keeps status / show / verify working on an
     # unconverted archive, so the marker check must not refuse v1 —
     # otherwise migrate could never read the archive it exists to fix.
     write_marker(tmp_path, 1)

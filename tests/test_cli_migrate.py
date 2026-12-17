@@ -7,9 +7,8 @@ than acting on a piped answer, and an interrupt reprints the exact
 command that resumes the job (spec 0007). ``--plan`` is the rehearsal
 that changes nothing.
 
-The ``--view-dest`` hint lives in test_cli_migrate_views_hint.py, the
-``--to`` copy mode in test_cli_migrate_to.py, and the v1 content gate in
-test_cli_migrate_gate.py.
+The ``--to`` copy mode lives in test_cli_migrate_to.py and the v1
+content gate in test_cli_migrate_gate.py.
 
 Expected red (test-first): the `migrate` command is not registered, so
 every invoke exits 2 with click's no-such-command usage error — which is

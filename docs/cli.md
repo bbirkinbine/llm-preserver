@@ -1,58 +1,63 @@
 # CLI usage
 
-The user-facing manual for the `llm-preserver` command line. This
-document grows with the tool: every feature branch that adds or
-changes a command updates it in the same change. `--help` on any
-command is generated from the same source and is always current:
+What each `llm-preserver` command does, how it behaves when re-run or
+interrupted, and what its exit codes mean. For exact syntax, `--help`
+on any command is generated from the code and always current:
 
 ```bash
-uv run llm-preserver --help        # -h works everywhere too
-uv run llm-preserver pull -h
+llm-preserver --help        # -h works everywhere too
+llm-preserver pull -h
 ```
 
-Two top-level options come from the CLI framework (Typer) rather than
-a feature spec: `--install-completion` wires shell tab-completion for
-`llm-preserver` into the current shell (command and flag names complete
-with TAB afterwards), and `--show-completion` prints that completion
-script instead of installing it, for manual setup.
+Running the tool through an AI agent? Start with
+[`agents.md`](agents.md); it is shorter and links back here.
 
-Commands documented here: `init`, `pull` (selective, `--whole-repo`
-full snapshot, and `--plan` dry run), `discover`, `sources` (engine
-source repos), `pair` (which engine commit ran which model files,
-and `pair test`, which checks offline that a declared script still
-answers and records the result as evidence), `admit` (archive a
-model you made, with its recipe), `status`, `show`, `verify`,
-`migrate`, `remove`, `views`. Planned features are
-listed in the roadmap in
-[`specs/0000-product.md`](specs/0000-product.md)
-and appear here when they ship.
+## Commands at a glance
+
+| Command | What it does | Section |
+| --- | --- | --- |
+| `init` | Create an archive | [init](#init--create-an-archive) |
+| `discover` | Find a repo by name, interactively, then pull it | [discover](#discover--find-a-model-by-name-and-pull-it) |
+| `pull` | Fetch an exact repo's files | [pull](#pull--download-files-from-a-hugging-face-repo), [`--plan`](#pull---plan--dry-run-verify-then-run), [`--whole-repo`](#pull---whole-repo--archive-a-whole-repo-full-snapshot) |
+| `status` | List what the archive holds | [status](#status--inventory-table) |
+| `show` | One model's record, a model you made, or a source's pins | [show](#show--one-models-record-one-produced-id-or-one-sources-pins) |
+| `verify` | Re-check every file and hash, offline | [verify](#verify--audit-the-archive-against-its-records) |
+| `remove` | Delete a model or some of its files; previews first | [remove](#remove--delete-a-model-or-some-of-its-files-from-the-archive) |
+| `sources` | Keep engine git repos and pin commits | [sources](#sources--archive-engine-source-repos) |
+| `pair` | Record which engine commit ran which files; `pair test` proves it offline | [pair](#pair--record-which-engine-commit-ran-which-model-files) |
+| `admit` | File a model you made, with its recipe | [admit](#admit--archive-a-model-you-made-with-its-recipe) |
+| `migrate` | Convert an archive from an older layout | [migrate](#migrate--convert-an-archive-to-one-directory-per-source-repo) |
+
+Every command exits with the same codes: 0 success, 1 archive or
+usage, 2 user input, 3 local environment, 4 hub or git server,
+5 integrity, 130 interrupted. Each section lists the causes for its
+command; [`agents.md`](agents.md#exit-codes) has the one-page table.
+
+Two top-level options come from the CLI framework (Typer):
+`--install-completion` wires shell tab-completion into the current
+shell, and `--show-completion` prints that script for manual setup.
+
+Examples below are written `uv run llm-preserver ...`, which works
+from a clone without installing. With the command on your PATH, drop
+`uv run`.
 
 ## Environment variables
 
 Everything is optional — every path can be given explicitly — but a
-configured shell makes most commands zero-argument. The first three are
-read by `llm-preserver`; the `OLLAMA_*` pair is read by Ollama and
-only ever *printed* by this tool:
+configured shell makes most commands zero-argument. The first two are
+read by `llm-preserver`; the last is read by the Hugging Face client:
 
 | Variable | Read by | Purpose |
 | --- | --- | --- |
 | `LLM_PRESERVER_ARCHIVE` | llm-preserver | Default archive root; the trailing path argument on every command falls back to it. Explicit path wins. |
-| `LLM_PRESERVER_VIEWS` | llm-preserver | Views root for `views --dest` fallback: the dest becomes `$LLM_PRESERVER_VIEWS/<tool>` (one subdirectory per runtime). Created automatically on first `--seed-store`; keep it *outside* the archive — a dest inside the archive is refused (Ollama needs read-write on its store, and the archive is never handed out writable). Local disk is ideal: the view is kilobytes. Explicit `--dest` wins. |
 | `LLM_PRESERVER_MAX_RATE` | llm-preserver | Download cap for `pull` and `discover`, in the same form as `--max-rate` (e.g. `20M`). An explicit `--max-rate` wins; an empty value counts as unset; an invalid value is refused at exit 2. See "Capping download speed" below. |
 | `HF_HUB_DISABLE_XET=1` | huggingface_hub | Forces the Hugging Face client onto plain HTTP for the whole pull, Xet off. Files over the client's 50 GB plain-HTTP limit then cannot be fetched (exit 2, naming the variable). Pulls record such files as transport `http`, and a hash mismatch is not retried. See "Hash mismatches and the plain-HTTP retry" below. |
-| `OLLAMA_MODELS` | ollama | Points Ollama's model store at the *generated view* (never at the archive). Read at `ollama serve` startup. |
-| `OLLAMA_NOPRUNE=1` | ollama | Disables Ollama's startup prune, which would delete seeded blob links it considers unreferenced. Set it whenever serving a seeded view. |
 
 A one-time setup for the daily loop:
 
 ```bash
 # ~/.zshrc
 export LLM_PRESERVER_ARCHIVE=~/models
-export LLM_PRESERVER_VIEWS=~/llm-views
-
-# then:
-llm-preserver views --seed-store
-OLLAMA_MODELS=$LLM_PRESERVER_VIEWS/ollama OLLAMA_NOPRUNE=1 ollama serve
 ```
 
 ## init — create an archive
@@ -89,7 +94,7 @@ different things. A command that **writes** (`pull`, `discover`,
 `remove`, `migrate`, `init` on an existing archive, `sources add` /
 `sync` / `pin`, `pair add`, `pair test`, `admit`) refuses an archive whose `schema_version` is newer than
 the tool understands. A command that only **reads** (`status`, `show`,
-`verify`, `views`, `sources list`, `pair list`) refuses only when `min_reader_version`
+`verify`, `sources list`, `pair list`) refuses only when `min_reader_version`
 is newer. So a later release can add structures to the archive and this
 release can still inspect it, as long as that release keeps
 `min_reader_version` within reach. An existing marker-2 archive stays at
@@ -202,8 +207,7 @@ habit is the common case — is rejected with a one-line error and
 exit 2, not a stack trace; search the hub by name with the `discover`
 command to find the exact id. When the rejected value is
 Ollama-shaped, the error adds the recovery command: an Ollama
-`name:tag` points at `discover <name>` and
-`discover --match-ollama <name:tag>` (see the discover section), and
+`name:tag` points at `discover <name>`, and
 Ollama's `hf.co/<org>/<repo>[:<quant>]` pull syntax gets its exact
 mechanical translation (`pull <org>/<repo>`, the quant shown as an
 `--include` hint). Detection lives in the error path only — no id is
@@ -1497,84 +1501,13 @@ never wrap-adjusted, so runs stay byte-identical.
 `--plan` makes the final pull the dry run (verify, then re-run for
 real); `--verbose` and `--hf-logging` as in `pull`. `--progress` passes
 through to the pull (see "Agent-driven pulls" above), and the resume
-hint replays it; with `--match-ollama`, which never pulls, it is
-refused at exit 2 rather than silently ignored. `--max-rate` (and
-`LLM_PRESERVER_MAX_RATE`) works the same way: it caps the pull that
-discover hands off to, rides along in the resume hint, and is refused
-with `--match-ollama`, which ignores the variable. Failures map to the same exit codes
+hint replays it. `--max-rate` (and `LLM_PRESERVER_MAX_RATE`) works the
+same way: it caps the pull that discover hands off to and rides along
+in the resume hint. Failures map to the same exit codes
 as `pull` (network 3, hub-side 4). Discovery is deliberately
 interactive-only: scripts already have exact repo ids, `--include`,
 `--yes`, and `--plan`. The tool shows facts and takes your picks — it
 never recommends, scores, or auto-selects.
-
-### discover --match-ollama — which hub repo holds these bytes?
-
-For when you already *run* a model in Ollama and want to archive the
-same build — not a same-named near-miss whose outputs subtly diverge.
-Ollama's store is content-addressed and Hugging Face publishes per-file
-SHA256s, so byte-identity is checkable with metadata calls alone:
-
-```bash
-llm-preserver discover --match-ollama bge-m3:latest
-# ollama store: /Users/you/.ollama/models
-# local bge-m3:latest — model layer sha256: 4bf5cf…
-# checking the first 20 hub search results for 'bge-m3' (the hub's relevance order):
-# gpustack/bge-m3-GGUF
-#   bge-m3-FP16.gguf  1157671200 bytes  byte-identical to the local model
-#   bge-m3-Q4_K_M.gguf  437778496 bytes  unverified
-#   ...
-# CompendiumLabs/bge-m3-gguf
-#   bge-m3-f16.gguf  1157671200 bytes  unverified
-#
-# 15 of 20 results have no GGUF files: BAAI/bge-m3, Xenova/bge-m3, …
-#
-# 1 byte-identical match — run this to archive it:
-#   gpustack/bge-m3-GGUF  —  181142 downloads · 2025-07-14
-#     llm-preserver pull gpustack/bge-m3-GGUF --include bge-m3-FP16.gguf
-```
-
-Reads the model-layer digest from the local Ollama manifest
-(read-only, no Ollama server needed). The store is found by a fixed,
-disclosed probe: `$OLLAMA_MODELS` when set (an explicit override —
-never a fallback chain), else `~/.ollama/models` (macOS, Windows,
-manual Linux runs), else `/usr/share/ollama/.ollama/models` (Linux
-system installs); the first line of output names the store that was
-read, and a miss on every candidate names each path checked. It then
-searches the hub with the tag-stripped model name (`--search <term>`
-overrides) and fetches each candidate's file listing — metadata only,
-nothing downloaded, nothing hashed. By default the first 20 search
-results are checked; `--limit <n>` (max 500) pages deeper for models
-whose byte-identical repo ranks low — a low-download re-upload of a
-niche model is exactly the repo this mode exists to find. Each result
-costs one hub metadata call, which is why deeper scans are an
-explicit ask, not the default. Each
-candidate GGUF gets a stated fact: **byte-identical** (SHA256 equals
-the local blob), or **unverified** with its size, so a same-size
-different-digest file is visibly a near-miss (a different converter
-run), not a match. Candidates stay in the hub's order; repos with no
-GGUF files roll up into one summary line, and the matches print in a
-footer as the final output — the last line is the exact
-`pull --include` command that archives exactly those bytes. When
-several repos match, they all hold the same bytes and any one pull
-suffices; each match line carries the repo's hub facts (downloads ·
-last-modified · gated — the same facts search rows show) so you can
-pick by provenance. Facts, never a ranking. The tool
-never pulls — paste the command yourself (append the archive path if
-`$LLM_PRESERVER_ARCHIVE` isn't set, and add `--base-model` lineage if you
-want to direct the home).
-
-Boundaries worth knowing: match mode takes no positional arguments,
-never touches the archive, and refuses `--plan`, `--progress`, and
-`--max-rate` at exit 2 (each promises something about a pull, and match mode never
-pulls); a candidate whose metadata fails
-to load is noted and the scan continues; "no exact match was verified" is a
-successful scan (exit 0) — the facts just came back negative. A
-missing store or unknown model name exits 2 naming what was looked for
-and where. Matching is only as good as the name-search candidates:
-hf.co has no search-by-hash, so a model whose repos use unrelated
-names may find nothing even at `--limit 500` — that limitation is
-stated, not worked around with heuristics (no fuzzy matching, ever);
-`--search` with a sharper term is the deterministic lever.
 
 ## sources — archive engine source repos
 
@@ -3951,10 +3884,6 @@ uv run llm-preserver migrate ~/models
   `schema_version` 2, not 3 or 4. A copy of the whole archive names
   each produced id it leaves out as `@NAMESPACE/NAME: not copied`.
   Copy them by other means if the copy needs them.
-- `--view-dest PATH` — a runtime-view destination to name in the
-  refresh hint; repeatable. The path is composed into printed text and
-  **never opened** — migrate does not touch a view tree, it only tells
-  you what to re-run.
 - `--yes` — skip the confirmation, never the disclosure. A
   non-interactive run *without* it refuses (exit 2) rather than act on
   a piped answer.
@@ -3970,15 +3899,11 @@ recursing if anything remains, and is named in the preview first. No
 payload file is ever unlinked; bytes leave a directory by moving out of
 it.
 
-**Afterwards**: runtime views point at the old paths, so re-run `views`
-against each destination. Migration cannot discover view trees it was
-not told about — the marker points dest → archive, not the reverse.
-
 **A v1 archive must convert before it accepts new content.** `pull` and
 `remove` refuse with exit 2, naming `migrate` and the count; `sources
 add`, `sync`, and `pin` refuse with exit 1, with `migrate` in `next`.
-`status`, `show`, `verify`, and `views` keep working throughout, so the
-archive stays inspectable and runnable while you decide.
+`status`, `show`, and `verify` keep working throughout, so the
+archive stays inspectable while you decide.
 
 `migrate` raises the marker to `schema_version` 2 (the `models/`
 layout version) and never higher, and it never lowers one: migrating
@@ -4183,131 +4108,53 @@ Removing whole models, pattern subsets, or whole produced versions is
 the only deletion the tool performs; the archive is otherwise
 append-only.
 
-## views — run archived models in place (phase 1: Ollama)
+## Upgrading hosts that share an archive
 
-```bash
-uv run llm-preserver views ~/models --tool ollama --dest ~/ollama-view              # print instructions only
-uv run llm-preserver views ~/models --tool ollama --dest ~/ollama-view --seed-store # seed the external store
-llm-preserver views --seed-store   # both paths from env: $LLM_PRESERVER_ARCHIVE + $LLM_PRESERVER_VIEWS
-```
+**Every host that shares an archive upgrades before the first use of a
+feature that changes the archive format.** An older tool reads a newer
+format as newer and stops or fails closed, except where noted:
 
-Both paths have env fallbacks: the archive argument falls back to
-`$LLM_PRESERVER_ARCHIVE` (as everywhere), and `--dest` falls back to
-`$LLM_PRESERVER_VIEWS/<tool>` — a views *root* with one subdirectory
-per tool, so later adapters never collide. An explicit `--dest` wins.
-(`$OLLAMA_MODELS` itself always points at the generated view, never at
-the archive: Ollama requires read-write on its store, and the archive
-is neither Ollama-shaped nor writable by tools.)
+- **Marker 3** — any archive this release creates, or an older one
+  once a `sources` command writes to it. `v0.1.0` refuses every
+  command on it.
+- **Marker 4, from the first `admit`** (0.3.0). `v0.2.x` and earlier
+  refuse every command on it, reads included.
+- **The first pairing of a produced version** (0.4.0) writes
+  `pairing.json` schema 2. On a 0.3.0 host `verify` exits 1 and a hub
+  `remove` fails closed, but `remove @NAMESPACE/NAME --version N`
+  does not check pairings and would delete a paired version.
+- **Every `admit` from 0.5.0** writes recipe schema 2. A 0.4.0 host
+  reports the version as newer in `verify` and `show`, and its
+  `remove` fails closed while one is in the archive (removing that
+  version itself excepted). Its `admit` into
+  an id that already holds a 0.5.0 version does not fail closed:
+  repeating the same admission writes a duplicate version.
+- **`admit --store-aux` from 0.5.1** stores copies under
+  `recipe/auxiliary/` (0.5.0 used `recipe/aux/`, which an SMB share
+  lists under a mangled name). Each release reports the other's
+  stored copies as drift, so upgrade every host to 0.5.1 or later
+  before the next `admit --store-aux`.
 
-A complete first run, from nothing to a prompt — the instructions-only
-run prints this same flow with your real paths and the first usable
-model's name filled in, so every line is pasteable:
+How each version number makes the tool react is in
+[`data-structures.md`](data-structures.md#version-numbers-and-how-the-tool-reacts).
 
-```bash
-export LLM_PRESERVER_ARCHIVE=~/models    # one-time; add both to ~/.zshrc
-export LLM_PRESERVER_VIEWS=~/llm-views
+## Removed in 0.6.0
 
-llm-preserver views --seed-store         # seed (or refresh) the ollama view
-OLLAMA_MODELS=$LLM_PRESERVER_VIEWS/ollama OLLAMA_NOPRUNE=1 ollama serve
+Spec 0040 removed the commands that arranged files for a runtime to
+serve. The tool archives, records, verifies, and proves that a pairing
+loads; whoever builds a runtime (in practice an agent) copies model
+files out of the archive or links to them as that engine needs.
 
-# in a second terminal:
-ollama list                              # the archived models, minted names
-ollama run qwen/qwen3.6-27b:q8_0         # example — any name from the usable list
-```
-
-Models are too large to shuttle between bulk storage and local disks,
-so a *view* (spec 0002) makes a runtime able to find archived models
-where they already live: a disposable directory of symlinks and
-generated paperwork **outside** the archive, pointing into it. The
-archive is read-only throughout — view generation works against a
-read-only mount, writes nothing into the archive, and re-running
-refreshes the view. Deleting a view loses nothing; the marker file at
-its root (`llm-preserver-view.json`) is how both the tool and a human
-recognize the tree as generated and disposable. A non-empty `--dest`
-without that marker is refused untouched, and a `--dest` inside the
-archive is always refused.
-
-Eligibility is reported, never silent: an Ollama view links **GGUF
-files with recorded SHA256s** only. Every run prints a breakdown split
-into **usable** (each runnable model, with its exact `ollama run` name
-once seeded) and **not usable** (one short reason per model —
-safetensors-only models need a copying import; unhashed files have no
-digest to name a blob with; sharded GGUF sets are not linked in phase
-1; a produced `@NAMESPACE/NAME` id is skipped whole, since views of
-produced artifacts are spec 0040's). Companion files riding in GGUF
-artifacts (READMEs, docs) are expected and stay out of the display; genuine problems (an unhashed
-quant, a sharded set) surface under the model they belong to. If
-nothing is eligible, nothing is written and the run exits 1.
-
-Two modes:
-
-- **Default (instructions only).** Writes nothing. Prints the
-  recommended `--seed-store` flow first (run in place, no copy — the
-  tool's stance per ADR 0001: views, not copies), then the official
-  alternative — a Modelfile with `FROM <archive path>` plus
-  `ollama create`, which *copies* the weights into Ollama's own store
-  (`~/.ollama/models` by default); useful for a model you want
-  permanently inside Ollama, or if an Ollama update ever breaks
-  views.
-- **`--seed-store` (best effort, no copy).** Ollama does not support
-  external model stores; this mode is explicitly best-effort and says
-  so loudly. It seeds a complete Ollama-shaped store at `--dest`: one
-  `blobs/sha256-<digest>` symlink per eligible GGUF (Ollama names
-  blobs by the SHA256 of the file bytes — exactly what the records
-  already hold, so nothing is ever re-hashed), plus a synthesized
-  manifest and minimal config blob per model, so the models are
-  registered directly — no `ollama pull`, no `ollama create`, no
-  network. One command finishes the job:
-
-  ```bash
-  OLLAMA_MODELS=~/ollama-view OLLAMA_NOPRUNE=1 ollama serve
-  ```
-
-  and `ollama list` / `ollama run` see the archived models
-  immediately. Do **not** import seeded models with `ollama create`:
-  measured live (ollama 0.32.0), `create` rewrites GGUF layers into a
-  new full-size blob — exactly the copy this mode exists to avoid —
-  which is why the tool writes the paperwork itself.
-  `OLLAMA_NOPRUNE=1` matters: Ollama's startup prune deletes blobs no
-  manifest references, and an Ollama-initiated change that orphans a
-  seeded link would see it deleted (the archive file behind a pruned
-  link is untouched — only the link dies).
-
-Running a view server *alongside* a normal Ollama install — small
-always-on models in Ollama's own store, large archived models served
-from the view on a second port — is the recommended day-to-day shape;
-the worked setup lives in [`ollama-hybrid.md`](ollama-hybrid.md).
-
-What `--help` can't carry:
-
-- **The store is swapped, not merged.** `OLLAMA_MODELS` pointed at the
-  view hides models previously pulled into `~/.ollama/models`, and
-  vice versa. Only Ollama's model store moves; keys, logs, and other
-  runtime state stay in Ollama's normal home.
-- **Symlink targets are absolute**, so the view assumes a stable
-  archive mount point. A moved mount means regenerate the view —
-  seconds, and nothing of value lives in it.
-- **Refresh is safe for Ollama's paperwork.** Re-running rebuilds the
-  tool's own content (blob symlinks pointing into the archive, the
-  `modelfiles/` tree, the marker) and prunes stale entries for models
-  no longer archived; manifests and blobs Ollama itself created in the
-  view store are never touched.
-- **Names are minted deterministically** from the archive layout —
-  `<owner>/<repo>:<tag>` lowercased, the tag from the GGUF filename
-  — no ranking or judgment, same stance as `discover`.
-- **Blob names come from recorded digests, not from re-hashing.** The
-  seeded store asserts the SHA256s the records hold; run
-  `llm-preserver verify <archive>` first when seeding a view of an
-  archive you did not create.
-- **No template layers, by design.** The synthesized paperwork
-  carries no template/params layers; Ollama falls back to the chat
-  template embedded in the GGUF itself. Verified live for both model
-  classes: embeddings and generate-class chat both render correctly
-  through a seeded view.
-
-| Code | Domain | Cause |
-| --- | --- | --- |
-| 0 | success | view seeded/refreshed, or instructions printed |
-| 1 | archive/usage | path is not an archive; no eligible models (nothing written) |
-| 2 | user input | unknown `--tool` value; `--dest` inside the archive; non-empty `--dest` without the view marker |
-| 130 | interrupted | Ctrl-C — the view may be partial; re-run to refresh |
+- **`views`** (with `--seed-store`, `--tool`, `--dest`, and the
+  `LLM_PRESERVER_VIEWS` variable) is gone. A view tree built by an
+  earlier release sits outside the archive and holds only symlinks and
+  a marker file. Delete it by hand when you no longer serve from it;
+  deleting it removes no archive bytes. Nothing refreshes it any
+  more, so its links break when archive files move or are removed.
+- **`discover --match-ollama`** (with `--search` and `--limit`) is
+  gone. To archive a model you run in Ollama, find its hub repo with
+  `discover <name>` and pull it. An agent instruction block copied
+  from an older [`agents.md`](agents.md) still names this flag;
+  copy the block again.
+- **`migrate --view-dest`** is gone, along with the preview lines about
+  refreshing a view tree.

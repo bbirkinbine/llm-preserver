@@ -19,7 +19,6 @@ from . import (  # noqa: F401  (importing registers the commands)
     remove_cmd,
     sources_cmd,
     verify_cmd,
-    views_cmd,
 )
 from .app import app
 

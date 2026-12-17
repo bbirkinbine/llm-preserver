@@ -2,10 +2,9 @@
 
 Criterion 12. A superseded copy stays in ``artifact.files`` as an
 ordinary ``FileEntry``, so ``verify``, the manifest, ``remove`` and the
-picker cover it with no code change, and ``views`` skips it because its
-name does not end in ``.gguf``. These pass on arrival; they exist so a
-future reader that special-cases superseded entries (or one that starts
-matching ``*.gguf*``) fails a test instead of shipping. ``tmp_path``
+picker cover it with no code change. These pass on arrival; they exist
+so a future reader that special-cases superseded entries fails a test
+instead of shipping. ``tmp_path``
 archives only; the replacement runs through the real pull path.
 """
 
@@ -32,13 +31,11 @@ from replace_shapes import (
 )
 from typer.testing import CliRunner
 
-from llm_preserver.archive import init_archive
 from llm_preserver.archive_status import picker_status
 from llm_preserver.cli import app
 from llm_preserver.file_locks import unlink_locked
 from llm_preserver.records import MANIFEST_FILENAME
 from llm_preserver.verify import verify_archive
-from llm_preserver.views import scan_view_sources
 
 runner = CliRunner()
 
@@ -102,41 +99,6 @@ def test_every_manifest_line_matches_the_bytes_on_disk(replaced):
     assert [path for _, path in pairs if path == TEMPLATE_DATED] == [TEMPLATE_DATED]
     for digest, path in pairs:
         assert hashlib.sha256((root / path).read_bytes()).hexdigest() == digest, path
-
-
-# --- views never makes a superseded copy eligible ----------------------
-
-LIVE_GGUF = "gguf/tiny-chat-Q4_K_M.gguf"
-KEPT_GGUF = f"{LIVE_GGUF}.superseded-2026-11-20"
-
-
-def test_views_never_picks_a_superseded_gguf(tmp_path, write_model, sample_record_dict):
-    # A weight is never replaced, so no pull makes this shape; a
-    # hand-built record pins that the scan would still skip it.
-    root = tmp_path / "archive"
-    init_archive(root)
-    live, kept = b"live gguf", b"kept gguf"
-    record = sample_record_dict(record_schema_version=5)
-    record["artifacts"][0]["files"] = [
-        {"path": LIVE_GGUF, "sha256": sha(live), "size": len(live), "source": "original"},
-        {
-            "path": KEPT_GGUF,
-            "sha256": sha(kept),
-            "size": len(kept),
-            "source": "original",
-            "superseded_from": LIVE_GGUF,
-            "superseded_on": "2026-11-20",
-        },
-    ]
-    directory = write_model(root, record)
-    (directory / "gguf").mkdir()
-    (directory / LIVE_GGUF).write_bytes(live)
-    (directory / KEPT_GGUF).write_bytes(kept)
-
-    [model] = scan_view_sources(root).models
-
-    assert [file.sha256 for file in model.eligible] == [sha(live)]
-    assert KEPT_GGUF in [skip.path for skip in model.skips]
 
 
 # --- remove --include matches it by its archived path ------------------

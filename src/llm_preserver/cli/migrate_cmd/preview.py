@@ -1,11 +1,10 @@
-"""Rendering the migration preview (spec 0017, criteria 9/17/19).
+"""Rendering the migration preview (spec 0017, criteria 9/17).
 
 The preview is the whole safety mechanism for a bulk move: it is what
 a human reads before agreeing to relocate hundreds of gigabytes, and
 ``--yes`` skips the *question*, never the disclosure.
 """
 
-import shlex
 from pathlib import Path
 
 import typer
@@ -13,11 +12,6 @@ import typer
 from llm_preserver.migrate import MigratePlan
 from llm_preserver.pull_preflight import human_size
 from llm_preserver.render import clean_text
-
-STALE_VIEWS_NOTE = (
-    "note: any runtime view tree built from this archive points at the old paths and is "
-    "stale until refreshed; migrate cannot discover trees it was not told about"
-)
 
 
 def echo_copy_scope(archive_root: Path, dest: Path, repos: list[str]) -> None:
@@ -68,7 +62,7 @@ def _echo_produced_skips(archive_root: Path) -> None:
         )
 
 
-def echo_plan(plan: MigratePlan, archive_root: Path, view_dests: list[Path]) -> None:
+def echo_plan(plan: MigratePlan, archive_root: Path) -> None:
     """Print every directory, its target, its bytes, and its removals."""
     if plan.is_empty:
         typer.echo("nothing to migrate: every model directory already holds one repo's files")
@@ -100,25 +94,6 @@ def echo_plan(plan: MigratePlan, archive_root: Path, view_dests: list[Path]) -> 
     directories = len(plan.units)
     noun = "directory" if directories == 1 else "directories"
     typer.echo(f"{directories} {noun} to convert, {human_size(plan.total_size)} moving")
-    _echo_view_hints(archive_root, view_dests)
-
-
-def _echo_view_hints(archive_root: Path, view_dests: list[Path]) -> None:
-    """Name the ``views`` re-run for each dest, and warn about the rest.
-
-    The path is composed into text and never opened: migrate does not
-    touch a view tree, it only says what to run (criterion 19).
-    """
-    for dest in view_dests:
-        # Shell-quoted like every other pasteable command this tool
-        # prints (specs 0007/0013): a dest with a space runs against its
-        # first word, and one starting with a dash arrives as a flag.
-        command = " ".join(
-            shlex.quote(clean_text(part, single_line=True))
-            for part in ("llm-preserver", "views", str(dest), str(archive_root))
-        )
-        typer.echo(f"after migrating, refresh this view tree: {command}")
-    typer.echo(STALE_VIEWS_NOTE)
 
 
 def _relative(path: Path, archive_root: Path) -> str:

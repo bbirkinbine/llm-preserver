@@ -4,9 +4,7 @@
 reach that build (``HubClient(max_rate=...)``), the forced resume hint
 (spec 0007: discover always prints it), and criterion 4's INFO line.
 The env var is honored the same way; an invalid value is exit 2 before
-the archive check. Match mode mirrors ``--progress`` exactly: the flag
-is refused at exit 2 (a pull flag in a mode that never pulls), while
-the env var, which nobody typed at this command, changes nothing.
+the archive check.
 """
 
 import click
@@ -25,7 +23,6 @@ from max_rate_cli_shapes import (
     sole_hint,
 )
 from progress_cli_shapes import REPO_ID, HookedHub, new_archive, reset_cli_logging, runner
-from test_cli_discover_match import MATCH_REPO, make_client, make_store
 
 from llm_preserver.cli import app
 from llm_preserver.hub_discovery import ModelSummary
@@ -131,38 +128,3 @@ def test_an_invalid_rate_is_refused_at_exit_2_before_the_archive_check(
     assert "K, M, or G" in out
     assert "Traceback" not in out
     assert recorder.calls == []
-
-
-# --- match mode: mirror --progress ------------------------------------------
-
-
-def test_match_mode_refuses_the_flag_at_exit_2(monkeypatch):
-    recorder = install_recorder(monkeypatch, HookedHub(search_results=[]))
-
-    result = runner.invoke(app, ["discover", "--match-ollama", "bge-m3", "--max-rate", RATE_TEXT])
-
-    out = click.unstyle(result.output)
-    assert result.exit_code == 2, out
-    assert "No such option" not in out  # the flag exists; this is the refusal
-    assert "--max-rate" in out and "--match-ollama" in out
-    assert recorder.client.search_calls == []
-
-
-@pytest.mark.parametrize("env", [RATE_TEXT, "garbage"], ids=["valid", "invalid"])
-def test_match_mode_ignores_the_env_var(tmp_path, monkeypatch, fake_hub_factory, env):
-    make_store(tmp_path, monkeypatch)
-
-    def run():
-        reset_cli_logging()
-        recorder = install_recorder(monkeypatch, make_client(fake_hub_factory))
-        return runner.invoke(app, ["discover", "--match-ollama", "bge-m3"]), recorder
-
-    baseline, _ = run()
-    monkeypatch.setenv(ENV_NAME, env)
-    result, recorder = run()
-
-    assert baseline.exit_code == 0, click.unstyle(baseline.output)
-    assert MATCH_REPO in click.unstyle(baseline.output)  # positive control: a real match ran
-    assert result.exit_code == 0, click.unstyle(result.output)
-    assert click.unstyle(result.output) == click.unstyle(baseline.output)
-    assert recorder.calls == [((), {})]  # match mode never downloads, so never caps

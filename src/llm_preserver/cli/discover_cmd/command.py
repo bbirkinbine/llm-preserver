@@ -1,8 +1,7 @@
-"""The ``discover`` Typer command: argument surface and mode dispatch.
+"""The ``discover`` Typer command: argument surface for the interactive flow.
 
-Normal mode drives the spec 0006 interactive flow (``flow``); match
-mode (spec 0013, ``--match-ollama``) runs the read-only digest scan in
-``discover_match`` and never touches the archive.
+Drives the spec 0006 flow in ``flow``. Spec 0040 removed the second,
+store-matching mode and its flags.
 """
 
 from pathlib import Path
@@ -13,7 +12,6 @@ import typer
 from llm_preserver.archive import ArchiveError, require_archive
 from llm_preserver.cli.app import app, fail
 from llm_preserver.cli.discover_cmd.flow import run_discovery
-from llm_preserver.cli.discover_match import MATCH_LIMIT_MAX, refuse, run_match
 from llm_preserver.cli.pull_exec import (
     MAX_RATE_HELP,
     exit_for_pull_error,
@@ -22,14 +20,20 @@ from llm_preserver.cli.pull_exec import (
     setup_logging,
 )
 from llm_preserver.hub import PullError
-from llm_preserver.hub_discovery import PAGE_SIZE
+from llm_preserver.render import clean_text
+
+
+def refuse(message: str) -> typer.Exit:
+    """Print a user-input refusal to stderr and return an exit-2."""
+    typer.echo(f"error: {clean_text(message, single_line=True)}", err=True)
+    return typer.Exit(code=2)
 
 
 @app.command()
 def discover(
-    # Both positionals are optional at the Typer level so match mode
-    # can run without them; normal mode re-requires both below with
-    # exit-2 messages (a mode-dependent signature is unparseable).
+    # Both positionals are optional at the Typer level and re-required
+    # below: ``path`` so it can come from the environment, ``query`` so
+    # a missing one gets this command's own exit-2 message.
     query: Annotated[
         str | None, typer.Argument(help="Free-text hub search (the hub's own results).")
     ] = None,
@@ -40,32 +44,6 @@ def discover(
         typer.Argument(
             envvar="LLM_PRESERVER_ARCHIVE",
             help="Archive root directory (falls back to $LLM_PRESERVER_ARCHIVE).",
-        ),
-    ] = None,
-    match_ollama: Annotated[
-        str | None,
-        typer.Option(
-            "--match-ollama",
-            metavar="NAME[:TAG]",
-            help="Map a local Ollama model to hub repos by SHA256 digest "
-            "(reads the local manifest; prints facts, pulls nothing).",
-        ),
-    ] = None,
-    search: Annotated[
-        str | None,
-        typer.Option(
-            "--search",
-            help="Hub search term for --match-ollama (default: the model "
-            "name with the tag stripped).",
-        ),
-    ] = None,
-    limit: Annotated[
-        int | None,
-        typer.Option(
-            "--limit",
-            help="How many hub search results --match-ollama checks "
-            f"(default {PAGE_SIZE}, max {MATCH_LIMIT_MAX}; one metadata "
-            "call per result).",
         ),
     ] = None,
     plan: Annotated[
@@ -102,41 +80,6 @@ def discover(
 ) -> None:
     """Find a model by name and pull it — search, model tree, pull, no browser."""
     setup_logging(verbose, hf_logging=hf_logging)
-    if search is not None and match_ollama is None:
-        raise refuse("--search only applies together with --match-ollama")
-    if limit is not None and match_ollama is None:
-        raise refuse("--limit only applies together with --match-ollama")
-    if match_ollama is not None:
-        # A stray positional binds to `query` first (left-to-right), so
-        # this one check refuses any CLI-given positional; an env-filled
-        # `path` is fine — match mode never touches the archive.
-        if query is not None:
-            raise refuse(
-                "--match-ollama takes no positional arguments; "
-                "use --search to override the hub search term"
-            )
-        if plan:
-            # Refuse rather than silently ignore (review round
-            # 2026-07-31): --plan promises a pull dry run, and match
-            # mode never pulls — a swallowed flag reads as a dry run
-            # that happened.
-            raise refuse("--plan does not apply to --match-ollama; match mode never pulls")
-        if progress:
-            # Same reason as --plan: a flag about a pull, in a mode that
-            # never pulls, must not be swallowed (spec 0026).
-            raise refuse("--progress does not apply to --match-ollama; match mode never pulls")
-        if max_rate is not None:
-            # Same again (spec 0028). LLM_PRESERVER_MAX_RATE is not read
-            # here at all: nobody typed it at this command, and a mode
-            # that never downloads has nothing to cap.
-            raise refuse("--max-rate does not apply to --match-ollama; match mode never pulls")
-        if limit is not None and not 1 <= limit <= MATCH_LIMIT_MAX:
-            raise refuse(f"--limit must be between 1 and {MATCH_LIMIT_MAX}, got {limit}")
-        try:
-            run_match(make_hub_client(), match_ollama, search, limit=limit or PAGE_SIZE)
-        except PullError as exc:
-            raise exit_for_pull_error(exc) from exc
-        return
     if query is None:
         raise refuse("missing QUERY argument — what should the hub search for?")
     if path is None:

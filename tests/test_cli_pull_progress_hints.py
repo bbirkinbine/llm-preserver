@@ -5,8 +5,7 @@ command (spec 0020) and the ``--plan`` follow-up replay ``--progress``
 when the run used it, placed right after ``--hf-logging`` (the same
 position rule spec 0008 set for that flag), and never otherwise.
 ``--plan --progress`` prints no progress lines. Criterion 8:
-``discover`` accepts the flag and hands it to the pull flow; match mode
-refuses it at exit 2 the way it refuses ``--plan``.
+``discover`` accepts the flag and hands it to the pull flow.
 
 Harness: ``progress_cli_shapes``; archives live in ``tmp_path``.
 """
@@ -210,18 +209,3 @@ def test_discover_plan_progress_prints_no_progress_lines_but_its_command_carries
     assert progress_lines(lines_of(result)) == []
     assert client.download_calls == []
     assert stops == []
-
-
-def test_match_mode_refuses_progress_at_exit_2(monkeypatch):
-    # Match mode never pulls, so a swallowed --progress would read as a
-    # pull that reported nothing — refused like --plan (review 2026-07-31).
-    client = HookedHub(search_results=[])
-    install_hub(monkeypatch, client)
-
-    result = runner.invoke(app, ["discover", "--match-ollama", "bge-m3", "--progress"])
-
-    out = click.unstyle(result.output)
-    assert result.exit_code == 2
-    assert "No such option" not in out  # the flag exists; this is the refusal
-    assert "--progress" in out and "--match-ollama" in out
-    assert client.search_calls == []

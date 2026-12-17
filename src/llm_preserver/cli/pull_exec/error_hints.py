@@ -26,7 +26,7 @@ from llm_preserver.hub import (
     PullInvalidIdError,
     PullReplaceableError,
 )
-from llm_preserver.ollama_store import ollama_shape_hint
+from llm_preserver.ollama_name_hint import ollama_shape_hint
 
 
 def echo_recovery_hints(
