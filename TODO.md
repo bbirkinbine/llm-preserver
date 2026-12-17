@@ -258,6 +258,16 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0040 Remove runtime views and `discover --match-ollama` (PR #106):
+  the `views` command, `discover --match-ollama` (with `--search` and
+  `--limit`), `migrate --view-dest`, the Ollama store reader, and
+  `docs/ollama-hybrid.md` are gone; the tool no longer arranges files
+  for a runtime, and the agent that builds one copies or links model
+  files itself. The Ollama-name hint on `pull` stays, reduced. No
+  archive format change; a golden test pins `status`, `show`, and
+  `verify` output. Spec 0002 superseded. README, `docs/agents.md`, and
+  the opening of `docs/cli.md` rewritten for the personal-tool,
+  agent-first framing. Version 0.6.0.
 - 0039 Lineage walk in `show` (PR #103): `show @NAMESPACE/NAME`
   prints a `lineage:` block per version, every recipe input down to
   the hub files, with one verdict (unbroken, complete but not

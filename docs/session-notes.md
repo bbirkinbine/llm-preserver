@@ -1058,6 +1058,31 @@ is in `AGENTS.md`.
     failure modes.** The walk made `show` list other ids' directories,
     so an unlistable one crashed `show` until it became a problem
     line; `verify` still crashes the same way (TODO Hardening).
+- **Session 44 (2026-12-17, PR #106): spec 0040, runtime views and
+  `discover --match-ollama` removed; docs reframed.** Trigger: a
+  pre-publication review of the repo. The owner's direction: each
+  engine has its own requirements, the agent that builds a runtime
+  copies model files to fast local disk or links to them, and a
+  symlink tree into an archive on network storage earned little. So
+  the tool stops arranging files for a runtime; `sources`, `pair`, and
+  `pair test` stay because they are evidence, not runtime management.
+  The README now presents a personal tool run through an agent. Ran
+  unattended after plan approval; 2 decisions kept. Version 0.6.0.
+  Hard-won facts:
+  - **A status word the dashboard hook does not know renders as live.**
+    `withdrawn` was drafted for spec 0002; the planner caught that
+    only the listed vocabulary is struck through, so it became
+    `superseded-by-0040`.
+  - **Removing a mode can leave its refusals behind.** `--search` and
+    `--limit` existed only to be refused outside match mode; the
+    removal tests assert the parser's own "No such option" because
+    exit 2 alone passed before and after.
+  - **The local lint gate and the pre-commit ruff hook can disagree.**
+    The gate passed an import block the hook then re-sorted, which
+    failed the first commit attempt.
+  Owed: the `v0.6.0` tag and host upgrades after merge (any order, no
+  format change); before publication, the dead links to the private
+  scaffold repo and the README's untagged version numbers.
   - **Check the thing whose content decides what you walk.** Not
     re-hashing the shown version's recipe let `show` print "unbroken"
     while `verify` exited 5, and print two verdicts on the same bytes.

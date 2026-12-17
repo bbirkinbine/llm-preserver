@@ -1,6 +1,6 @@
 # 0040 — Remove Runtime Views and `discover --match-ollama`
 
-**Status:** shipping
+**Status:** shipped (PR #106)
 **Last updated:** 2026-12-17
 
 ## Goal
@@ -242,7 +242,8 @@ Docs and bookkeeping:
 
 Brian asked for an unattended run on 2026-12-17 ("take your
 recommendations"). Review findings tagged `[ask-user]` were decided
-here; each is reversible.
+here; each is reversible. Both were reported to Brian, who then asked
+for the commit and PR without changing either, so both are marked kept.
 
 - **Q:** Should "Removed in 0.6.0" in `docs/cli.md` also warn that an
   existing view tree's links break once archive files move, and that
@@ -251,14 +252,14 @@ here; each is reversible.
   **Alternatives:** leave the section as criterion 7 worded it.
   **Why:** `migrate` no longer prints the stale-view note, so nothing
   else says it; both are facts an upgrading host hits. **Files:**
-  `docs/cli.md`. **Reverse:** delete the two sentences.
+  `docs/cli.md`. **Reverse:** delete the two sentences. — kept
 - **Q:** Carry the Ollama name-grammar citation into
   `ollama_name_hint.py`? **Chose:** yes, the existing citation from the
   removed `ollama_layout.py`, not a new retrieval. **Why:** the module
   still relies on that grammar; no new value was introduced, so the
   spec has no `## External references` section. **Files:**
   `src/llm_preserver/ollama_name_hint.py`. **Reverse:** drop the
-  paragraph.
+  paragraph. — kept
 
 ## Review round (2026-12-17)
 
