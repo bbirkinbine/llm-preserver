@@ -172,6 +172,8 @@ How it is built:
 - [`docs/specs/`](docs/specs/): one spec per feature;
   [`0000-product.md`](docs/specs/0000-product.md) is the product plan.
 - [`docs/adr/`](docs/adr/): architecture decisions.
+- [`docs/hf-client-maintenance.md`](docs/hf-client-maintenance.md):
+  qualifying a Hugging Face client update before it is locked.
 - [`AGENTS.md`](AGENTS.md) and [`WORKFLOW.md`](WORKFLOW.md): the rules
   and loop the coding agents follow in this repo. The remaining files
   under `docs/` support that workflow.
