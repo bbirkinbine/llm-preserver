@@ -4,9 +4,14 @@ Layout and marker semantics come from ADR 0001: models/, runtimes/,
 manifests/, and a versioned archive.json root marker (schema_version 1).
 """
 
+import builtins
+import io
 import json
+import os
+from pathlib import Path
 
 import pytest
+from coverage_shapes import gguf_shard, index_file, lay_model
 
 from llm_preserver.archive import ArchiveError, init_archive, inventory
 
@@ -94,6 +99,26 @@ def test_inventory_sums_sizes_from_record_not_disk(tmp_path, write_model, sample
     (summary,) = inventory(tmp_path)
 
     assert summary.total_size == 12345
+
+
+def test_inventory_opens_no_payload_file(tmp_path, monkeypatch):
+    """Shard coverage needs payload metadata; ``inventory`` never reads it (spec 0041)."""
+    index = "hf-snapshot/model.safetensors.index.json"
+    shard = "gguf/tiny-chat-00002-of-00002.gguf"
+    model_dir = lay_model(tmp_path, {index: index_file(["a.safetensors"]), shard: gguf_shard(2, 2)})
+    opened = []
+    for module in (builtins, io, os):
+
+        def recording(file, *args, _real=module.open, **kwargs):
+            opened.append(Path(os.fsdecode(file)).name)
+            return _real(file, *args, **kwargs)
+
+        monkeypatch.setattr(module, "open", recording)
+
+    (summary,) = inventory(model_dir.parents[2])
+
+    assert summary.model_id == "acme/tiny-shards"
+    assert set(opened) - {"archive.json"} == {"model-record.json"}
 
 
 def test_inventory_flags_missing_license(tmp_path, write_model, sample_record_dict):

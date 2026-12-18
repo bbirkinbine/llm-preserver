@@ -4,10 +4,14 @@ from collections import Counter
 
 import typer
 
+from llm_preserver.cli.shard_text import advisory_lines
 from llm_preserver.model_scan import StagingLeftover
 from llm_preserver.pull_preflight import human_size
 from llm_preserver.render import clean_text
 from llm_preserver.verify import ModelVerifyResult, VerifyReport
+
+QUICK_NOTE = "quick check: hashes were not checked (existence and size only)"
+"""What a ``--quick`` run says before anything else."""
 
 _STATE_LABELS = {"no-record": "no record", "record-unreadable": "record unreadable"}
 
@@ -54,6 +58,8 @@ def _echo_result(result: ModelVerifyResult) -> None:
         typer.echo(
             clean_text(f"  unrecorded (on disk, not in record): {rel_path}", single_line=True)
         )
+    for line in advisory_lines(result.shard_sets):
+        typer.echo(line)
     if result.manifest_regenerated:
         typer.echo(
             "  manifest regenerated: the sidecar on disk did not match this record, "

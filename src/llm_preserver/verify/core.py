@@ -12,6 +12,7 @@ from llm_preserver.archive import (
     require_readable_archive,
 )
 from llm_preserver.archive_marker import marker_versions
+from llm_preserver.coverage import shard_sets_of
 from llm_preserver.layout import layout_state
 from llm_preserver.model_scan import unrecorded_files
 from llm_preserver.pull_record import write_manifest
@@ -64,6 +65,8 @@ def _verify_model(
         problems=problems,
         unhashed=unhashed,
         unrecorded=unrecorded_files(model_dir, record),
+        shard_sets=shard_sets_of(record, model_dir),
+        record=record,
     )
     if not quick and refresh_manifest:
         # Refresh the sidecar for every readable record, drifted models

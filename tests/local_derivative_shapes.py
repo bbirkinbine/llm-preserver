@@ -108,9 +108,13 @@ def as_written(before: dict[str, object], after: dict[str, object]) -> dict[str,
     A record save adds the schema's own defaulted per-file fields
     (``revision: null`` and friends); those are the tool's, not the
     owner's. Top-level artifact keys are kept whole, so a dropped or
-    added unknown field still shows as a difference.
+    added unknown field still shows as a difference. The one exception
+    is schema 8's ``acquisition_scope``, which a save adds as an explicit
+    null (spec 0041); a scope claimed for the entry still shows.
     """
     narrowed = dict(after)
+    if "acquisition_scope" not in before and narrowed.get("acquisition_scope", "") is None:
+        del narrowed["acquisition_scope"]
     before_files = before.get("files")
     after_files = after.get("files")
     if isinstance(before_files, list) and isinstance(after_files, list):

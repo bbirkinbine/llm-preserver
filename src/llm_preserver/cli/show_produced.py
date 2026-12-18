@@ -7,7 +7,7 @@ stored", spec 0038), the reproducibility claim, the note, the input
 licenses as the recipe carries them with the license files copied into
 the version (model, stored path, and ``via`` the version a carried copy
 came through), the lineage walk back to hub roots with its verdict
-(spec 0039), the version's files, and the
+(spec 0039), the version's files, its shard sets (spec 0041), and the
 pairings that use a file of the version (spec 0037 criterion 8), filed
 under the id or under a hub model that pairs it as a companion, each
 with its state. A version this tool cannot read is named with the
@@ -21,10 +21,12 @@ from pathlib import Path
 
 import typer
 
-from llm_preserver.cli.app import fail
+from llm_preserver.cli.pairing_marks import UNKNOWN, read_pairings
+from llm_preserver.cli.read_result import ReadStop
+from llm_preserver.cli.shard_text import set_lines
 from llm_preserver.cli.show_lineage import lineage_lines
 from llm_preserver.cli.show_pairings import pairing_lines, unread_line
-from llm_preserver.cli.status_sources import UNKNOWN, read_pairings
+from llm_preserver.coverage import shard_sets_of
 from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.produced.chain_walk import LineageWalker
 from llm_preserver.produced.ids import ProducedId, produced_ids
@@ -42,24 +44,13 @@ def show_produced(path: Path, target: str) -> None:
         target: The ``@NAMESPACE/NAME`` argument.
 
     Raises:
-        typer.Exit: Exit 1 for a malformed id or one the archive does
-            not hold, spelled exactly (as ``show`` exits for an unknown
-            hub model).
+        ReadStop: As :func:`find_versions`.
     """
-    try:
-        produced_id = ProducedId.parse(target)
-    except ValueError as exc:
-        raise fail(f"{exc}, got {target!r}") from exc
-    if produced_id not in produced_ids(path):
-        raise fail(f"no produced versions for {target} in {path}")
-    index = scan_recipes(path, produced_id)
-    entries: list[IndexedVersion | UnreadableVersion] = [*index.versions, *index.unreadable]
-    if not entries:
-        raise fail(f"no produced versions for {target} in {path}")
+    produced_id, entries = find_versions(path, target)
     pairings, note = read_pairings(path)
     walker = LineageWalker(path)
     typer.echo(f"# {produced_id}")
-    for entry in sorted(entries, key=lambda item: item.version):
+    for entry in entries:
         typer.echo("")
         lines = (
             _version_lines(entry, walker)
@@ -82,6 +73,33 @@ def show_produced(path: Path, target: str) -> None:
         typer.echo(note)
 
 
+def find_versions(
+    path: Path, target: str
+) -> tuple[ProducedId, list[IndexedVersion | UnreadableVersion]]:
+    """The produced id ``target`` names and its versions, readable or not, by ``N``.
+
+    Args:
+        path: The archive root.
+        target: The ``@NAMESPACE/NAME`` argument.
+
+    Raises:
+        ReadStop: Exit 1 for a malformed id or one the archive does
+            not hold, spelled exactly (as ``show`` exits for an unknown
+            hub model).
+    """
+    try:
+        produced_id = ProducedId.parse(target)
+    except ValueError as exc:
+        raise ReadStop(f"{exc}, got {target!r}") from exc
+    entries: list[IndexedVersion | UnreadableVersion] = []
+    if produced_id in produced_ids(path):
+        index = scan_recipes(path, produced_id)
+        entries = [*index.versions, *index.unreadable]
+    if not entries:
+        raise ReadStop(f"no produced versions for {target} in {path}")
+    return produced_id, sorted(entries, key=lambda item: item.version)
+
+
 def _version_pairings(
     index: PairingIndex | None, produced_id: ProducedId, version: int
 ) -> list[str]:
@@ -99,7 +117,7 @@ def _version_pairings(
 
 
 def _version_lines(entry: IndexedVersion, walker: LineageWalker) -> list[str]:
-    """One readable version: recipe, its lineage (spec 0039), then files."""
+    """One readable version: recipe, its lineage (spec 0039), then files and shard sets."""
     lines = [f"## v{entry.version}", f"  recipe sha256: {entry.recipe_sha256}"]
     lines += _recipe_lines(entry.recipe)
     lines += lineage_lines(*walker.walk(entry))
@@ -108,6 +126,10 @@ def _version_lines(entry: IndexedVersion, walker: LineageWalker) -> list[str]:
         for item in artifact.files:
             size = human_size(item.size) if item.size is not None else "size unknown"
             lines.append(f"    {item.path}  {size}  sha256 {item.sha256 or 'none'}")
+    shard_sets = set_lines(shard_sets_of(entry.record, entry.path))
+    if shard_sets:
+        lines.append("  shard sets:")
+        lines += [f"    {line}" for line in shard_sets]
     return lines
 
 

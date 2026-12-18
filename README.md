@@ -135,8 +135,8 @@ Never delete or move files inside an archive by hand. Use `remove`.
 
 This is how the tool is meant to be used. Commands preview with
 `--plan`, never hang on a prompt, report one fault domain per exit
-code, and `sources`, `pair`, and `admit` return one JSON object with
-`--json` that lists the next command to run.
+code, and `status`, `show`, `verify`, `sources`, `pair`, and `admit`
+return one JSON object with `--json` that lists the next command to run.
 
 [`docs/agents.md`](docs/agents.md) has an instruction block to paste
 into your agent, the exit code table, and a table of which commands
@@ -159,6 +159,8 @@ Using the tool:
   exit codes.
 - [`docs/agents.md`](docs/agents.md): running the tool through an AI
   agent.
+- [`docs/json-output.md`](docs/json-output.md): the `--json` fields of
+  `status`, `show`, and `verify`.
 - [`docs/what-to-archive.md`](docs/what-to-archive.md): why a quant
   alone is a one-way export, and what to keep with it.
 - [`docs/quant-names.md`](docs/quant-names.md): reading GGUF quant

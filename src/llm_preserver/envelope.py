@@ -14,6 +14,7 @@ leak a credential even if the code that built it forgot to scrub.
 import json
 import re
 import shlex
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from llm_preserver.render import clean_text
@@ -39,6 +40,25 @@ UNKNOWN_DOMAIN = "unknown"
 # and redacting a little too much is the safe direction.
 _USERINFO = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.\-]*://)[^\s]*@")
 REDACTED_USERINFO = "***"
+
+# The same, stopping at the host: an '@' after the first '/', '?' or '#' is
+# part of the URL (``.../repo.git@<commit>``), not a login.
+_LOGIN = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.\-]*://)[^\s/?#]*@")
+
+
+@dataclass(frozen=True)
+class Stored:
+    """A value the archive holds verbatim, such as a recipe, inside ``data``.
+
+    A login in front of a URL's host is still replaced, but an ``@`` later
+    in the URL is kept: the broad rule, made for text like git's stderr,
+    would turn ``git+https://host/o/r.git@<commit>`` into another command.
+
+    Attributes:
+        value: The stored value, JSON-serializable.
+    """
+
+    value: object
 
 
 def redact_userinfo(text: str) -> str:
@@ -124,13 +144,28 @@ class CommandResult:
 
 
 def redact_value(value: object) -> object:
-    """``value`` with :func:`redact_userinfo` applied to every nested string."""
+    """``value`` with every nested string scrubbed of URL userinfo.
+
+    :func:`redact_userinfo`, or the narrower rule inside a :class:`Stored`.
+    """
+    if isinstance(value, Stored):
+        return _scrubbed(value.value, _redact_login)
+    return _scrubbed(value, redact_userinfo)
+
+
+def _redact_login(text: str) -> str:
+    return _LOGIN.sub(lambda match: f"{match['scheme']}{REDACTED_USERINFO}@", text)
+
+
+def _scrubbed(value: object, scrub: Callable[[str], str]) -> object:
+    if isinstance(value, Stored):
+        return redact_value(value)
     if isinstance(value, str):
-        return redact_userinfo(value)
+        return scrub(value)
     if isinstance(value, dict):
-        return {str(key): redact_value(item) for key, item in value.items()}
+        return {str(key): _scrubbed(item, scrub) for key, item in value.items()}
     if isinstance(value, list | tuple):
-        return [redact_value(item) for item in value]
+        return [_scrubbed(item, scrub) for item in value]
     return value
 
 

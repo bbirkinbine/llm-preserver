@@ -20,10 +20,12 @@ exit code.
 """
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 import typer
 
+from llm_preserver.cli.verify_cmd.section import Section
 from llm_preserver.pairings.paths import pairings_root
 from llm_preserver.render import clean_text
 from llm_preserver.sources.errors import SourceError
@@ -35,39 +37,42 @@ def has_pairings(path: Path) -> bool:
     return os.path.lexists(pairings_root(path))
 
 
-def run_pairing_checks(path: Path, model_id: str | None) -> int:
-    """Check the archive's pairings (or ``model_id``'s) and print the results.
+def check_pairings(
+    path: Path, model_id: str | None, on_pairing: Callable[[PairingCheck], None]
+) -> Section[PairingsReport]:
+    """Check the archive's pairings (or ``model_id``'s); prints nothing.
 
     Args:
         path: The archive root.
         model_id: Check only pairings keyed by this model (``--repo``).
+        on_pairing: Called with each pairing's outcome as it completes.
 
     Returns:
-        The exit code the pairing checks call for (see the module
+        The report with the exit code it calls for (see the module
         docstring), or the refusal's own code (1) when the pairings
         cannot be read at all.
-
-    Raises:
-        typer.Exit: Ctrl-C during the checks (exit 130).
     """
     try:
-        report = verify_pairings(path, model_id=model_id)
+        report = verify_pairings(path, model_id=model_id, on_pairing=on_pairing)
     except SourceError as exc:
-        _echo(f"error: pairings not checked: {exc}", err=True)
-        return exc.exit_code
-    except KeyboardInterrupt:
-        typer.echo("interrupted — pairing checks incomplete", err=True)
-        raise typer.Exit(code=130) from None
-    if not report.pairings:
-        return 0
-    _echo(_summary(report))
-    for check in report.pairings:
-        _echo_pairing(check)
+        return Section(None, str(exc), exc.exit_code)
     if any(check.problems for check in report.pairings):
-        return 5
+        return Section(report, None, 5)
     if any(check.unchecked for check in report.pairings):
-        return 3
-    return 1 if any(check.newer for check in report.pairings) else 0
+        return Section(report, None, 3)
+    return Section(report, None, 1 if any(check.newer for check in report.pairings) else 0)
+
+
+def print_pairings(section: Section[PairingsReport]) -> None:
+    """Print the summary and one block per pairing; nothing when there are none."""
+    if section.report is None:
+        _echo(f"error: pairings not checked: {section.error}", err=True)
+        return
+    if not section.report.pairings:
+        return
+    _echo(pairings_summary(section.report))
+    for check in section.report.pairings:
+        _echo_pairing(check)
 
 
 def _echo_pairing(check: PairingCheck) -> None:
@@ -82,14 +87,15 @@ def _echo_pairing(check: PairingCheck) -> None:
         verdicts.append("closure incomplete (see 'sources list')")
     _echo(f"pairing {check.model_id} {check.id}  {', '.join(verdicts)}")
     for problem in check.problems:
-        _echo(f"  {problem}")
+        _echo(f"  {problem.text}")
     for reason in check.unchecked:
         _echo(f"  not checked: {reason}")
     for note in check.notes:
         _echo(f"  note: {note}")
 
 
-def _summary(report: PairingsReport) -> str:
+def pairings_summary(report: PairingsReport) -> str:
+    """The section's one-line summary."""
     checks = report.pairings
     damaged = sum(1 for check in checks if check.problems)
     newer = sum(1 for check in checks if check.newer)

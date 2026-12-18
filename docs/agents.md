@@ -14,8 +14,8 @@ agent, which commands it may run alone, and how it reads results.
 - **One meaning per exit code.** 0 success, 2 fix the command, 3 local
   problem, 4 retry later, 5 stop and report. The table is
   [below](#exit-codes).
-- **JSON where it helps.** `sources`, `pair`, and `admit` take `--json`
-  and print one object whose `next` field lists the follow-up commands.
+- **JSON where it helps.** `status`, `show`, `verify`, `sources`, `pair`,
+  and `admit` take `--json` and print one object whose `next` field lists the follow-up commands.
 - **The human approves two things:** the `pull --plan` output before a
   pull, and the `remove` preview before a delete.
 
@@ -73,9 +73,10 @@ Rules:
    (or --whole-repo instead of --include). Never pipe answers into a
    prompt. If the network link is shared, add --max-rate <rate>, for
    example --max-rate 20M.
-5. After every pull, run `llm-preserver verify --repo <repo>` and
-   report its summary and exit code.
-6. For sources, pair, and admit, pass --json, and run --plan first on
+5. After every pull, run `llm-preserver verify --repo <repo> --json` and
+   report its message, its exit code, and any shard set whose state is
+   not "complete".
+6. For status, show, verify, sources, pair, and admit, pass --json, and run --plan first on
    any of them that takes it. Read the one JSON object on stdout;
    stderr carries progress. The envelope's `next` lists follow-up or
    recovery commands: run an entry's `argv` as given, without
@@ -162,8 +163,8 @@ command that has one.
 | `init` | creates the skeleton; idempotent | yes | no | no | none |
 | `discover <query>` | through the pull it hands off to | no: interactive only | no | yes (the final pull) | every step is a numbered pick; no bypass. Use `pull` with an exact id |
 | `pull` | adds files | after you approve its `--plan` | no | yes | file listing: `--include` or `--whole-repo`; size confirmation: `--yes`; "selection covers every weight file" (several quants in one repo): no flag, narrow `--include` or use `--whole-repo` |
-| `status`, `show` | no | yes | no | no | none |
-| `verify` | rewrites only the regenerable `manifest-sha256.txt`; `--quick` and `--staging` write nothing | yes | no | no | none |
+| `status`, `show` | no | yes | yes | no | none |
+| `verify` | rewrites only the regenerable `manifest-sha256.txt`; `--quick` and `--staging` write nothing | yes | yes | no | none |
 | `remove` | deletes | no: only after you approve its preview | no | no | the delete confirmation: `--yes`. Without `--yes` and with no terminal it prints the preview and exits 2 |
 | `migrate` | moves model directories | no | no | yes | the confirmation: `--yes` |
 | `sources add`, `sync`, `pin` | adds repos, refs, pins | yes | yes | yes | none |
@@ -207,21 +208,23 @@ and [remove](cli.md#remove--delete-a-model-or-some-of-its-files-from-the-archive
 
 ## The `--json` envelope
 
-`sources`, `pair`, and `admit` subcommands take `--json` and then write
+`status`, `show`, `verify`, and the `sources`, `pair`, and `admit` commands
+take `--json` and then write
 exactly one JSON object to stdout, on one line. The full description is
 [`cli.md` → `--json`, `--plan`, and agents](cli.md#--json---plan-and-agents).
 
 | Field | Meaning |
 | --- | --- |
-| `schema` | `llm-preserver.sources.<add\|sync\|pin\|list>/1`, `llm-preserver.pair.<add\|list\|test>/1`, or `llm-preserver.admit/1` |
+| `schema` | `llm-preserver.sources.<add\|sync\|pin\|list>/1`, `llm-preserver.pair.<add\|list\|test>/1`, or `llm-preserver.<admit\|status\|show\|verify>/1` |
 | `ok` | `true` exactly when `exit_code` is 0 |
 | `exit_code` | The process exit code, the same with or without `--json` |
 | `fault_domain` | `success`, `archive-usage`, `user-input`, `local-environment`, `hub-side`, `integrity`, `interrupted`, or `terminated` |
 | `message` | The one-line summary a human would see |
-| `data` | Per-command fields. On a `pair` or `admit` refusal: `{problems: [{code, input, detail}]}`, every problem at once, `code` 2 or 5 (5 wins the exit code); on a `sources` refusal: `{}` |
+| `data` | Per-command fields. On a `pair` or `admit` refusal: `{problems: [{code, input, detail}]}`, every problem at once, `code` 2 or 5 (5 wins the exit code); on a `sources` refusal: `{}`. For `status`, `show`, and `verify`: [`json-output.md`](json-output.md) |
 | `next` | Follow-up or recovery commands, each `{argv, shell, why}`. Run `argv` as is; `shell` is the quoted, pasteable form for showing a human |
 
-Progress events (git fetches, `admit`'s copy and hash steps) go to
+Progress events (git fetches, `admit`'s copy and hash steps, `verify`'s
+models and files) go to
 stderr as JSON lines, one object each. A usage
 error the CLI framework itself catches (a missing argument, an unknown
 flag) exits 2 with plain text and no envelope, so check the exit code

@@ -525,7 +525,10 @@ Behavior worth knowing:
   the per-file "already archived" lines
   and the "nothing to pull" summary print, the final line reads
   "`<repo>` is already archived in `<dir>`; nothing new to pull", and
-  the command exits 0. (Any answer would reach the same no-op, so the
+  the command exits 0. The first `--whole-repo` run that finds everything
+  archived also records that the archive holds the whole repo, and ends
+  with "was already archived; recorded it as a whole-repo pull, no files
+  pulled" instead; repeating it writes nothing (spec 0041). (Any answer would reach the same no-op, so the
   question is not worth your keystroke.) A selection with any work
   left — a new file, an unrecorded on-disk file to adopt, a
   `--refresh-docs` replacement — asks the usual questions. A file
@@ -2831,7 +2834,7 @@ models/
   @acme/                            # @NAMESPACE
     tiny-chat-q4/                   # NAME
       v1/
-        model-record.json           # schema 7: provenance "produced", version and recipe SHA-256
+        model-record.json           # schema 8: provenance "produced", version and recipe SHA-256
         MODEL-RECORD.md             # generated from the JSON; never read back
         manifest-sha256.txt         # sha256sum -c lines for the outputs and the record
         recipe/
@@ -2967,7 +2970,7 @@ uses the archive upgrades** before, or right after, the first `admit`.
 its marker-3 bytes. A marker-1 archive is refused at exit 1 with
 `migrate` in `next`.
 
-Records this tool writes are record schema 7, including hub records it
+Records this tool writes are record schema 8, including hub records it
 re-saves (a `pull` into an existing model, a pattern `remove`), so a
 host that has not upgraded shows `newer record schema` for those too.
 
@@ -3141,6 +3144,10 @@ uv run llm-preserver status --models ~/models
 uv run llm-preserver status --engines ~/models
 ```
 
+`--json` writes the same facts as one JSON object
+([`json-output.md`](json-output.md#status-llm-preserverstatus1)), in any of
+these forms.
+
 ### Lineage grouping
 
 Rows are grouped by declared lineage (ADR 0003). A model whose record
@@ -3155,7 +3162,7 @@ zai-org/GLM-4.7-Flash         hf-snapshot  (no role)  58.2 GiB  ok
 The old layout said this with the directory tree; one directory per
 source repo says it here instead. The claim comes from the record and
 nothing else — `status` walks `models/*/*` to see which directories
-exist, but reads no payload file and makes no network call — so it is
+exist, but makes no network call — so it is
 only as good as its `base_model_source` (`show` names that origin: the
 model card, your `--base-model`, or a migration's reading of the old
 directory nesting).
@@ -3197,9 +3204,8 @@ grouping in the way.
 
 ### The completeness column
 
-The last column reports the health of the model's *record*, and it is
-derived from the record alone — nothing in that column (or in `size`)
-touches the filesystem. Several problems join with commas.
+The column reports the health of the model's *record*. Its flags and
+`size` come from the record alone. Several problems join with commas.
 
 | Cell | Meaning |
 | --- | --- |
@@ -3212,12 +3218,33 @@ touches the filesystem. Several problems join with commas.
 
 **`ok` means the model describes itself completely — not that its files
 are present or intact.** That distinction is deliberate: `status` is a
-metadata report that runs in milliseconds and never reads a weight
-file. Auditing disk against the record is
+metadata report that checks no file. Auditing disk against the record is
 [`verify`](#verify--audit-the-archive-against-its-records), which has
 its own separate vocabulary (*complete* = every expected file present,
 *valid* = every hash matches). A model can read `ok` here and still be
 missing every byte on disk.
+
+#### Incomplete shard sets
+
+A weight split into shards needs all of them to load. When the record names
+only some, the cell says so after its flags (spec 0041):
+
+| Cell | Meaning |
+| --- | --- |
+| `ok · 8/9` | One sharded set: the record names 8 of the 9 shards it needs |
+| `ok · 8/9 filename-derived` | The same, but the 9 comes from the file names, not from metadata |
+| `ok · unrecognized shard names` | Names shaped like shards that the tool cannot count |
+| `ok · 1 partial, 1 unrecognized shard sets` | Several such sets |
+
+Nothing is added when every set is complete. This is an advisory: the gap may
+be deliberate, and it never changes `verify`'s verdict. `show` names the
+missing shards.
+
+The count comes from what is already archived, never from the hub: the
+safetensors index, or `split.count` in one GGUF shard's header. `status`
+therefore opens one small piece of payload metadata per set, which is most of
+its time on a network mount. When that metadata is missing or unusable, the
+`-of-NNNNN` in the names is used instead.
 
 ### Pairing marks and engine sources
 
@@ -3291,6 +3318,9 @@ uv run llm-preserver show @acme/tiny-chat-q4 ~/models
 uv run llm-preserver show https://github.com/ggml-org/llama.cpp ~/models
 ```
 
+`--json` writes the same facts as one JSON object, for each kind of target
+([`json-output.md`](json-output.md#show-llm-preservershow1)).
+
 Given a model id, prints everything archived for one model: artifacts,
 per-file provenance and hashes, pinned commits, license, source repos,
 the archived repos deriving from it, and every pairing that references
@@ -3305,6 +3335,17 @@ Pairings referencing this model:
   primary: gguf/tiny-chat-Q4_K_M.gguf
   projector: gguf/mmproj-F16.gguf
 ```
+
+A record with sharded weights also gets a `Shard sets:` block, one line per
+set, complete ones included (spec 0041):
+
+```text
+Shard sets:
+- gguf/tiny-chat-Q8_0-*.gguf: 8/9 shards (split.count), missing 8
+- model.safetensors.index.json: 46/46 shards (safetensors index)
+```
+
+A produced version lists its sets under `shard sets:`.
 
 Each pairing shows its state, `proven` or `recorded` (with
 `, closure incomplete` when that applies), and a `last test:` line:
@@ -3416,7 +3457,7 @@ checks its direct inputs from records and sizes as the walk does.
 
 A version this tool cannot read is listed as `unreadable`, or as
 `newer, not shown` when it needs a newer tool, with the reason, and
-has no lineage block. `show` has no `--json` yet.
+has no lineage block.
 
 Under each version, a `pairings:` block lists the pairings that use
 any file of that version, wherever they are filed (under the produced
@@ -3457,7 +3498,13 @@ uv run llm-preserver verify                   # same, archive from $LLM_PRESERVE
 uv run llm-preserver verify --quick           # existence + size only, seconds not hours
 uv run llm-preserver verify --repo Qwen/Qwen3.6-27B    # one repo, not the whole shelf
 uv run llm-preserver verify --staging         # only: any abandoned downloads? (instant, no hashing)
+uv run llm-preserver verify --json            # the same audit as one JSON object
 ```
+
+`--json` works with every form and gives the same exit code
+([`json-output.md`](json-output.md#verify-llm-preserververify1)). The object
+is written at the end; progress goes to stderr as JSON lines, with or without a
+terminal. An interrupted run still writes what it had checked.
 
 The whole-archive drift detector (spec 0009), BagIt-style: each
 model's record enumerates its *expected* files, and verify checks disk
@@ -3508,6 +3555,11 @@ categories:
   something was hand-copied in. The tool's own generated files
   (`model-record.json`, `MODEL-RECORD.md`, `manifest-sha256.txt`) are
   exempt.
+- **advisory** (per shard set, informational) — the record names only
+  some of a sharded weight's files, or names it cannot count, or names that
+  contradict the set's own count (spec 0041). It never changes the verdict or
+  the exit code: a recorded file missing from disk is `incomplete`, while a
+  shard that was never archived is only an advisory.
 
 Verify is read-only over payloads and records. Its one write is
 `manifest-sha256.txt` in each model directory: a regenerable,
@@ -3830,7 +3882,7 @@ parsing:
 
 | Code | Meaning |
 | --- | --- |
-| 0 | clean — every checked model valid or complete; unhashed/unrecorded findings, undeclared source directories, `closure incomplete` and superseded-copy notes on pairings, abandoned-download (`.staging/`) notes, and manifest-refresh warnings are informational and do not change the code. An empty archive also exits 0, saying so explicitly. `--staging` always exits 0 (or 1/2 for a bad path/`--repo`) |
+| 0 | clean — every checked model valid or complete; unhashed/unrecorded findings, shard-set advisories, undeclared source directories, `closure incomplete` and superseded-copy notes on pairings, abandoned-download (`.staging/`) notes, and manifest-refresh warnings are informational and do not change the code. An empty archive also exits 0, saying so explicitly. `--staging` always exits 0 (or 1/2 for a bad path/`--repo`) |
 | 1 | archive/usage — path is not an archive; a marker whose `min_reader_version` is newer than the tool; malformed `--repo` syntax; a directory whose layout is `unmigrated` (ADR 0003); `sources/sources.json` unreadable, invalid, or newer than the tool; a `pairing.json` newer than the tool, or a `pairings/` that is a symlink; a produced version whose record or recipe is newer than the tool |
 | 2 | user input — `--repo` names no archived model (the error lists the archive's model ids so a typo self-corrects). The CLI framework's own usage errors — a missing path with no `LLM_PRESERVER_ARCHIVE` set, an unknown flag — also exit 2, so treat 2 as "fix the invocation", not specifically "unknown model" |
 | 3 | local environment — a source repo, a pairing's commit, or a produced version's tool commit could not be checked: `git` is missing or older than 2.32, or a git call timed out; or a pairing's produced file, or a produced version's recipe input, could not be checked because the version it comes from needs a newer reader (upgrade llm-preserver). Each such repo, pairing, or version is named, and the others are still checked |
@@ -4134,6 +4186,17 @@ format as newer and stops or fails closed, except where noted:
   lists under a mangled name). Each release reports the other's
   stored copies as drift, so upgrade every host to 0.5.1 or later
   before the next `admit --store-aux`.
+- **Every 0.7.0 command that changes the archive**, `pull` included, writes
+  record schema 8, which says whether a pull took a whole repo
+  (`acquisition_scope`). Older hosts read such a hub record and show `newer
+  record schema`, but three things go wrong there, so upgrade every host
+  first:
+  - their `remove` deletes files without clearing a `whole-repo` scope, so
+    the record keeps claiming a whole repo;
+  - a version 0.7.0 admitted reads as newer and is not checked: `verify`
+    exits 1, or 3 when another version uses it as an input;
+  - their `admit` skips that version when looking for a match, so repeating
+    the admission writes a duplicate version.
 
 How each version number makes the tool react is in
 [`data-structures.md`](data-structures.md#version-numbers-and-how-the-tool-reacts).

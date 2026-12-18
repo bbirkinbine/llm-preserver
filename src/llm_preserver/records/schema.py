@@ -36,6 +36,7 @@ __all__ = [
     "RECORD_SCHEMA_VERSION",
     "RENDERED_FILENAME",
     "TOOL_OWNED_ROOT_FILENAMES",
+    "AcquisitionScope",
     "ArtifactEntry",
     "ArtifactFormat",
     "BaseModelSource",
@@ -49,8 +50,12 @@ __all__ = [
     "Transport",
 ]
 
-RECORD_SCHEMA_VERSION = 7
-"""Schema v7 (spec 0036): ``produced`` provenance and the
+RECORD_SCHEMA_VERSION = 8
+"""Schema v8 (spec 0041): ``ArtifactEntry.acquisition_scope`` says whether
+the artifact is a whole repo or a selection from one. A v7 tool still
+loads a hub record (extras are preserved) and flags it as newer; it
+reports a produced version's record as newer and not checked.
+v7 (spec 0036): ``produced`` provenance and the
 ``ModelRecord.produced`` version block of a produced version's record;
 hub records carry ``produced: null``. A v6 tool still loads a hub record
 (extras are preserved) and flags it as newer.
@@ -93,6 +98,25 @@ The single definition shared by the CLI (``show``) and ``layout``.
 """
 
 
+class AcquisitionScope(_PreservingModel):
+    """Whether an artifact is a whole repo or a selection from one (spec 0041).
+
+    Attributes:
+        scope: ``whole-repo`` when a ``--whole-repo`` pull had archived
+            every file of the repo; ``selective`` when the artifact was
+            first pulled with ``--include``.
+        revision: The repo's full commit hash when the scope was recorded
+            (D10). Not a promise that those exact bytes are archived: a
+            file may have been replaced since, and one the hub publishes
+            no hash for was matched by name and size. Each file's own
+            ``revision`` and ``sha256`` say what is held. Kept apart from
+            ``ArtifactEntry.revision``, which moves on every pull.
+    """
+
+    scope: Literal["whole-repo", "selective"]
+    revision: str = Field(pattern=_COMMIT_HASH_PATTERN)
+
+
 class ArtifactEntry(_PreservingModel):
     """One archived form of a model (a format at a quantization).
 
@@ -116,6 +140,11 @@ class ArtifactEntry(_PreservingModel):
         provenance: ``verified`` for a hub pull whose hashes match the
             pinned revision; ``unverified`` for a cache import that
             cannot be checked against a source.
+        acquisition_scope: Whole repo or selection, and at which commit;
+            None when unknown (recorded before schema v8, a capped
+            whole-repo pull that left files out, or a repo split over
+            two artifacts) and for a produced
+            artifact, which no pull acquired.
         files: Every file that makes up this artifact.
     """
 
@@ -126,6 +155,7 @@ class ArtifactEntry(_PreservingModel):
     download_date: datetime.date | None = None
     runtime_tested: str | None = None
     provenance: Provenance
+    acquisition_scope: AcquisitionScope | None = None
     files: list[FileEntry] = Field(default_factory=list)
 
 

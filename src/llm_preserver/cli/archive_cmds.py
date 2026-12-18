@@ -4,12 +4,17 @@ These commands never touch the network; they read (or create) the
 archive on local disk only. ``show`` lives in
 :mod:`llm_preserver.cli.show_cmd` and is registered here; the status
 table's pairing column and engine-sources section live in
+:mod:`llm_preserver.cli.pairing_marks` and
 :mod:`llm_preserver.cli.status_sources` (spec 0033 criteria 8, 8a).
 Produced versions (spec 0036) follow the hub models in the same table,
 one row each, labelled ``@NAMESPACE/NAME v<N>``.
+A model whose weight sets lack shards says so after its completeness flags
+(spec 0041); that reads one shard's header or one index per set.
+``status --json`` is built in :mod:`llm_preserver.cli.status_json`.
 """
 
 import os
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -21,14 +26,13 @@ from llm_preserver.archive import (
     inventory,
     require_readable_archive,
 )
-from llm_preserver.cli.app import ArchivePath, app, fail
+from llm_preserver.cli.app import ArchivePath, JsonOption, app, fail
+from llm_preserver.cli.pairing_marks import pairing_cell, read_pairings, version_pairing_cell
+from llm_preserver.cli.read_result import ReadResult, ReadStop, run_read
+from llm_preserver.cli.shard_text import coverage_suffix
 from llm_preserver.cli.show_cmd import show
-from llm_preserver.cli.status_sources import (
-    engine_section,
-    pairing_cell,
-    read_pairings,
-    version_pairing_cell,
-)
+from llm_preserver.cli.status_json import SCHEMA, status_result
+from llm_preserver.cli.status_sources import engine_section
 from llm_preserver.lineage import group_by_lineage
 from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.produced.ids import ProducedId
@@ -94,7 +98,12 @@ EnginesOnly = Annotated[
 
 
 @app.command()
-def status(path: ArchivePath, models: ModelsOnly = False, engines: EnginesOnly = False) -> None:
+def status(
+    path: ArchivePath,
+    models: ModelsOnly = False,
+    engines: EnginesOnly = False,
+    json_output: JsonOption = False,
+) -> None:
     """Print an inventory table of every model in the archive, then its engine sources.
 
     ``--models`` or ``--engines`` narrows the view to one half; both, like
@@ -102,12 +111,24 @@ def status(path: ArchivePath, models: ModelsOnly = False, engines: EnginesOnly =
     """
     show_models = models or not engines
     show_engines = engines or not models
-    try:
-        require_readable_archive(path)
-        summaries = inventory(path) if show_models else []
-        produced = produced_summaries(path) if show_models else []
-    except ArchiveError as exc:
-        raise fail(str(exc)) from exc
+
+    def body() -> ReadResult:
+        try:
+            require_readable_archive(path)
+            if json_output:
+                return status_result(path, models=show_models, engines=show_engines)
+            _print_status(path, show_models=show_models, show_engines=show_engines)
+        except ArchiveError as exc:
+            raise ReadStop(str(exc)) from exc
+        return ReadResult()
+
+    run_read(SCHEMA, json_output, body)
+
+
+def _print_status(path: Path, *, show_models: bool, show_engines: bool) -> None:
+    """The human report: the model table, then the engine section."""
+    summaries = inventory(path) if show_models else []
+    produced = produced_summaries(path) if show_models else []
     index, note = read_pairings(path)
     if show_models:
         if summaries or produced:
@@ -155,7 +176,7 @@ def _model_table(
                 ",".join(summary.formats) or "-",
                 ",".join(summary.roles) or _roleless_cell(summary),
                 human_size(summary.total_size),
-                _completeness(summary),
+                _completeness(summary) + coverage_suffix(summary),
                 pairing_cell(index, summary.model_id),
             )
         )
@@ -167,7 +188,7 @@ def _model_table(
             ",".join(summary.formats) or "-",
             ",".join(summary.roles) or _roleless_cell(summary),
             human_size(summary.total_size),
-            _completeness(summary),
+            _completeness(summary) + coverage_suffix(summary),
             version_pairing_cell(index, str(produced_id), number),
         )
         for produced_id, number, summary in produced

@@ -1,10 +1,10 @@
 """The final line of a pull, and the progress summary just above it.
 
 Extracted from ``flow`` (spec 0028, pass 0) at the file-size cap. The
-final line distinguishes the three ways a pull can succeed: bytes moved
+final line distinguishes the ways a pull can succeed: bytes moved
 (the pull-success line), nothing new to pull (spec 0014 — scripts and
 scrollback key on the success line, so a no-op must not print it), and
-metadata recorded without a transfer.
+metadata or the whole-repo scope (spec 0041) recorded without a transfer.
 """
 
 import logging
@@ -28,6 +28,7 @@ def echo_pull_outcome(
     *,
     no_op: bool,
     metadata_only: bool,
+    scope_recorded: bool,
     meter: PullProgress | None,
     deferred: int = 0,
 ) -> None:
@@ -39,6 +40,8 @@ def echo_pull_outcome(
         no_op: The pull moved no bytes and wrote no record (spec 0014).
         metadata_only: The repo was already archived and only the
             passed metadata was recorded.
+        scope_recorded: The repo was already archived and is now recorded
+            as a whole-repo pull (spec 0041). Never with deferred files.
         meter: The ``--progress`` meter (spec 0026), or None when the
             flag was off. A summary prints only once bytes could move.
         deferred: Files a capped pull left out (spec 0029). A no-op with
@@ -50,6 +53,13 @@ def echo_pull_outcome(
             f"{repo_id}: recorded the metadata you passed, no files pulled; "
             f"{files} not archived yet"
         )
+    elif scope_recorded:
+        recorded = (
+            "recorded the metadata you passed and marked it as a whole-repo pull"
+            if metadata_only
+            else "recorded it as a whole-repo pull"
+        )
+        final = f"{repo_id} was already archived; {recorded}, no files pulled"
     elif metadata_only:
         final = f"{repo_id} was already archived; recorded the metadata you passed, no files pulled"
     elif no_op and deferred:

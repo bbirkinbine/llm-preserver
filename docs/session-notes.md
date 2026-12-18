@@ -1041,6 +1041,30 @@ is in `AGENTS.md`.
     EXL3 service ran a different engine than the one assumed.
   Owed: upgrade the tool on both hosts after merge; spec 0035
   (`pair test`).
+- **Session 45 (2026-12-18, PRs #109, #110): version 0.6.1 and spec 0041,
+  shard-set coverage.** Trigger: the repo's two open issues. #104 (a Xet
+  download that dies with a bare `RuntimeError`) became 0.6.1. #108 came
+  from a record holding 8 of a quant's 9 shards that read `ok` and
+  `complete`. Spec 0041 reports integrity, coverage, and pull scope as
+  separate facts and adds `--json` to the three read commands, in three
+  passes on one branch. Version 0.7.0. Hard-won facts:
+  - **"Every file was archived" is a claim about one artifact.** A repo's
+    files can be spread over several artifacts, so `whole-repo` is
+    recorded only on an artifact that itself holds every file (D9).
+  - **A scrubber built for error text corrupts stored text.** The broad
+    URL-login rule turned `git+https://host/o/r.git@<commit>` in a recipe
+    into another command; stored values get a narrower rule (D11).
+  - **The word for a quick check must differ from the word for a full
+    one.** `--quick --json` first said `intact` for a version with a
+    flipped byte (D12).
+  - **Run a new guard test against the unfixed code.** One failed only
+    because its file name held a `/`; with that corrected it passed
+    without the fix, which showed the suspected bug did not exist.
+  - **Changing a field's type breaks tests a type check does not read.**
+    mypy covers `src/` only, and the full suite found a test still
+    joining problems as strings.
+  Owed: a 0.7.0 run on a real archive after every host is upgraded, and
+  the deliberate-gap half of issue #108 (TODO.md).
 - **Session 44 (2026-12-17, PR #106): spec 0040, runtime views and
   `discover --match-ollama` removed; docs reframed.** Trigger: a
   pre-publication review of the repo. The owner's direction: each

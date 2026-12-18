@@ -29,6 +29,9 @@ class LineageNode:
         version: The produced version ``N``; None for a hub input.
         state: A root's state (``hub-verified`` or ``not hub-verified
             (<provenance>)``); None until a hub check passes.
+        provenance: The recorded provenance of a root's bytes
+            (``verified``, ``hashed-locally``, ...); None for anything else
+            and when the record names none.
         problems: Failed checks of this edge, in ``verify``'s words.
         notes: Facts that are not problems (a replaced root's kept copy).
         unchecked: Why this edge's version was not checked (it needs a
@@ -42,6 +45,7 @@ class LineageNode:
     path: str = ""
     version: int | None = None
     state: str | None = None
+    provenance: str | None = None
     problems: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     unchecked: list[str] = field(default_factory=list)

@@ -175,7 +175,7 @@ def test_a_0_5_0_stored_aux_version_reads_as_a_missing_copy_and_an_unrecorded_on
     report = verify_produced(arch.root)
 
     (check,) = [c for c in report.versions if (c.id, c.version) == (PRODUCED_ID, 1)]
-    joined = "\n".join(check.problems)
+    joined = "\n".join(problem.text for problem in check.problems)
     assert f"recipe/auxiliary/{STORED_NAME}" in joined and "missing" in joined, joined
     assert f"recipe/aux/{STORED_NAME}" in joined and "unrecorded" in joined, joined
 

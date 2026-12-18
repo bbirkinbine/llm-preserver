@@ -248,7 +248,8 @@ def test_each_produced_edge_problem_is_verifys_problem_without_its_input_prefix(
 
     (check,) = [found for found in report.versions if found.version == 1]
     prefix = f"input {produced_file(FIRST)}: "
-    from_verify = [text.removeprefix(prefix) for text in check.problems if text.startswith(prefix)]
+    said = [problem.text for problem in check.problems]
+    from_verify = [text.removeprefix(prefix) for text in said if text.startswith(prefix)]
     assert from_verify, check.problems
     (made_from,) = node.children  # type: ignore[attr-defined]
     assert made_from.problems == from_verify

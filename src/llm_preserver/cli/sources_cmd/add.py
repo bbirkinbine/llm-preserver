@@ -4,7 +4,7 @@ from typing import Annotated
 
 import typer
 
-from llm_preserver.cli.app import ArchivePath
+from llm_preserver.cli.app import ArchivePath, JsonOption
 from llm_preserver.cli.sources_cmd.output import (
     Outcome,
     current_policy,
@@ -18,9 +18,6 @@ SCHEMA = "llm-preserver.sources.add/1"
 
 PlanOption = Annotated[
     bool, typer.Option("--plan", help="Say what would happen; write and fetch nothing.")
-]
-JsonOption = Annotated[
-    bool, typer.Option("--json", help="Write one JSON envelope to stdout (ADR 0005).")
 ]
 
 

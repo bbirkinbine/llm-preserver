@@ -113,7 +113,7 @@ def v1_check(root: Path, *, quick: bool = False, events: object = None) -> objec
 
 def naming_copy(check: object) -> list[str]:
     """The problems that name the stored copy."""
-    return [p for p in check.problems if stored_rel() in p]  # type: ignore[attr-defined]
+    return [p.text for p in check.problems if stored_rel() in p.text]  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize("quick", [False, True], ids=["full", "quick"])
@@ -193,7 +193,7 @@ def licensed(tmp_path: Path) -> Shelf:
 
 def naming_license(check: object) -> list[str]:
     """The problems that name the license copy."""
-    return [p for p in check.problems if license_dest(LICENSE_REL) in p]  # type: ignore[attr-defined]
+    return [p.text for p in check.problems if license_dest(LICENSE_REL) in p.text]  # type: ignore[attr-defined]
 
 
 @pytest.mark.parametrize("quick", [False, True], ids=["full", "quick"])

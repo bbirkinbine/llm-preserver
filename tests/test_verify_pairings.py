@@ -121,7 +121,7 @@ def test_a_pinned_commit_that_no_longer_resolves_is_a_problem_naming_it(
     problems = checks(arch.root)[result.id].problems  # type: ignore[attr-defined]
 
     assert len(problems) == 1, problems
-    assert sha in problems[0]
+    assert sha in problems[0].text
 
 
 def _drop_entry(arch: Shelf) -> str:
@@ -171,7 +171,7 @@ def test_a_model_file_missing_from_its_record_or_with_another_sha_is_a_problem(
     problems = checks(arch.root)[result.id].problems  # type: ignore[attr-defined]
 
     assert len(problems) == 1, problems
-    assert target in problems[0]
+    assert target in problems[0].text
 
 
 def test_an_incomplete_closure_is_marked_but_is_not_a_problem(arch: Shelf, tmp_path: Path) -> None:
@@ -231,7 +231,7 @@ def test_a_referenced_file_not_on_disk_with_its_recorded_size_is_a_problem(
     problems = checks(arch.root)[result.id].problems  # type: ignore[attr-defined]
 
     assert len(problems) == 1, problems
-    assert f"{MODEL_ID}/{Q4_REL}" in problems[0]
+    assert f"{MODEL_ID}/{Q4_REL}" in problems[0].text
 
 
 def test_after_a_replace_the_superseded_copy_keeps_the_pairing_intact_and_is_named(
@@ -255,4 +255,4 @@ def test_after_a_replace_a_superseded_copy_missing_from_disk_is_a_problem(arch: 
     problems = checks(arch.root)[result.id].problems  # type: ignore[attr-defined]
 
     assert len(problems) == 1, problems
-    assert f"{MODEL_ID}/{Q4_REL}" in problems[0]
+    assert f"{MODEL_ID}/{Q4_REL}" in problems[0].text

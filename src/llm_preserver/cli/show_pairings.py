@@ -15,7 +15,7 @@ from pathlib import Path
 
 import typer
 
-from llm_preserver.cli.status_sources import NEWER, UNKNOWN, last_test_line, read_pairings
+from llm_preserver.cli.pairing_marks import NEWER, UNKNOWN, last_test_line, read_pairings
 from llm_preserver.pairings.index import IndexedPairing, UnreadablePairing
 from llm_preserver.references import parse_file_target
 from llm_preserver.render import clean_text

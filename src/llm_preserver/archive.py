@@ -46,6 +46,8 @@ __all__ = [
     "require_archive",
     "require_readable_archive",
     "set_schema_version",
+    "summarize_model_dir",
+    "summarize_record",
 ]
 
 SKELETON_DIRS = ("models", "runtimes", "manifests")
@@ -75,6 +77,11 @@ class ModelSummary:
         base_model: The model this repo declares as its base, or None.
             What ADR 0003's layout no longer states structurally
             (spec 0017); ``status`` groups on it.
+        record: The record the summary was built from, or None when it
+            could not be read. Kept with ``model_dir`` so ``status`` can
+            derive shard coverage (spec 0041) without loading every
+            record twice; ``inventory`` itself opens no payload.
+        model_dir: The directory holding the record, or None.
     """
 
     model_id: str
@@ -87,6 +94,8 @@ class ModelSummary:
     missing_checksums: bool = False
     total_size: int = 0
     base_model: str | None = None
+    record: ModelRecord | None = field(default=None, repr=False, compare=False)
+    model_dir: Path | None = field(default=None, repr=False, compare=False)
 
 
 def init_archive(path: Path, *, schema_version: int = SOURCES_MARKER_VERSION) -> None:
@@ -129,7 +138,7 @@ def init_archive(path: Path, *, schema_version: int = SOURCES_MARKER_VERSION) ->
         raise ArchiveError(f"cannot initialize archive at {path}: {exc}") from exc
 
 
-def _summarize_record(model_id: str, record: ModelRecord) -> ModelSummary:
+def summarize_record(model_id: str, record: ModelRecord, model_dir: Path) -> ModelSummary:
     """Build the summary for a model with a readable record."""
     files = [entry for artifact in record.artifacts for entry in artifact.files]
     return ModelSummary(
@@ -143,6 +152,8 @@ def _summarize_record(model_id: str, record: ModelRecord) -> ModelSummary:
         missing_checksums=any(entry.sha256 is None for entry in files if not entry.is_superseded),
         total_size=sum(entry.size or 0 for entry in files),
         base_model=record.base_model,
+        record=record,
+        model_dir=model_dir,
     )
 
 
@@ -165,7 +176,7 @@ def summarize_model_dir(model_dir: Path, model_id: str) -> ModelSummary:
             record_error=True,
             newer_record_schema=claimed is not None and claimed > RECORD_SCHEMA_VERSION,
         )
-    return _summarize_record(model_id, record)
+    return summarize_record(model_id, record, model_dir)
 
 
 def iter_model_dirs(root: Path) -> list[tuple[str, Path]]:

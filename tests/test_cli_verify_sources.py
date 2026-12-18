@@ -2,7 +2,8 @@
 
 The checks themselves are pinned in ``test_verify_sources.py``. These
 tests pin only where ``verify`` runs them and what that does to its
-exit code and human output (``verify`` has no ``--json``): any source
+exit code and human output (``--json`` is pinned in
+``test_cli_verify_json_sections.py``): any source
 failure exits 5 and names the repo and the pin; ``--quick`` reaches the
 source pass as quick; an archive with sources and no models still runs
 it; undeclared repo directories are named. ``--repo`` and ``--staging``

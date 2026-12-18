@@ -236,6 +236,7 @@ def run_pull(
                 defer_over_http_limit=rate_cap is not None,
                 on_no_op=callbacks.mark_no_op,
                 on_metadata_only=callbacks.mark_metadata_only,
+                on_scope_recorded=callbacks.mark_scope_recorded,
                 pin_archived_commit=revision is not None,
                 progress=meter,
             )
@@ -290,6 +291,7 @@ def run_pull(
         model_dir,
         no_op=callbacks.no_op,
         metadata_only=callbacks.metadata_only,
+        scope_recorded=callbacks.scope_recorded,
         meter=meter,
         deferred=callbacks.deferred_count,
     )

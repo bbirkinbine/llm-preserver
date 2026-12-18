@@ -65,6 +65,7 @@ line; the source of truth is the spec file, this is a rendered cache. Run
 - ~~[0038 — Stored Auxiliary Inputs and License Files for Produced Versions](0038-stored-aux-and-license-files.md)~~  (shipped (PR #100)) — depends on 0036, 0037
 - ~~[0039 — Lineage Walk in `show`](0039-lineage-walk.md)~~  (shipped (PR #103)) — depends on 0036, 0037, 0038
 - ~~[0040 — Remove Runtime Views and `discover --match-ollama`](0040-remove-runtime-views.md)~~  (shipped (PR #106))
+- ~~[0041 — Shard-Set Coverage](0041-shard-set-coverage.md)~~  (shipped (PR #110)) — depends on 0014, 0036
 - ~~[0002 — Runtime views](0002-runtime-views.md)~~  (superseded-by-0040) — depends on 0001
 - [0027 — Replace Changed Files](0027-replace-changed-files.md)  (shipping (PR #79; live check owed))
 - [0028 — Pull Max Rate](0028-pull-max-rate.md)  (shipping (PR #80; live check on a real model owed))

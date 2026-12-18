@@ -14,6 +14,7 @@ from pathlib import Path
 
 from llm_preserver.hub import RepoInfo
 from llm_preserver.layout import source_repo_url, split_repo_id
+from llm_preserver.pull_scope import ScopeClaim
 from llm_preserver.records import (
     MANIFEST_FILENAME,
     RECORD_FILENAME,
@@ -52,6 +53,36 @@ def _usable_claim(base_model: str | None) -> str | None:
     return base_model
 
 
+def artifact_for(
+    record: ModelRecord, subdir: ArtifactFormat, source_repo: str
+) -> ArtifactEntry | None:
+    """The artifact a pull of ``source_repo`` into ``subdir`` belongs to, or None.
+
+    v1 records carry no ``source_repo``; a same-format artifact without one
+    is this pull's own history, not a different source, so it is the match
+    and its source is filled in. An entry the owner flagged
+    ``local_derivative`` is not hub history: it is theirs, and a pull never
+    adopts it (spec 0032 decision B).
+
+    Args:
+        record: The model's record; a v1 match is updated in place.
+        subdir: The format subdirectory the pull lands in.
+        source_repo: The source repo's URL.
+
+    Returns:
+        The artifact, or None when this pull's would be new.
+    """
+    same_format = [a for a in record.artifacts if a.format == subdir]
+    for artifact in same_format:
+        if artifact.source_repo == source_repo:
+            return artifact
+    for artifact in same_format:
+        if artifact.source_repo is None and not is_local_derivative(artifact):
+            artifact.source_repo = source_repo
+            return artifact
+    return None
+
+
 def update_record(
     record: ModelRecord | None,
     info: RepoInfo,
@@ -62,6 +93,7 @@ def update_record(
     subdir: ArtifactFormat,
     new_entries: Sequence[FileEntry],
     asserted_base: str | None = None,
+    scope_claim: ScopeClaim | None = None,
 ) -> ModelRecord:
     """Fold this pull's files into the one record that spans formats.
 
@@ -88,6 +120,8 @@ def update_record(
             ``--base-model``. Beats the card's declaration, because a
             human looking at the repo outranks metadata they can see is
             wrong or absent (spec 0017 criterion 6).
+        scope_claim: What this pull can claim about the artifact's scope
+            (spec 0041), or None for nothing.
 
     Returns:
         The updated (or freshly built) record, ready to save.
@@ -122,26 +156,8 @@ def update_record(
         if asserted_base or (base and record.base_model is None):
             record.base_model = base
             record.base_model_source = base_source
-    artifact = next(
-        (a for a in record.artifacts if a.format == subdir and a.source_repo == source_repo),
-        None,
-    )
-    if artifact is None:
-        # v1 records carry no source_repo; a same-format artifact with
-        # source_repo None is this pull's own history, not a different
-        # source — merge into it and fill the source in. An entry the
-        # owner flagged local_derivative is not hub history: it is
-        # theirs, and a pull never adopts it (spec 0032 decision B).
-        artifact = next(
-            (
-                a
-                for a in record.artifacts
-                if a.format == subdir and a.source_repo is None and not is_local_derivative(a)
-            ),
-            None,
-        )
-        if artifact is not None:
-            artifact.source_repo = source_repo
+    artifact = artifact_for(record, subdir, source_repo)
+    created = artifact is None
     if artifact is None:
         artifact = ArtifactEntry(
             format=subdir,
@@ -155,6 +171,8 @@ def update_record(
             artifact.files[by_path[entry.path]] = entry
         else:
             artifact.files.append(entry)
+    if scope_claim is not None:
+        scope_claim.apply(artifact, created=created)
     artifact.revision = info.commit
     artifact.download_date = today
     artifact.provenance = derive_artifact_provenance(artifact.files)
