@@ -258,6 +258,13 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0041 Shard-set coverage (PR #110, issue #108): `status`, `show`, and
+  `verify` say what each sharded weight set holds against what it needs,
+  as an advisory that changes no integrity word or exit code. Each
+  artifact records whether a pull took the whole repo or a selection
+  (record schema 8). The three commands gain `--json`; its fields are in
+  `docs/json-output.md`. Acknowledging a deliberate gap is deferred (see
+  "Next spec"). Version 0.7.0.
 - 0040 Remove runtime views and `discover --match-ollama` (PR #106):
   the `views` command, `discover --match-ollama` (with `--search` and
   `--limit`), `migrate --view-dest`, the Ollama store reader, and

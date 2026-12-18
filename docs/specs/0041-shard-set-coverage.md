@@ -1,6 +1,6 @@
 # 0041 — Shard-Set Coverage
 
-**Status:** shipping
+**Status:** shipped (PR #110)
 **Last updated:** 2026-12-18
 **Depends on:** 0014, 0036
 
