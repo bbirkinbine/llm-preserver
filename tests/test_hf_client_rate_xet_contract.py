@@ -14,9 +14,12 @@ The fake endpoint advertises the file as Xet-backed (``X-Xet-Hash`` and
 uncapped client then reaches ``xet_get``. Without that control, "never
 called ``xet_get``" would also pass for a fake that never offered Xet.
 hf_xet itself needs the network, so its spy raises instead of
-transferring; the live canary covers a real capped Xet-backed file.
+transferring; the live canary covers a real capped Xet-backed file. One
+test below does run hf_xet, offline: the wording of a failed write, which
+the tool recognizes by text (issue #104).
 """
 
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -36,6 +39,7 @@ from huggingface_hub import file_download
 from throttle_shapes import SteppingClock
 
 import llm_preserver.hub as hub
+from llm_preserver.hub.untyped_errors import map_untyped_error
 
 RATE = 100 * 1024
 # Criterion 12 (amended): 100 ms of a 100 KiB/s cap is a 10 KiB read, so
@@ -187,3 +191,33 @@ def test_rate_contracts_run_in_the_client_compatibility_matrix() -> None:
         "test_hf_live_canary.py::test_live_capped_xet_file_downloads_over_plain_http",
     ):
         assert name in workflow
+
+
+def test_the_installed_hf_xet_still_words_a_failed_write_as_the_tool_expects(
+    tmp_path: Path,
+) -> None:
+    """Issue #104: the tool recognizes a failed Xet write by hf_xet's text.
+
+    Offline: the write fails before any request, because the staged
+    file's parent is a regular file. A reworded message would turn the
+    mapped stop back into a traceback.
+    """
+    hf_xet = pytest.importorskip("hf_xet")
+    from huggingface_hub.utils._xet import get_xet_session
+
+    not_a_directory = tmp_path / "file"
+    not_a_directory.write_bytes(b"")
+
+    with (
+        pytest.raises(RuntimeError) as caught,
+        get_xet_session().new_file_download_group(
+            endpoint="http://127.0.0.1:9",
+            token="",
+            token_expiry_unix_secs=int(time.time()) + 9999,
+        ) as group,
+    ):
+        group.start_download_file(hf_xet.XetFileInfo("a" * 64, 100), str(not_a_directory / "x"))
+
+    mapped = map_untyped_error(caught.value, "x", not_a_directory)
+    assert isinstance(mapped, hub.PullEnvError)
+    assert "could not write to the staging directory" in str(mapped)

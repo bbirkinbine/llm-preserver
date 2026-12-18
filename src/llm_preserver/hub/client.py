@@ -30,17 +30,16 @@ from pathlib import Path
 from huggingface_hub import HfApi, hf_hub_download, try_to_load_from_cache
 
 from llm_preserver.hub import client_versions, metadata_calls
-from llm_preserver.hub.errors import MAPPED_EXCEPTIONS, PullUserError, map_hub_exception
+from llm_preserver.hub.errors import MAPPED_EXCEPTIONS, map_hub_exception
 from llm_preserver.hub.http_path import (
     chunk_size_for,
-    is_http_size_refusal,
-    plain_http_refusal_message,
     run_capped,
     run_plain_http_retry,
 )
 from llm_preserver.hub.progress_bridge import transfer_tqdm_class
 from llm_preserver.hub.throttled_bar import download_bar_class, make_throttle
 from llm_preserver.hub.types import RepoInfo, RequestedTransport, TransferSink
+from llm_preserver.hub.untyped_errors import map_untyped_error
 from llm_preserver.hub_discovery import HubPager, ModelSummary, RelationType
 from llm_preserver.rate import MaxRate
 
@@ -147,13 +146,13 @@ class HubClient:
                 )
         except MAPPED_EXCEPTIONS as exc:
             raise map_hub_exception(exc) from exc
-        except ValueError as exc:
-            # Spec 0030 checkpoint 4: on an all-plain-HTTP pull the client's
-            # size refusal is a bare ValueError; without this it escaped as
-            # a traceback.
-            if not is_http_size_refusal(exc):
+        except (ValueError, RuntimeError) as exc:
+            # Bare built-ins the client raises (spec 0030 checkpoint 4,
+            # issue #104); unmapped they escape as a traceback.
+            mapped = map_untyped_error(exc, filename, dest_dir)
+            if mapped is None:
                 raise
-            raise PullUserError(plain_http_refusal_message(filename)) from exc
+            raise mapped from exc
         return Path(local)
 
     def requested_transport(self) -> RequestedTransport:

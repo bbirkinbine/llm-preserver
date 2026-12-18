@@ -117,6 +117,18 @@ pinned by `tests/test_hf_client_http_retry_contract.py`:
   the global cache, so a "retry" could hand back the same corrupt bytes and
   never touch the network.
 
+An uncapped Xet download (issue #104) adds one more, in
+`src/llm_preserver/hub/untyped_errors.py`:
+
+- **`hf_xet`'s error text.** A failed download task is a bare `RuntimeError`,
+  so the tool recognizes it by its first words (`Task error: ` and the other
+  prefixes there), and a failed write by two phrases inside it. A reworded
+  message turns it back into a traceback. `tests/test_hf_client_rate_xet_contract.py`
+  makes the installed `hf_xet` fail a write offline and checks the result. It
+  cannot produce the other phrase (`Internal Writer Error`, a write that fails
+  mid-transfer), so when the locked `hf-xet` version changes, re-read the two
+  `error.rs` files named in the module at the new tag.
+
 The throttling bar also subclasses the client's own `utils.tqdm`, relying on
 `_create_progress_bar` giving such a subclass the default bar's disable logic.
 `tests/test_hub_throttled_bar.py` renders it through the real client.
