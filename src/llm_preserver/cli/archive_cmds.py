@@ -7,6 +7,8 @@ table's pairing column and engine-sources section live in
 :mod:`llm_preserver.cli.status_sources` (spec 0033 criteria 8, 8a).
 Produced versions (spec 0036) follow the hub models in the same table,
 one row each, labelled ``@NAMESPACE/NAME v<N>``.
+A model whose weight sets lack shards says so after its completeness flags
+(spec 0041); that reads one shard's header or one index per set.
 """
 
 import os
@@ -22,6 +24,7 @@ from llm_preserver.archive import (
     require_readable_archive,
 )
 from llm_preserver.cli.app import ArchivePath, app, fail
+from llm_preserver.cli.shard_text import coverage_suffix
 from llm_preserver.cli.show_cmd import show
 from llm_preserver.cli.status_sources import (
     engine_section,
@@ -155,7 +158,7 @@ def _model_table(
                 ",".join(summary.formats) or "-",
                 ",".join(summary.roles) or _roleless_cell(summary),
                 human_size(summary.total_size),
-                _completeness(summary),
+                _completeness(summary) + coverage_suffix(summary),
                 pairing_cell(index, summary.model_id),
             )
         )
@@ -167,7 +170,7 @@ def _model_table(
             ",".join(summary.formats) or "-",
             ",".join(summary.roles) or _roleless_cell(summary),
             human_size(summary.total_size),
-            _completeness(summary),
+            _completeness(summary) + coverage_suffix(summary),
             version_pairing_cell(index, str(produced_id), number),
         )
         for produced_id, number, summary in produced

@@ -215,7 +215,7 @@ Check items off as they ship; update when priorities shift.
   private validator to check `stored_as`. Make it a public function
   of `records` and call that.
 
-## Next spec (0041) — pick one
+## Next spec (0042) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -816,6 +816,15 @@ queue entry did **not** make the spec and stay open here:
   first: does adding or changing an owner license make a new version
   (in the recipe identity), or is it bookkeeping like the copied
   license files (left out of it)? No admission has needed one yet.
+- [ ] **Acknowledge a deliberate shard gap** (issue #108; deferred from
+  spec 0041 on 2026-12-18, when one archived set would have used it).
+  Sketch: `gap add MODEL_ID --set NAME --reason replaced|not-needed
+  [--replaced-by OWNER/REPO/PATH] [--pairing ID] [--note TEXT]` and `gap
+  remove`, agent-first (ADR 0005). The tool fills in the missing shards; the
+  reason lives on the artifact in the model record, each replacement pinned
+  by SHA-256. It covers exactly the shards it names, and reads as out of date
+  when a replacement is gone. Match it by missing file name, not set name:
+  an unreadable index changes the set's name.
 - [ ] **`show` has no `--json`** (first real pairings, 2026-12-11): an
   agent recording a 40-file pairing had to parse `show`'s Markdown file
   table to list the record's paths and hashes. ADR 0005 asks every

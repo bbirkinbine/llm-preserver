@@ -7,7 +7,7 @@ stored", spec 0038), the reproducibility claim, the note, the input
 licenses as the recipe carries them with the license files copied into
 the version (model, stored path, and ``via`` the version a carried copy
 came through), the lineage walk back to hub roots with its verdict
-(spec 0039), the version's files, and the
+(spec 0039), the version's files, its shard sets (spec 0041), and the
 pairings that use a file of the version (spec 0037 criterion 8), filed
 under the id or under a hub model that pairs it as a companion, each
 with its state. A version this tool cannot read is named with the
@@ -22,9 +22,11 @@ from pathlib import Path
 import typer
 
 from llm_preserver.cli.app import fail
+from llm_preserver.cli.shard_text import set_lines
 from llm_preserver.cli.show_lineage import lineage_lines
 from llm_preserver.cli.show_pairings import pairing_lines, unread_line
 from llm_preserver.cli.status_sources import UNKNOWN, read_pairings
+from llm_preserver.coverage import shard_sets_of
 from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.produced.chain_walk import LineageWalker
 from llm_preserver.produced.ids import ProducedId, produced_ids
@@ -99,7 +101,7 @@ def _version_pairings(
 
 
 def _version_lines(entry: IndexedVersion, walker: LineageWalker) -> list[str]:
-    """One readable version: recipe, its lineage (spec 0039), then files."""
+    """One readable version: recipe, its lineage (spec 0039), then files and shard sets."""
     lines = [f"## v{entry.version}", f"  recipe sha256: {entry.recipe_sha256}"]
     lines += _recipe_lines(entry.recipe)
     lines += lineage_lines(*walker.walk(entry))
@@ -108,6 +110,10 @@ def _version_lines(entry: IndexedVersion, walker: LineageWalker) -> list[str]:
         for item in artifact.files:
             size = human_size(item.size) if item.size is not None else "size unknown"
             lines.append(f"    {item.path}  {size}  sha256 {item.sha256 or 'none'}")
+    shard_sets = set_lines(shard_sets_of(entry.record, entry.path))
+    if shard_sets:
+        lines.append("  shard sets:")
+        lines += [f"    {line}" for line in shard_sets]
     return lines
 
 

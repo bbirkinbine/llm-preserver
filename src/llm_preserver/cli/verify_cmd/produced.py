@@ -7,7 +7,8 @@ nothing here.
 
 One line per version names ``@NAMESPACE/NAME v<N>`` and its verdict,
 then one indented line per problem, and one ``note:`` line per replaced
-input whose pinned bytes a superseded copy still holds, then one line
+input whose pinned bytes a superseded copy still holds, and one
+``advisory:`` line per weight set lacking shards (spec 0041), then one line
 per stray under an ``@`` namespace, and one ``note:`` line per OS
 metadata file (``.DS_Store``, ``Thumbs.db``, ``._*``) inside a version
 or loose under ``@``, which is not drift. Exit-code contribution, as for
@@ -26,6 +27,7 @@ import typer
 
 from llm_preserver.archive import PRODUCED_PREFIX
 from llm_preserver.cli.app import fail
+from llm_preserver.cli.shard_text import advisory_lines
 from llm_preserver.produced.ids import ProducedId, produced_ids
 from llm_preserver.produced.walk import produced_strays
 from llm_preserver.render import clean_text
@@ -134,6 +136,8 @@ def _echo_version(check: VersionCheck) -> None:
         _echo(f"  not checked: {reason}")
     for note in check.notes:
         _echo(f"  note: {note}")
+    for line in advisory_lines(check.shard_sets):
+        _echo(line)
 
 
 def _summary(report: ProducedReport) -> str:

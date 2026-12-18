@@ -3,6 +3,8 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from llm_preserver.coverage import ShardSet
+
 DRIFT_STATES = frozenset({"incomplete", "invalid", "no-record", "record-unreadable"})
 LAYOUT_STATES = frozenset({"ok", "unmigrated"})
 """Layout verdicts, reported *alongside* the fixity state (spec 0017).
@@ -87,6 +89,8 @@ class ModelVerifyResult:
             warning, not drift — a read-only-mounted archive is a
             legitimate preservation posture and its payloads still
             verify (adjudicated 2026-07-13).
+        shard_sets: Every sharded weight set the record names and what
+            each lacks (spec 0041). Advisory: it never changes ``state``.
     """
 
     model_id: str
@@ -98,6 +102,7 @@ class ModelVerifyResult:
     unrecorded: list[str] = field(default_factory=list)
     manifest_regenerated: bool = False
     manifest_error: str | None = None
+    shard_sets: list[ShardSet] = field(default_factory=list)
 
 
 @dataclass

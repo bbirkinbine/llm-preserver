@@ -4,7 +4,8 @@ Moved out of ``archive_cmds`` at the 300-line rule (spec 0033). The
 function is registered there, after ``init`` and ``status``, so the
 command order in ``--help`` is unchanged.
 
-A model id prints the record, the archived repos deriving from it, and
+A model id prints the record, its shard sets with what each lacks (spec
+0041 criterion 8), the archived repos deriving from it, and
 every pairing that references the model's files (spec 0033 criterion
 8): its state (``proven`` or ``recorded``), its latest test result
 (spec 0035 criterion 12), engine URL and commit, dependencies, and the
@@ -30,9 +31,11 @@ from llm_preserver.archive import (
     require_readable_archive,
 )
 from llm_preserver.cli.app import ArchivePath, fail
+from llm_preserver.cli.shard_text import set_lines
 from llm_preserver.cli.show_pairings import echo_pairings
 from llm_preserver.cli.show_produced import show_produced
 from llm_preserver.cli.show_source import looks_like_url, show_source
+from llm_preserver.coverage import shard_sets_of
 from llm_preserver.records import (
     ID_COMPONENT_RE,
     RECORD_FILENAME,
@@ -109,8 +112,18 @@ def show(
             err=True,
         )
     typer.echo(render_model_record(record, file_header=False))
+    _echo_shard_sets(path, target, record)
     _echo_derivatives(path, target)
     echo_pairings(path, target)
+
+
+def _echo_shard_sets(path: Path, model_id: str, record: ModelRecord) -> None:
+    """List every sharded weight set of the record; nothing when it has none."""
+    lines = set_lines(shard_sets_of(record, path / "models" / model_id))
+    if lines:
+        typer.echo("Shard sets:")
+    for line in lines:
+        typer.echo(f"- {line}")
 
 
 def _echo_derivatives(path: Path, model_id: str) -> None:

@@ -26,6 +26,7 @@ fetches, never writes, the manifest included.
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from llm_preserver.coverage import ShardSet, shard_sets_of
 from llm_preserver.pairings.inputs import RecordBook
 from llm_preserver.produced.ids import ProducedId
 from llm_preserver.produced.index import IndexedVersion, scan_recipes
@@ -67,6 +68,8 @@ class VersionCheck:
         notes: Information that is not a problem: a replaced input
             whose pinned bytes a superseded copy still holds, or an OS
             metadata file a file browser left inside the version.
+        shard_sets: The version's sharded weight sets and what each
+            lacks (spec 0041); advisory, never a problem.
     """
 
     id: str
@@ -76,6 +79,7 @@ class VersionCheck:
     newer: bool = False
     unchecked: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    shard_sets: list[ShardSet] = field(default_factory=list)
 
 
 @dataclass
@@ -164,6 +168,7 @@ def _check(
     check.problems += manifest_problems(entry)
     check.problems += unrecorded_problems(entry)
     check.notes += os_metadata_notes(entry)
+    check.shard_sets = shard_sets_of(entry.record, entry.path)
     for item in entry.recipe.inputs:
         _check_input(root, item, book, check)
     tool = entry.recipe.tool
