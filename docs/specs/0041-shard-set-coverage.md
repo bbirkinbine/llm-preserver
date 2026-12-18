@@ -95,8 +95,11 @@ is deferred (D2).
 
 ### Acquisition scope
 
-11. Scope is recorded per artifact (record schema 8) with the commit it
-    applies to, and appears in `model-record.json` and `--json` only.
+11. Scope is recorded per artifact (record schema 8) with the commit it was
+    recorded at, as `acquisition_scope: {"scope", "revision"}` or null for
+    unknown. It appears in `model-record.json` and `--json` only.
+    - `whole-repo` is recorded only on an artifact that itself holds every
+      file of the repo (D9); otherwise its scope stays as it was.
     - A `pull --whole-repo` that archives every file records `whole-repo`.
       One that finds everything already archived records it too, once, and
       says so; repeating it writes nothing.
@@ -108,6 +111,7 @@ is deferred (D2).
       completes. Existing records are not rewritten otherwise.
     - `remove` deleting some of a `whole-repo` artifact's files resets it to
       `unknown`: the record must not claim a whole repo that is gone.
+      Removing only superseded copies does not: the live files are all there.
     - A new artifact from a capped whole-repo pull that deferred files reads
       `unknown`. A produced artifact has no scope (`not-applicable`).
 
@@ -132,8 +136,10 @@ is deferred (D2).
     unmodified.
 14. **Docs and version.** `docs/cli.md`, `docs/data-structures.md` and the
     README are updated. Version 0.7.0, because the record schema changes.
-    The docs say to upgrade every host sharing an archive before the first
-    `admit` with 0.7.0: an older host reports that version as newer and not
+    The docs say to upgrade every host sharing an archive before running any
+    0.7.0 command that changes it, `pull` included. An older host's `remove`
+    does not reset a `whole-repo` scope, so the record would keep a false
+    claim. An older host also reports a version admitted by 0.7.0 as newer and not
     checked, so its `verify` exits 1 (3 when another version uses it as an
     input), and its `admit` skips the version when looking for a match, so a
     repeated admission there can write a duplicate version.
@@ -184,6 +190,13 @@ Settled by Brian on 2026-12-18. D2 and D5 were revised after the first plan.
 - **D8 — The 65,536 limit is per set**, not per model. A contrived model of
   200 one-shard sets took 1.2 GB of memory; accepted, since only a
   deliberately odd repo does that.
+- **D9 — An artifact must hold the whole repo itself** to be called
+  `whole-repo` (from review). Planning skips a file that any artifact of the
+  record holds, so a pull can succeed while its own artifact has only the new
+  files. Cost: a repo split over two artifacts stays `unknown`.
+- **D10 — The scope's commit means "when recorded"**, not "these exact bytes
+  are archived". A file can be replaced later, and a file the hub publishes
+  no hash for is matched by size. Each file keeps its own commit and hash.
 
 ## External references
 

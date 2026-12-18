@@ -31,7 +31,9 @@ class PullCallbacks:
         ticker: The ``--progress`` ticker to arm at transfer start, or None.
         hint: The composed resume command, once the transfer started.
         no_op: The pull moved no bytes and wrote no record (spec 0014).
-        metadata_only: Only the passed metadata was recorded.
+        metadata_only: The passed metadata was recorded, no files pulled.
+        scope_recorded: The whole-repo scope was recorded, no files pulled
+            (spec 0041).
         prep: The pull's preparation, once planning finished; its
             ``deferred`` files drive the spec 0029 end lines.
     """
@@ -43,6 +45,7 @@ class PullCallbacks:
     hint: str | None = None
     no_op: bool = False
     metadata_only: bool = False
+    scope_recorded: bool = False
     prep: PullPreparation | None = None
 
     def on_planned(self, prep: PullPreparation) -> None:
@@ -98,3 +101,7 @@ class PullCallbacks:
     def mark_metadata_only(self) -> None:
         """Record that the pull wrote metadata without a transfer."""
         self.metadata_only = True
+
+    def mark_scope_recorded(self) -> None:
+        """Record that the pull wrote the whole-repo scope without a transfer."""
+        self.scope_recorded = True

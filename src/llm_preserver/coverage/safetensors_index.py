@@ -71,6 +71,8 @@ def _inside_folder(name: str) -> str:
         parts = [part.encode() for part in name.split("/")]
     except UnicodeEncodeError as exc:
         raise MetadataError("it names a file with a name that is not valid text") from exc
+    if "\0" in name:
+        raise MetadataError("it names a file with a name that is not valid text")
     if len(name) > _MAX_PATH or any(len(part) > _MAX_NAME_BYTES for part in parts):
         raise MetadataError("it names a file with a name too long to exist")
     path = PurePosixPath(name)

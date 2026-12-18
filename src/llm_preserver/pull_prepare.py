@@ -32,9 +32,11 @@ from llm_preserver.pull_metadata import fetch_adapter_base, resolved_base_model
 from llm_preserver.pull_plan import PlannedDownload, PullPlan, plan_downloads
 from llm_preserver.pull_preflight import already_staged_bytes, total_selected_size
 from llm_preserver.pull_replace import require_replace_patterns_match
-from llm_preserver.records import ArtifactFormat, ModelRecord
+from llm_preserver.pull_scope import ScopeClaim
+from llm_preserver.records import AcquisitionScope, ArtifactFormat, ModelRecord
 from llm_preserver.revision_guard import require_archived_commit
 from llm_preserver.selection import (
+    checked_target_path,
     infer_format_subdir,
     require_case_distinct_targets,
     require_nondoc_selection,
@@ -78,6 +80,24 @@ class PullPreparation:
     def covered_count(self) -> int:
         """The selection this run answers for: selected minus deferred (spec 0029)."""
         return len(self.selected) - len(self.deferred)
+
+    @property
+    def scope_claim(self) -> ScopeClaim | None:
+        """What this pull, once complete, may claim about scope (spec 0041).
+
+        None when a capped whole-repo pull deferred files: it is then
+        neither the whole repo nor a selection anyone made.
+        """
+        if not self.select_all:
+            return ScopeClaim(AcquisitionScope(scope="selective", revision=self.info.commit))
+        if self.deferred:
+            return None
+        # A snapshot keeps the tree verbatim, so no doc is relocated.
+        paths = frozenset(
+            checked_target_path(self.subdir, self.repo_id, file.path, relocate_docs=False)
+            for file in self.selected
+        )
+        return ScopeClaim(AcquisitionScope(scope="whole-repo", revision=self.info.commit), paths)
 
 
 def _defer_over_http_limit(plan: PullPlan) -> tuple[PullPlan, tuple[PlannedDownload, ...]]:

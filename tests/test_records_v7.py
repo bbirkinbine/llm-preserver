@@ -5,9 +5,11 @@ provenance ``produced`` and carries a ``produced`` block naming the
 version and the recipe SHA-256 (``llm_preserver.records.produced_info.
 ProducedInfo(version, recipe_sha256, recipe_schema_version)``, reached
 as ``ModelRecord.produced``). Hub records carry ``produced: null``, the
-schema's explicit-null convention. The bump to 7 means a re-saved hub
-record is stamped 7 too, as the v5 and v6 bumps did. The records
-``admit`` writes are pinned in ``test_admit.py``.
+schema's explicit-null convention. A re-saved v6 hub record is stamped
+with the current schema, as the v5 and v6 bumps did. The records
+``admit`` writes are pinned in ``test_admit.py``. The literal schema
+version lives in ``test_records_v8.py``, the newest schema's file; the
+stamps below assert ``RECORD_SCHEMA_VERSION``.
 
 Expected red (test-first): ``records.produced_info`` does not exist
 (ModuleNotFoundError naming the planned module), ``produced`` is not a
@@ -22,6 +24,7 @@ from pydantic import ValidationError
 
 from llm_preserver.records import (
     RECORD_FILENAME,
+    RECORD_SCHEMA_VERSION,
     ArtifactEntry,
     FileEntry,
     ModelRecord,
@@ -58,20 +61,24 @@ def on_disk(model_dir: Path) -> dict:
     return loaded
 
 
-def test_a_saved_record_claims_schema_seven_on_disk(tmp_path: Path, sample_record_dict) -> None:
+def test_a_saved_record_claims_the_current_schema_on_disk(
+    tmp_path: Path, sample_record_dict
+) -> None:
     save_record(ModelRecord(**sample_record_dict()), tmp_path)
 
-    assert on_disk(tmp_path)["record_schema_version"] == 7
+    assert on_disk(tmp_path)["record_schema_version"] == RECORD_SCHEMA_VERSION
 
 
-def test_resaving_a_v6_hub_record_stamps_seven(tmp_path: Path, sample_record_dict) -> None:
+def test_resaving_a_v6_hub_record_stamps_the_current_schema(
+    tmp_path: Path, sample_record_dict
+) -> None:
     (tmp_path / RECORD_FILENAME).write_text(
         json.dumps(sample_record_dict(record_schema_version=6)), encoding="utf-8"
     )
 
     save_record(load_record(tmp_path), tmp_path)
 
-    assert on_disk(tmp_path)["record_schema_version"] == 7
+    assert on_disk(tmp_path)["record_schema_version"] == RECORD_SCHEMA_VERSION
 
 
 def test_produced_is_a_provenance_for_artifacts_and_files() -> None:

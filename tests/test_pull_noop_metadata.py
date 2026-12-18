@@ -112,19 +112,19 @@ def test_reasserting_an_identical_claim_writes_nothing(archived, fake_hub_factor
     to True left the suite green. The spec adjudicates that asserting an
     identical claim *with identical attribution* stays a true no-op —
     otherwise every scripted re-pull rewrites records for nothing."""
-    import llm_preserver.pull as pull_module
+    import llm_preserver.pull_noop as noop_module
 
     do_pull(archived, fake_hub_factory(), base_model="meta/other-base")
     writes: list[object] = []
-    real_save = pull_module.save_record
-    pull_module.save_record = lambda record, model_dir: (
+    real_save = noop_module.save_record
+    noop_module.save_record = lambda record, model_dir: (
         writes.append(model_dir),
         real_save(record, model_dir),
     )[1]
     try:
         do_pull(archived, fake_hub_factory(), base_model="meta/other-base")
     finally:
-        pull_module.save_record = real_save
+        noop_module.save_record = real_save
 
     # Counted, not compared: rewriting identical content produces
     # identical bytes, so a byte check cannot tell a no-op from a

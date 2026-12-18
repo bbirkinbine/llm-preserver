@@ -21,6 +21,7 @@ from llm_preserver.pull_claim import PULL_MARKER_FILENAME, claim_repo
 from llm_preserver.pull_decline import SIZE_DECLINED, PullDeclined
 from llm_preserver.pull_home import ConfirmCallback
 from llm_preserver.pull_inputs import validated_base_model, validated_roles
+from llm_preserver.pull_noop import record_without_files
 from llm_preserver.pull_preflight import (
     already_staged_bytes,
     require_disk_budget,
@@ -30,45 +31,13 @@ from llm_preserver.pull_prepare import STAGING_DIRNAME, PullPreparation, prepare
 from llm_preserver.pull_progress import PullProgress
 from llm_preserver.pull_record import update_record, write_manifest
 from llm_preserver.pull_transfer import download_and_archive, relock_recovered
-from llm_preserver.records import FileEntry, Role, save_record
+from llm_preserver.records import FileEntry, save_record
 from llm_preserver.render import clean_text
 from llm_preserver.staging_cleanup import discard_staging_leaf
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["STAGING_DIRNAME", "pull_model"]
-
-
-def _apply_metadata_only(
-    prep: PullPreparation, roles: list[Role], asserted_base: str | None
-) -> bool:
-    """Write curator metadata into an existing record, moving no bytes.
-
-    Returns:
-        True when something was recorded — the caller then reports a
-        metadata write rather than "nothing to pull". False when the
-        run really is a no-op, leaving the 0014 path untouched.
-    """
-    record = prep.record
-    if record is None:
-        return False
-    new_roles = [role for role in roles if role not in record.roles]
-    # A human asserting the value the card already gave is still a
-    # change: the claim is the same, the authority behind it is not,
-    # and `base_model_source` exists precisely to tell them apart.
-    asserts_base = asserted_base is not None and (
-        asserted_base != record.base_model or record.base_model_source != "asserted"
-    )
-    changed = bool(new_roles) or asserts_base
-    if not changed:
-        return False
-    record.roles.extend(new_roles)
-    if asserts_base and asserted_base is not None:
-        record.base_model = asserted_base
-        record.base_model_source = "asserted"
-    write_manifest(prep.model_dir, record)
-    save_record(record, prep.model_dir)
-    return True
 
 
 def pull_model(
@@ -88,6 +57,7 @@ def pull_model(
     on_planned: Callable[[PullPreparation], None] | None = None,
     on_no_op: Callable[[], None] | None = None,
     on_metadata_only: Callable[[], None] | None = None,
+    on_scope_recorded: Callable[[], None] | None = None,
     pin_archived_commit: bool = False,
     progress: PullProgress | None = None,
     defer_over_http_limit: bool = False,
@@ -138,6 +108,9 @@ def pull_model(
             need different final lines: one wrote the record, the other
             did nothing at all, and a run must not read as more than it
             did (the 0014 principle).
+        on_scope_recorded: Called when a ``--whole-repo`` pull found
+            everything archived and recorded that the artifact is the
+            whole repo (spec 0041); ``on_metadata_only`` may fire too.
         on_no_op: Called when the pull finds nothing to download and
             nothing to adopt (spec 0014) — the caller's chance to
             report "already archived" instead of pull success, since a
@@ -211,10 +184,18 @@ def pull_model(
             # 0014 no-op contract covers bytes; silently discarding an
             # explicit instruction is the same class of fault 0014 itself
             # was written to close (live use, 2026-08-11).
-            if _apply_metadata_only(prep, role_list, asserted_base):
+            # A complete --whole-repo run also records that scope, once
+            # (spec 0041).
+            writes = record_without_files(prep, role_list, asserted_base)
+            if writes.metadata:
                 logger.info("recorded metadata for %s (no files to pull)", repo_id)
                 if on_metadata_only is not None:
                     on_metadata_only()
+            if writes.scope:
+                logger.info("recorded %s as a whole-repo pull (no files to pull)", repo_id)
+                if on_scope_recorded is not None:
+                    on_scope_recorded()
+            if writes.metadata or writes.scope:
                 return prep.model_dir
             if prep.deferred:
                 logger.info(
@@ -274,6 +255,7 @@ def pull_model(
                 prep.subdir,
                 new_entries,
                 asserted_base=asserted_base,
+                scope_claim=prep.scope_claim,
             )
             write_manifest(prep.model_dir, record)
             save_record(record, prep.model_dir)

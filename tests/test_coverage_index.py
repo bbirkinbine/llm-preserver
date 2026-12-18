@@ -125,6 +125,7 @@ BAD_INDEXES = {
     "value-is-a-number": json.dumps({"weight_map": {"a": weights(1, 3), "b": 7}}).encode(),
     "path-leaves-the-folder": index_file([weights(1, 3), f"../other/{weights(2, 3)}"]),
     "name-that-is-not-text": index_file([weights(1, 3), "x\ud800.safetensors"]),
+    "name-with-a-nul": index_file([weights(1, 3), "a\0b"]),
     "name-too-long-for-a-file": index_file([weights(1, 3), f"x-{'9' * 5000}-of-3.safetensors"]),
     "absolute-path": index_file([weights(1, 3), f"/models/{weights(2, 3)}"]),
 }

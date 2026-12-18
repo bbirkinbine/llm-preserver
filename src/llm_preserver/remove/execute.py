@@ -106,13 +106,25 @@ def _execute_pattern(plan: RemovePlan, on_file: Callable[[str], None] | None) ->
 
 
 def _survivor_record(record: ModelRecord, removed_paths: set[str]) -> ModelRecord:
-    """Return a copy of ``record`` without the removed files or emptied artifacts."""
+    """Return a copy of ``record`` without the removed files or emptied artifacts.
+
+    An artifact that loses a live file is no longer the whole repo, so a
+    ``whole-repo`` scope becomes unknown (spec 0041). Losing only
+    superseded copies leaves it: every current file is still there.
+    """
     kept_artifacts = []
     for artifact in record.artifacts:
         kept_files = [entry for entry in artifact.files if entry.path not in removed_paths]
         if not kept_files:
             continue  # an emptied artifact is dropped, not left as a husk
-        kept_artifacts.append(artifact.model_copy(update={"files": kept_files}))
+        update: dict[str, object] = {"files": kept_files}
+        scope = artifact.acquisition_scope
+        lost_live = any(
+            entry.path in removed_paths and not entry.is_superseded for entry in artifact.files
+        )
+        if lost_live and scope is not None and scope.scope == "whole-repo":
+            update["acquisition_scope"] = None
+        kept_artifacts.append(artifact.model_copy(update=update))
     return record.model_copy(update={"artifacts": kept_artifacts})
 
 

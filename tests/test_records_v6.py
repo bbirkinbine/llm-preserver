@@ -58,8 +58,8 @@ def on_disk_entry(model_dir: Path) -> dict:
     return data["artifacts"][0]["files"][0]
 
 
-# The literal schema version lives in test_records_v7.py (spec 0036
-# bumps it to 7); the stamps below assert RECORD_SCHEMA_VERSION so the
+# The literal schema version lives in test_records_v8.py (spec 0041
+# bumps it to 8); the stamps below assert RECORD_SCHEMA_VERSION so the
 # next bump does not have to edit them.
 
 
