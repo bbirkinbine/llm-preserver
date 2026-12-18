@@ -11,9 +11,9 @@ from typing import Annotated
 
 import typer
 
-from llm_preserver.cli.app import ArchivePath
+from llm_preserver.cli.app import ArchivePath, JsonOption
 from llm_preserver.cli.pair_cmd import pair_app
-from llm_preserver.cli.sources_cmd.add import JsonOption, PlanOption
+from llm_preserver.cli.sources_cmd.add import PlanOption
 from llm_preserver.cli.sources_cmd.output import Outcome, current_policy, event_sink, run_command
 from llm_preserver.pairings.add import PairRequest, PairResult, add_pairing
 from llm_preserver.pairings.checks import PairingRefusedError

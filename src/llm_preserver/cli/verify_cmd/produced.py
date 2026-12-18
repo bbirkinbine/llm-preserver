@@ -26,8 +26,9 @@ from pathlib import Path
 import typer
 
 from llm_preserver.archive import PRODUCED_PREFIX
-from llm_preserver.cli.app import fail
+from llm_preserver.cli.read_result import ReadStop
 from llm_preserver.cli.shard_text import advisory_lines
+from llm_preserver.cli.verify_cmd.section import Section
 from llm_preserver.produced.ids import ProducedId, produced_ids
 from llm_preserver.produced.walk import produced_strays
 from llm_preserver.render import clean_text
@@ -42,7 +43,7 @@ def produced_scope(model: str | None) -> ProducedId | None:
     """The ``--repo`` value as a produced id, or None for a hub id or no ``--repo``.
 
     Raises:
-        typer.Exit: Exit 1 for an ``@`` value that is not a valid
+        ReadStop: Exit 1 for an ``@`` value that is not a valid
             produced id, as a malformed hub id is.
     """
     if model is None or not model.startswith(PRODUCED_PREFIX):
@@ -50,7 +51,7 @@ def produced_scope(model: str | None) -> ProducedId | None:
     try:
         return ProducedId.parse(model)
     except ValueError as exc:
-        raise fail(f"{exc}, got {model!r}") from exc
+        raise ReadStop(f"{exc}, got {model!r}") from exc
 
 
 def has_produced(path: Path, model: str | None, scope: ProducedId | None) -> bool:
@@ -70,55 +71,55 @@ def has_produced(path: Path, model: str | None, scope: ProducedId | None) -> boo
     return scope in ids
 
 
-def run_produced_checks(
+def check_produced(
     path: Path,
     scope: ProducedId | None,
     quick: bool,
     events: ProgressEvents,
-    finish_progress: Callable[[], None],
-) -> int:
-    """Check the archive's produced versions (or ``scope``'s) and print the results.
+    on_version: Callable[[VersionCheck], None],
+) -> Section[ProducedReport]:
+    """Check the archive's produced versions (or ``scope``'s); prints nothing.
 
     Args:
         path: The archive root.
         scope: Check only this id's versions (``--repo``).
         quick: Outputs by existence and size only.
         events: Live-progress hooks for output hashing.
-        finish_progress: Ends the live-progress line before results print.
+        on_version: Called with each version's outcome as it completes.
 
     Returns:
-        The exit code the checks call for (see the module docstring),
-        or the refusal's own code (1) when ``sources.json`` cannot be
-        read.
-
-    Raises:
-        typer.Exit: Ctrl-C during the checks (exit 130).
+        The report with the exit code it calls for (see the module
+        docstring), or the refusal's own code (1) when ``sources.json``
+        cannot be read.
     """
     try:
-        report = verify_produced(path, produced_id=scope, quick=quick, events=events)
+        report = verify_produced(
+            path, produced_id=scope, quick=quick, events=events, on_version=on_version
+        )
     except SourceError as exc:
-        finish_progress()
-        _echo(f"error: produced versions not checked: {exc}", err=True)
-        return exc.exit_code
-    except KeyboardInterrupt:
-        finish_progress()
-        typer.echo("interrupted — produced-version checks incomplete", err=True)
-        raise typer.Exit(code=130) from None
-    finish_progress()
+        return Section(None, str(exc), exc.exit_code)
+    if report.strays or any(check.problems for check in report.versions):
+        return Section(report, None, 5)
+    if any(check.unchecked for check in report.versions):
+        return Section(report, None, 3)
+    return Section(report, None, 1 if any(check.newer for check in report.versions) else 0)
+
+
+def print_produced(section: Section[ProducedReport]) -> None:
+    """Print the summary, one block per version, then strays and OS metadata files."""
+    report = section.report
+    if report is None:
+        _echo(f"error: produced versions not checked: {section.error}", err=True)
+        return
     if not report.versions and not report.strays and not report.metadata:
-        return 0
-    _echo(_summary(report))
+        return
+    _echo(produced_summary(report))
     for check in report.versions:
         _echo_version(check)
     for stray in report.strays:
         _echo(f"models/{stray}  not a produced id or version directory (drift)")
     for found in report.metadata:
         _echo(f"note: models/{found}  an OS metadata file (not drift)")
-    if report.strays or any(check.problems for check in report.versions):
-        return 5
-    if any(check.unchecked for check in report.versions):
-        return 3
-    return 1 if any(check.newer for check in report.versions) else 0
 
 
 def _echo_version(check: VersionCheck) -> None:
@@ -131,7 +132,7 @@ def _echo_version(check: VersionCheck) -> None:
         verdict = ", ".join(verdicts) or "intact"
     _echo(f"{check.id} v{check.version}  {verdict}")
     for problem in check.problems:
-        _echo(f"  {problem}")
+        _echo(f"  {problem.text}")
     for reason in check.unchecked:
         _echo(f"  not checked: {reason}")
     for note in check.notes:
@@ -140,7 +141,8 @@ def _echo_version(check: VersionCheck) -> None:
         _echo(line)
 
 
-def _summary(report: ProducedReport) -> str:
+def produced_summary(report: ProducedReport) -> str:
+    """The section's one-line summary."""
     checks = report.versions
     damaged = sum(1 for check in checks if check.problems)
     newer = sum(1 for check in checks if check.newer)

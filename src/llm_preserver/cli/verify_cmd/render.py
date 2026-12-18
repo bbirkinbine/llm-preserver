@@ -10,6 +10,9 @@ from llm_preserver.pull_preflight import human_size
 from llm_preserver.render import clean_text
 from llm_preserver.verify import ModelVerifyResult, VerifyReport
 
+QUICK_NOTE = "quick check: hashes were not checked (existence and size only)"
+"""What a ``--quick`` run says before anything else."""
+
 _STATE_LABELS = {"no-record": "no record", "record-unreadable": "record unreadable"}
 
 _MIGRATE_REMEDY = "run 'migrate' to give it its own directory"

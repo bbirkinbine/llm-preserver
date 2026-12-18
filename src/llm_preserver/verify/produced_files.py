@@ -33,6 +33,7 @@ from llm_preserver.records import (
     RECORD_FILENAME,
     TOOL_OWNED_ROOT_FILENAMES,
 )
+from llm_preserver.verify.models import Problem
 
 RECIPE_REL = f"{RECIPE_DIRNAME}/recipe.json"
 CONFIGS_REL = f"{RECIPE_DIRNAME}/{CONFIGS_DIRNAME}"
@@ -57,31 +58,33 @@ def small_file_sha256(path: Path, limit: int = MAX_METADATA_BYTES) -> tuple[str 
         return None, f"cannot be read: {exc.strerror or exc}"
 
 
-def recipe_problems(entry: IndexedVersion) -> list[str]:
+def recipe_problems(entry: IndexedVersion) -> list[Problem]:
     """The recipe against the record's SHA-256, each config against the recipe's."""
     problems = []
     actual, why = small_file_sha256(recipe_path(entry.path), MAX_RECIPE_BYTES)
     if actual is None:
-        problems.append(f"{RECIPE_REL}: {why}")
+        problems.append(Problem.in_file(RECIPE_REL, why or ""))
     elif actual != entry.recipe_sha256:
-        problems.append(f"{RECIPE_REL}: hashes to {actual}, the record holds {entry.recipe_sha256}")
+        detail = f"hashes to {actual}, the record holds {entry.recipe_sha256}"
+        problems.append(Problem.in_file(RECIPE_REL, detail))
     for config in entry.recipe.configs:
         rel = f"{CONFIGS_REL}/{config.name}"
         actual, why = small_file_sha256(entry.path / rel, MAX_CONFIG_BYTES)
         if actual is None:
-            problems.append(f"{rel}: {why}")
+            problems.append(Problem.in_file(rel, why or ""))
         elif actual != config.sha256.lower():
-            problems.append(f"{rel}: hashes to {actual}, the recipe pins {config.sha256}")
+            detail = f"hashes to {actual}, the recipe pins {config.sha256}"
+            problems.append(Problem.in_file(rel, detail))
     return problems
 
 
-def unrecorded_problems(entry: IndexedVersion) -> list[str]:
+def unrecorded_problems(entry: IndexedVersion) -> list[Problem]:
     """Every file, symlink or link to a directory inside the version that nothing names.
 
     An OS metadata file is not one of them (:func:`os_metadata_notes`).
     """
     return [
-        f"{rel}: unrecorded (inside a version, which never changes)"
+        Problem.in_file(rel, "unrecorded (inside a version, which never changes)")
         for rel in _unexpected(entry)
         if not is_os_metadata(entry.path / rel)
     ]
@@ -113,11 +116,11 @@ def _unexpected(entry: IndexedVersion) -> list[str]:
     return sorted(found)
 
 
-def manifest_problems(entry: IndexedVersion) -> list[str]:
+def manifest_problems(entry: IndexedVersion) -> list[Problem]:
     """``manifest-sha256.txt`` against the record; verify never rewrites it."""
     record_sha256, why = small_file_sha256(entry.path / RECORD_FILENAME)
     if record_sha256 is None:
-        return [f"{RECORD_FILENAME}: {why}"]
+        return [Problem.in_file(RECORD_FILENAME, why or "")]
     expected = {
         item.path: item.sha256.lower()
         for artifact in entry.record.artifacts
@@ -128,15 +131,15 @@ def manifest_problems(entry: IndexedVersion) -> list[str]:
     path = entry.path / MANIFEST_FILENAME
     content, why = _small_text(path)
     if content is None:
-        return [f"{MANIFEST_FILENAME}: {why}"]
+        return [Problem.in_file(MANIFEST_FILENAME, why or "")]
     listed: dict[str, str] = {}
     for line in content.splitlines():
         digest, sep, rel = line.partition("  ")
         if not sep or rel in listed:
-            return [f"{MANIFEST_FILENAME}: not a manifest this tool wrote"]
+            return [Problem.in_file(MANIFEST_FILENAME, "not a manifest this tool wrote")]
         listed[rel] = digest.lower()
     if listed != expected:
-        return [f"{MANIFEST_FILENAME}: no longer matches the record"]
+        return [Problem.in_file(MANIFEST_FILENAME, "no longer matches the record")]
     return []
 
 

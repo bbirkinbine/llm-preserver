@@ -21,14 +21,13 @@ from typing import Annotated
 import typer
 
 from llm_preserver.archive_marker import ArchiveError, require_readable_archive
-from llm_preserver.cli.app import ArchivePath
+from llm_preserver.cli.app import ArchivePath, JsonOption
+from llm_preserver.cli.json_values import pairing_entry
 from llm_preserver.cli.pair_cmd import pair_app
-from llm_preserver.cli.sources_cmd.add import JsonOption
+from llm_preserver.cli.pairing_marks import last_test_line
 from llm_preserver.cli.sources_cmd.output import Outcome, run_command
-from llm_preserver.cli.status_sources import last_test_line
 from llm_preserver.pairings.index import IndexedPairing, UnreadablePairing, scan_pairings
 from llm_preserver.pairings.paths import model_pairings_dir
-from llm_preserver.pairings.result_history import ResultHistory
 from llm_preserver.sources.errors import SourceArchiveError, SourceUserError
 
 SCHEMA = "llm-preserver.pair.list/1"
@@ -55,7 +54,7 @@ def list_command(
 
     def body() -> Outcome:
         found = _found(path, model_id)
-        entries = [_entry(entry) for entry in found]
+        entries = [pairing_entry(entry) for entry in found]
         lines: list[str] = []
         for entry, source in zip(entries, found, strict=True):
             lines += _entry_lines(entry, source)
@@ -95,40 +94,6 @@ def _model_home(root: Path, model_id: str) -> Path:
             f"{exc}; a single positional is read as MODEL_ID. To list every pairing "
             "in an archive, set LLM_PRESERVER_ARCHIVE and give no positional"
         ) from exc
-
-
-def _entry(found: IndexedPairing | UnreadablePairing) -> dict[str, object]:
-    entry: dict[str, object] = {"path": str(found.path), "model_id": found.model_id, "id": found.id}
-    if isinstance(found, UnreadablePairing):
-        state = "newer" if found.newer else "unreadable"
-        return {
-            **entry,
-            "state": state,
-            "closure_incomplete": None,
-            "tests": None,
-            "pairing": None,
-            "error": found.error,
-        }
-    return {
-        **entry,
-        "state": found.tests.state,
-        "closure_incomplete": found.closure_incomplete,
-        "tests": _tests(found.tests),
-        "pairing": found.pairing.model_dump(mode="json"),
-    }
-
-
-def _tests(history: ResultHistory) -> dict[str, object]:
-    """The ``--json`` ``tests`` value of a readable pairing."""
-    latest: dict[str, object] | None = None
-    if history.latest is not None:
-        result = history.latest.result
-        latest = {
-            "file": history.latest.file,
-            "started_at": result.model_dump(mode="json", include={"started_at"})["started_at"],
-            "outcome": result.outcome,
-        }
-    return {"count": history.count, "latest": latest, "unreadable": list(history.unreadable)}
 
 
 def _entry_lines(entry: dict[str, object], found: IndexedPairing | UnreadablePairing) -> list[str]:

@@ -29,8 +29,24 @@ def lineage_lines(node: LineageNode, tally: LineageTally) -> list[str]:
     return lines + verdict_lines(tally)
 
 
+def verdict_of(tally: LineageTally) -> str:
+    """The verdict as one fixed word, by precedence (``show --json``, spec 0041).
+
+    Args:
+        tally: What a version's walk found.
+
+    Returns:
+        ``broken``, ``not-fully-checked``, ``not-hub-verified`` or ``unbroken``.
+    """
+    if tally.problems:
+        return "broken"
+    if tally.unchecked:
+        return "not-fully-checked"
+    return "not-hub-verified" if tally.unverified_roots else "unbroken"
+
+
 def verdict_lines(tally: LineageTally) -> list[str]:
-    """One verdict line by precedence (broken, unchecked, unverified, unbroken), then the caveat.
+    """One verdict line worded from :func:`verdict_of`, then the caveat.
 
     Args:
         tally: What a version's walk found.
@@ -38,11 +54,12 @@ def verdict_lines(tally: LineageTally) -> list[str]:
     Returns:
         Two lines at two spaces.
     """
-    if tally.problems:
+    word = verdict_of(tally)
+    if word == "broken":
         verdict = f"broken ({tally.problems} problem(s))"
-    elif tally.unchecked:
+    elif word == "not-fully-checked":
         verdict = f"not fully checked ({tally.unchecked} step(s) need a newer reader)"
-    elif tally.unverified_roots:
+    elif word == "not-hub-verified":
         verdict = f"complete, but {len(tally.unverified_roots)} root file(s) are not hub-verified"
     else:
         verdict = (

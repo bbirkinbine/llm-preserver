@@ -16,10 +16,10 @@ from pathlib import Path
 from llm_preserver import hashing
 from llm_preserver.produced.index import IndexedVersion
 from llm_preserver.produced.stored_copies import StoredCopy, stored_copies
-from llm_preserver.verify.models import ProgressEvents
+from llm_preserver.verify.models import Problem, ProgressEvents
 
 
-def stored_problems(entry: IndexedVersion, quick: bool, events: ProgressEvents) -> list[str]:
+def stored_problems(entry: IndexedVersion, quick: bool, events: ProgressEvents) -> list[Problem]:
     """Each stored copy against the recipe; one problem per missing or changed copy.
 
     Args:
@@ -28,13 +28,13 @@ def stored_problems(entry: IndexedVersion, quick: bool, events: ProgressEvents) 
         events: Progress hooks, fired for each copy hashed on a full run.
 
     Returns:
-        ``"<rel>: <what failed>"`` per failing copy; empty when all are intact.
+        One problem naming each failing copy; empty when all are intact.
     """
-    problems: list[str] = []
+    problems: list[Problem] = []
     for copy in stored_copies(entry.recipe):
         detail = _check_copy(entry.path, copy, quick, events)
         if detail is not None:
-            problems.append(f"{copy.rel}: {detail}")
+            problems.append(Problem.in_file(copy.rel, detail))
     return problems
 
 

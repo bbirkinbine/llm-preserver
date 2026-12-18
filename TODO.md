@@ -825,10 +825,6 @@ queue entry did **not** make the spec and stay open here:
   by SHA-256. It covers exactly the shards it names, and reads as out of date
   when a replacement is gone. Match it by missing file name, not set name:
   an unreadable index changes the set's name.
-- [ ] **`show` has no `--json`** (first real pairings, 2026-12-11): an
-  agent recording a 40-file pairing had to parse `show`'s Markdown file
-  table to list the record's paths and hashes. ADR 0005 asks every
-  command for one `--json` envelope; `show` predates it.
 - [ ] **`pair add` with many files** (same run): a 40-file EXL3 pairing
   took 40 `--file PATH:ROLE` flags. Candidate: `--files-from FILE`, one
   `PATH:ROLE` per line, checked exactly like `--file`.
@@ -956,38 +952,15 @@ queue entry did **not** make the spec and stay open here:
   narrowing first. Worth revisiting only if the line can say "narrow
   this" without becoming a footgun.
 
-- [ ] `--json` on the read-only reporting commands (queued
-  2026-07-13, from the 0009 wrap-up: exit codes serve cron, but an
-  agent/script that wants the *details* would have to parse prose
-  we never promised stable). One flag, one JSON document on stdout,
-  human report unchanged without it; exit codes unchanged. In value
-  order: `verify` first (serialize the existing `VerifyReport` /
-  `ModelVerifyResult` dataclasses — thin layer, no new logic:
-  per-model `{model_id, state, problems[], unhashed[],
-  unrecorded[]}` plus totals), then `status` (inventory as data —
-  also the natural carrier for the future capability report), then
-  `pull --plan` (lets scripts gate a pull on fit/advisories before
-  committing bytes — pairs with the examples cookbook's
-  non-interactive recipes). `show --json` is nearly free (emit the
-  on-disk record) but low value — the record file is already JSON;
-  include it only for surface consistency. `discover` stays
-  human-interactive by design — no JSON there.
-  *Re-weighted 2026-12-06:* most real pulls are now run by an agent
-  ("grab this model to the NAS and set it up"), so the agent is the
-  primary consumer of this output, not cron. That adds the **`pull`
-  result itself** to the list, ahead of `--plan`: what was archived,
-  the model directory and record path, files reused vs fetched, and
-  any follow-up command (spec 0029's deferred-file command, the 0020
-  recovery line) as fields rather than prose an agent must scrape. A
-  stop should also be readable as data (fault domain, exit code,
-  message, recovery command). Reference point: the `hf` CLI (1.33.0)
-  offers `--format human|agent|json|quiet` on every command; decide
-  whether one `--json` flag is enough before copying that surface.
-  *Decided 2026-12-10 (ADR 0005):* one `--json` flag, one envelope
-  (`schema`, `ok`, `exit_code`, `fault_domain`, `message`, `data`,
-  `next` with argv arrays). This retrofit adopts that shape. Spec
-  0031 built it for `sources` (`src/llm_preserver/envelope.py`), so
-  the retrofit reuses that module.
+- [ ] **`--json` on `pull`** (queued 2026-07-13; `status`, `show` and
+  `verify` got theirs in spec 0041). Most real pulls are run by an agent
+  ("grab this model to the NAS and set it up"), so the result should be
+  data: what was archived, the model directory and record path, files
+  reused and fetched, and any follow-up command (spec 0029's deferred-file
+  command, the 0020 recovery line) in `next`. Then `pull --plan`, so a
+  script can gate a pull on fit and advisories. One flag and one envelope
+  (ADR 0005); `cli/read_result.py` shows how a command whose text is pinned
+  gained it. `discover` stays human-interactive by design.
 - [ ] **Ship an agent skill** (2026-12-06, same trigger as `--json`
   above). `hf` ships one (`hf skills add` / `hf --skills` prints a
   `SKILL.md` generated from its own CLI); llm-preserver ships none, so

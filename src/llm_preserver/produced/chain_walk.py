@@ -178,20 +178,22 @@ class LineageWalker:
             node.notes.append(
                 f"was replaced; the pinned bytes are kept as superseded copy {kept_as}"
             )
-        node.state = self._root_state(model_id, kept_as or path)
+        node.provenance = self._root_provenance(model_id, kept_as or path)
+        node.state = (
+            HUB_VERIFIED
+            if node.provenance == "verified"
+            else f"not hub-verified ({node.provenance or 'unknown'})"
+        )
         tally.roots.add(ref.target)
         if node.state != HUB_VERIFIED:
             tally.unverified_roots.add(ref.target)
         return node
 
-    def _root_state(self, model_id: str, path: str) -> str:
-        """The root state of the record entry that holds the pinned bytes."""
+    def _root_provenance(self, model_id: str, path: str) -> str | None:
+        """The provenance of the record entry that holds the pinned bytes."""
         record = self.book.get(model_id)
         entry = find_file_entry(record, path) if record is not None else None
-        provenance = entry.provenance if entry is not None else None
-        if provenance == "verified":
-            return HUB_VERIFIED
-        return f"not hub-verified ({provenance or 'unknown'})"
+        return entry.provenance if entry is not None else None
 
 
 class _VersionResult:

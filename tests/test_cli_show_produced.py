@@ -5,7 +5,8 @@ commit, the command (verbatim), its configs, its auxiliary inputs
 marked "not stored", its reproducibility, the input licenses, and its
 files. An ``@`` id the archive does not hold fails the way ``show``
 fails for an unknown hub model (same exit code, the id named), not as
-a malformed id. ``show`` has no ``--json``. Reads only.
+a malformed id. ``--json`` is pinned in ``test_cli_show_json_produced.py``.
+Reads only.
 
 Spec 0037 criterion 8: under each version, ``show`` lists the pairings
 that use a file of that version (filed under the produced id, or under

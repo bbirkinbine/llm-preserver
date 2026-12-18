@@ -27,6 +27,10 @@ ArchivePath = Annotated[
     ),
 ]
 
+JsonOption = Annotated[
+    bool, typer.Option("--json", help="Write one JSON envelope to stdout (ADR 0005).")
+]
+
 
 def fail(message: str) -> typer.Exit:
     """Print an error to stderr and return a nonzero Exit to raise."""

@@ -120,7 +120,7 @@ def test_a_broken_produced_reference_is_a_problem_naming_the_version(
 
     check = only_check(arch.root)
 
-    problems: list[str] = check.problems  # type: ignore[attr-defined]
+    problems = [problem.text for problem in check.problems]  # type: ignore[attr-defined]
     assert problems, check
     assert all(VERSION in problem for problem in problems), problems
     assert check.newer is False  # type: ignore[attr-defined]
@@ -139,7 +139,8 @@ def test_a_version_rewritten_in_place_is_a_problem_naming_both_recipe_sha256s(
     pinned = paired.version.pin
     now = rewrite_recipe(version_path(arch.root), note="the version was rewritten in place")
 
-    problems: list[str] = only_check(arch.root).problems  # type: ignore[attr-defined]
+    found = only_check(arch.root).problems  # type: ignore[attr-defined]
+    problems = [problem.text for problem in found]
 
     assert any(
         VERSION in problem and pinned in problem and now in problem for problem in problems

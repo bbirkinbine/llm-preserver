@@ -66,6 +66,7 @@ def _verify_model(
         unhashed=unhashed,
         unrecorded=unrecorded_files(model_dir, record),
         shard_sets=shard_sets_of(record, model_dir),
+        record=record,
     )
     if not quick and refresh_manifest:
         # Refresh the sidecar for every readable record, drifted models

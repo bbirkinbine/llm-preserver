@@ -30,10 +30,13 @@ from llm_preserver.archive import (
     inventory,
     require_readable_archive,
 )
-from llm_preserver.cli.app import ArchivePath, fail
+from llm_preserver.cli.app import ArchivePath, JsonOption
+from llm_preserver.cli.read_result import ReadResult, ReadStop, run_read
 from llm_preserver.cli.shard_text import set_lines
+from llm_preserver.cli.show_json import SCHEMA, model_result, source_result
 from llm_preserver.cli.show_pairings import echo_pairings
 from llm_preserver.cli.show_produced import show_produced
+from llm_preserver.cli.show_produced_json import produced_result
 from llm_preserver.cli.show_source import looks_like_url, show_source
 from llm_preserver.coverage import shard_sets_of
 from llm_preserver.records import (
@@ -60,12 +63,12 @@ def _load_model_record(path: Path, model_id: str) -> ModelRecord:
     """Load one model's record for `show`, mapping failures to exits."""
     creator, sep, model = model_id.partition("/")
     if not sep or not ID_COMPONENT_RE.fullmatch(creator) or not ID_COMPONENT_RE.fullmatch(model):
-        raise fail(f"model id must look like <creator>/<model>, got {model_id!r}")
+        raise ReadStop(f"model id must look like <creator>/<model>, got {model_id!r}")
     model_dir = path / "models" / creator / model
     if not model_dir.is_dir():
-        raise fail(f"no model directory for {model_id} in {path}")
+        raise ReadStop(f"no model directory for {model_id} in {path}")
     if not (model_dir / RECORD_FILENAME).is_file():
-        raise fail(f"{model_id} has no {RECORD_FILENAME}")
+        raise ReadStop(f"{model_id} has no {RECORD_FILENAME}")
     try:
         return load_record(model_dir)
     except ValidationError as exc:
@@ -75,9 +78,11 @@ def _load_model_record(path: Path, model_id: str) -> ModelRecord:
             if claimed is not None and claimed > RECORD_SCHEMA_VERSION
             else ""
         )
-        raise fail(f"record for {model_id} is invalid{hint}: {_validation_summary(exc)}") from exc
+        raise ReadStop(
+            f"record for {model_id} is invalid{hint}: {_validation_summary(exc)}"
+        ) from exc
     except (ValueError, OSError) as exc:
-        raise fail(f"record for {model_id} is unreadable: {exc}") from exc
+        raise ReadStop(f"record for {model_id} is unreadable: {exc}") from exc
 
 
 def show(
@@ -92,12 +97,36 @@ def show(
         ),
     ],
     path: ArchivePath,
+    json_output: JsonOption = False,
 ) -> None:
     """Print everything archived for one model, produced id (every version), or source URL."""
-    try:
-        require_readable_archive(path)
-    except ArchiveError as exc:
-        raise fail(str(exc)) from exc
+
+    def body() -> ReadResult:
+        try:
+            require_readable_archive(path)
+        except ArchiveError as exc:
+            raise ReadStop(str(exc)) from exc
+        if json_output:
+            return _as_data(path, target)
+        _print(path, target)
+        return ReadResult()
+
+    run_read(SCHEMA, json_output, body)
+
+
+def _as_data(path: Path, target: str) -> ReadResult:
+    """The ``--json`` document for whichever kind of target this is."""
+    if looks_like_url(target):
+        return source_result(path, target)
+    if target.startswith(PRODUCED_PREFIX):
+        return produced_result(path, target)
+    return model_result(
+        path, target, _load_model_record(path, target), _derived_models(path, target)
+    )
+
+
+def _print(path: Path, target: str) -> None:
+    """The human report for whichever kind of target this is."""
     if looks_like_url(target):
         show_source(path, target)
         return
@@ -113,7 +142,11 @@ def show(
         )
     typer.echo(render_model_record(record, file_header=False))
     _echo_shard_sets(path, target, record)
-    _echo_derivatives(path, target)
+    derived = _derived_models(path, target)
+    if derived:
+        typer.echo("Archived repos deriving from this one:")
+        for child in derived:
+            typer.echo(f"- {clean_text(child, single_line=True)}")
     echo_pairings(path, target)
 
 
@@ -126,25 +159,21 @@ def _echo_shard_sets(path: Path, model_id: str, record: ModelRecord) -> None:
         typer.echo(f"- {line}")
 
 
-def _echo_derivatives(path: Path, model_id: str) -> None:
-    """Name the archived repos that declare ``model_id`` as their base.
+def _derived_models(path: Path, model_id: str) -> list[str] | None:
+    """The archived repos that declare ``model_id`` as their base, sorted.
 
     The record states lineage one way (this repo derives from that
     model); this is the other way, which only the archive as a whole
     knows. Together they answer "what forms of this model do I have"
     from one command — the question ADR 0003's flat layout took away
-    from ``ls`` (spec 0017 criterion 7).
+    from ``ls`` (spec 0017 criterion 7). None when the archive cannot be
+    walked.
     """
     try:
-        derived = [
+        return sorted(
             summary.model_id
             for summary in inventory(path)
             if summary.base_model == model_id and summary.model_id != model_id
-        ]
+        )
     except ArchiveError:
-        return
-    if not derived:
-        return
-    typer.echo("Archived repos deriving from this one:")
-    for child in sorted(derived):
-        typer.echo(f"- {clean_text(child, single_line=True)}")
+        return None

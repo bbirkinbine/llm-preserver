@@ -15,10 +15,9 @@ from typing import Annotated
 
 import typer
 
-from llm_preserver.cli.app import ArchivePath
+from llm_preserver.cli.app import ArchivePath, JsonOption
 from llm_preserver.cli.pair_cmd import pair_app
 from llm_preserver.cli.pull_exec.termination import Terminated
-from llm_preserver.cli.sources_cmd.add import JsonOption
 from llm_preserver.cli.sources_cmd.output import Outcome, run_command
 from llm_preserver.loadtest.request import PairTestReport, PairTestRequest
 from llm_preserver.loadtest.run import run_pair_test

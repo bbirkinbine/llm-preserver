@@ -144,6 +144,135 @@ is deferred (D2).
     input), and its `admit` skips the version when looking for a match, so a
     repeated admission there can write a duplicate version.
 
+### JSON fields (criterion 12)
+
+Every key below is always present. `null` means the value is not known or
+was not asked for; an empty list means it was read and there is none. Ids are
+full, sizes integer bytes, times ISO-8601 UTC. Paths are absolute, except a
+file inside a model or version directory, which is relative to it as the
+record names it (`missing`, `unhashed`, `unrecorded`, a problem's `path`).
+Schemas:
+`llm-preserver.status/1`, `.show/1`, `.verify/1`. `data` is `{}` on a stop,
+except where named.
+
+**Shared values**
+
+- `shard_sets`: list of `{name, state, source, required, archived, missing,
+  names_disagree, note}`, or null when no record could be read. `state` is
+  `complete`, `partial` or `unrecognized`; `source` is `safetensors-index`,
+  `gguf-split-count`, `filename` or null.
+- `acquisition_scope`: one `{format, quantization, source_repo, scope,
+  revision}` per artifact in record order, or null when no record could be
+  read. `scope` is `whole-repo`, `selective`, `unknown` or `not-applicable`
+  (a produced version). `revision` is the commit the scope was recorded at,
+  null for the last two.
+- `record_problems`: list of `no-record`, `record-unreadable`,
+  `newer-record-schema`, `no-license`, `missing-checksums`.
+- **pairing entry**: the same object `pair list --json` gives (`path`,
+  `model_id`, `id`, `state`, `closure_incomplete`, `tests`, `pairing`, and
+  `error` when unreadable).
+- `notes`: list of the one-line warnings the human output would print.
+
+**`status`** `data`: `archive`, `models`, `engine_sources`,
+`engine_sources_error`, `notes`.
+
+- `models` (null under `--engines`): hub models by id, then produced versions.
+  Each: `model_id` (`OWNER/REPO` or `@NAMESPACE/NAME`), `version` (null for a
+  hub model), `path`, `formats`, `roles`, `total_size_bytes`, `base_model`,
+  `base_model_archived`, `integrity` (`not-checked`), `record_problems`,
+  `shard_sets`, `acquisition_scope`, `pairing`. Values that come from the record
+  are null when it could not be read. `base_model_archived` is null when no
+  base is declared.
+- `pairing`: `{state, latest, proven}`. `state` is the latest pairing's
+  `proven` or `recorded`, or `unpaired`, `unknown`, `newer`. `latest` is
+  `{model_id, id, state, closure_incomplete, tests}` or null. `proven` is the
+  newest proven pairing's `{model_id, id}` or null.
+- `engine_sources` (null under `--models`, and when it cannot be listed, with
+  the reason in `engine_sources_error`): each `url`, `path`, `missing`,
+  `size_bytes` (null when missing), `last_synced_at`, `sync_failed_at`,
+  `pin_count`, `pairing_count` (null when pairings could not be read).
+
+**`show`** `data` starts with `kind` and `archive`, and ends with `notes`.
+
+- `kind: "model"`: `model_id`, `path`, `integrity`, `record_problems`, `record`
+  (the model record as read; its own `record_schema_version` versions it),
+  `shard_sets`, `acquisition_scope`, `derived_models` (ids), `pairings` (pairing
+  entries; null when `pairings/` cannot be read).
+- `kind: "produced"`: `model_id`, `versions`, `unread_pairings`. Each version:
+  `version`, `path`, `state` (`readable`, `newer`, `unreadable`), `error`,
+  `integrity`, `record_problems`, `record`, `recipe_sha256`, `recipe`,
+  `lineage`, `shard_sets`, `acquisition_scope`, `pairings`. `record`,
+  `recipe_sha256`, `recipe` and `lineage` are null for a version that is not
+  readable. The three record facts are what `status` gives (D14).
+- `record` and `recipe` come out as stored, except that a login in front of a
+  URL's host becomes `***` (D11).
+- `lineage`: `verdict` (`unbroken`, `not-hub-verified`, `not-fully-checked`,
+  `broken`), `steps`, `roots`, `unverified_roots` (both lists of
+  `OWNER/REPO/PATH`), `problems` and `unchecked` (the shown version's own
+  findings), `inputs`. Each input:
+  `kind` (`hub`, `produced`), `model_id`, `version`, `path`, `hub_verified`
+  (null for a produced input or a failed check), `provenance` (the record's
+  word for a hub input's bytes: `verified`, `hashed-locally`, `unverified`;
+  null when it has none, and whenever `hub_verified` is null), `problems`,
+  `unchecked`, `notes`, `see_above`, `inputs`.
+- When `pairings/` cannot be read, every `pairings`, `unread_pairings` and
+  `unpinned_commits` in `show` is null.
+- `kind: "source"`: `url`, `path`, `missing`, `size_bytes`, `size_error`,
+  `added_at`, `last_synced_at`, `last_sync_failure`, `pins`,
+  `unpinned_commits`. Each pin is the stored pin plus `pairings`; each
+  unpinned commit is `{sha, pairings}`. A pairing there is `{model_id, id,
+  role, state, closure_incomplete}` with `role` `engine` or `dependency`.
+
+**`verify`** `data`: `archive`, `mode` (`full`, `quick`, `staging`), `repo`,
+`finished`, `manifests_not_rewritten`, `models`, `produced`, `engine_sources`,
+`pairings`, `abandoned_downloads`, `notes`.
+
+- `finished` is false when the run was interrupted or hit a disk error; what
+  was checked before that is still in `data`.
+- `models`: each `model_id`, `path`, `integrity` (`valid`, `complete`,
+  `incomplete`, `invalid`, `no-record`, `record-unreadable`), `layout`,
+  `offending_repo`, `problems` (`{path, detail}`), `unhashed`, `unrecorded`,
+  `manifest_regenerated`, `manifest_error`, `record_problems`, `shard_sets`,
+  `acquisition_scope`.
+- `produced`, `engine_sources` and `pairings` are null when the section did not
+  run (nothing archived, or out of `--repo`'s scope); `models` is null under
+  `--repo @NAMESPACE/NAME`. Otherwise each has `error` (why the section could
+  not be checked, with its other keys null, else null) and:
+  - `produced`: `versions`, `strays`, `os_metadata`. Each version: `model_id`,
+    `version`, `path`, `integrity`, `problems`, `unchecked`, `notes`,
+    `record_problems`, `shard_sets`, `acquisition_scope`; the last three are
+    what `status` gives (D14).
+  - `engine_sources`: `sources`, `undeclared`. Each source: `url`, `path`,
+    `integrity`, `pin_count`, `problems` (`{pin, detail}`), `unchecked`,
+    `unrecorded_pins`, `partial_pins` (`{sha, unresolved_count}`).
+  - `pairings`: `pairings`, each `model_id`, `id`, `path`, `integrity`,
+    `problems`, `unchecked`, `closure_incomplete`, `notes`.
+  - A version's or pairing's `problems` are `{path, detail}` (D13). `path` is
+    the version's own file, relative to it; or the file a recipe or pairing
+    pins (`OWNER/REPO/PATH`, `@NAMESPACE/NAME/v<N>/PATH`); or null when no file
+    is involved. A source's are `{pin, detail}`.
+  - `integrity` in these three is the first that applies of `newer`,
+    `problems`, `not-fully-checked`, `complete` (a version or source under
+    `--quick`, D12) and `intact`.
+- Under `--quick`, `notes` says what was skipped.
+- `abandoned_downloads`: each `model_id`, `path`, `total_bytes`, `file_count`;
+  null when `.staging/` cannot be read. Under `--staging`, `models` and the three
+  sections are null.
+
+**Stops.** An unknown `--repo` (exit 2) carries `known_ids` in `data`:
+hub models and produced ids, or the staged ids under `--staging`.
+
+**`next`** holds each recovery command the human output names: `sources pin`
+for an unrecorded pin, `migrate ARCHIVE --plan` for an unmigrated layout,
+`verify ARCHIVE --staging` for abandoned downloads (not under `--staging`),
+and `sources add URL ARCHIVE` for a URL that is not declared.
+
+**stderr** under `--json` holds only JSON lines: `model-start` (`model_id`,
+`file_count`, `recorded_bytes`; a produced version
+reads `@NAMESPACE/NAME v<N>`) and `file-start` (`path`, `size_bytes`) while
+`verify` runs, `manifest-not-refreshed` (`model_id`, `error`), and `note`
+(`message`) when `--model` is used.
+
 ## Non-goals
 
 - Failing `verify`, or a nonzero exit, because a set is partial.
@@ -197,6 +326,21 @@ Settled by Brian on 2026-12-18. D2 and D5 were revised after the first plan.
 - **D10 — The scope's commit means "when recorded"**, not "these exact bytes
   are archived". A file can be replaced later, and a file the hub publishes
   no hash for is matched by size. Each file keeps its own commit and hash.
+- **D11 — A stored recipe or record is scrubbed narrowly** (D11 to D15: Brian,
+  2026-12-18, from the pass 3 review). The broad userinfo rule turned
+  `git+https://host/o/r.git@<commit>` into another command. Inside `record`
+  and `recipe` only a login before the host is replaced. A malformed login
+  containing `/` would show, as it does in the text output. Every other string
+  keeps the broad rule.
+- **D12 — `--quick` never says `intact`** for a version or an engine source,
+  whose bytes it did not read. It says `complete`, as for a hub model. A
+  pairing check reads no payload either way, so `intact` stands.
+- **D13 — A problem is always an object** with a `detail`.
+- **D14 — `status`, `show` and `verify` give a version the same record facts**,
+  a newer or unreadable one included. `status` does not read recipes, so it
+  does not say that a recipe needs a newer tool.
+- **D15 — A lineage input carries its `provenance`**, the reason a root is not
+  hub-verified.
 
 ## External references
 

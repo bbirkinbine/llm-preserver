@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from llm_preserver.coverage import ShardSet
+from llm_preserver.records import ModelRecord
 
 DRIFT_STATES = frozenset({"incomplete", "invalid", "no-record", "record-unreadable"})
 LAYOUT_STATES = frozenset({"ok", "unmigrated"})
@@ -53,6 +54,35 @@ class FileProblem:
     detail: str
 
 
+@dataclass(frozen=True)
+class Problem:
+    """One thing wrong with a produced version or a pairing.
+
+    Attributes:
+        detail: What failed. Names the file itself only for a file the
+            version or pairing pins elsewhere.
+        path: The file concerned: the version's own, relative to its
+            directory, or the target a recipe or pairing pins
+            (``OWNER/REPO/PATH``); None when no file is involved.
+        own_file: True when ``path`` is the version's own file, which the
+            text then puts before ``detail``.
+    """
+
+    detail: str
+    path: str | None = None
+    own_file: bool = False
+
+    @property
+    def text(self) -> str:
+        """The line the human report prints; the printer scrubs it."""
+        return f"{self.path}: {self.detail}" if self.own_file else self.detail
+
+    @classmethod
+    def in_file(cls, path: str, detail: str) -> "Problem":
+        """A problem with one of the version's own files."""
+        return cls(detail, path, own_file=True)
+
+
 @dataclass
 class ModelVerifyResult:
     """Audit outcome for one model directory.
@@ -91,6 +121,8 @@ class ModelVerifyResult:
             verify (adjudicated 2026-07-13).
         shard_sets: Every sharded weight set the record names and what
             each lacks (spec 0041). Advisory: it never changes ``state``.
+        record: The record audited against, or None when it is missing or
+            unreadable.
     """
 
     model_id: str
@@ -103,6 +135,7 @@ class ModelVerifyResult:
     manifest_regenerated: bool = False
     manifest_error: str | None = None
     shard_sets: list[ShardSet] = field(default_factory=list)
+    record: ModelRecord | None = field(default=None, repr=False)
 
 
 @dataclass

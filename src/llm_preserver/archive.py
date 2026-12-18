@@ -46,6 +46,8 @@ __all__ = [
     "require_archive",
     "require_readable_archive",
     "set_schema_version",
+    "summarize_model_dir",
+    "summarize_record",
 ]
 
 SKELETON_DIRS = ("models", "runtimes", "manifests")
@@ -136,7 +138,7 @@ def init_archive(path: Path, *, schema_version: int = SOURCES_MARKER_VERSION) ->
         raise ArchiveError(f"cannot initialize archive at {path}: {exc}") from exc
 
 
-def _summarize_record(model_id: str, record: ModelRecord, model_dir: Path) -> ModelSummary:
+def summarize_record(model_id: str, record: ModelRecord, model_dir: Path) -> ModelSummary:
     """Build the summary for a model with a readable record."""
     files = [entry for artifact in record.artifacts for entry in artifact.files]
     return ModelSummary(
@@ -174,7 +176,7 @@ def summarize_model_dir(model_dir: Path, model_id: str) -> ModelSummary:
             record_error=True,
             newer_record_schema=claimed is not None and claimed > RECORD_SCHEMA_VERSION,
         )
-    return _summarize_record(model_id, record, model_dir)
+    return summarize_record(model_id, record, model_dir)
 
 
 def iter_model_dirs(root: Path) -> list[tuple[str, Path]]:

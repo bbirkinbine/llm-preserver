@@ -83,7 +83,7 @@ formats archived):
     @<namespace>/                   # produced artifacts (spec 0036); absent until the first admit
       <name>/
         v<N>/                       # one immutable version, N from 1
-          model-record.json         # schema 7: provenance "produced" + the produced block
+          model-record.json         # schema 8: provenance "produced" + the produced block
           MODEL-RECORD.md
           manifest-sha256.txt       # outputs + model-record.json
           recipe/
@@ -132,7 +132,7 @@ a quantization), `FileEntry` one file of that artifact.
 ```mermaid
 classDiagram
     class ModelRecord {
-        record_schema_version : int, defaults to 7
+        record_schema_version : int, defaults to 8
         name : str
         hub_id : str
         roles : list~Role~ may be empty, first is primary
@@ -160,7 +160,13 @@ classDiagram
         download_date : date or None
         runtime_tested : str or None
         provenance : Provenance
+        acquisition_scope : AcquisitionScope or None, since v8
         files : list~FileEntry~
+    }
+
+    class AcquisitionScope {
+        scope : whole-repo or selective
+        revision : str, 40-hex commit it was recorded at
     }
 
     class FileEntry {
@@ -212,6 +218,7 @@ classDiagram
     ModelRecord "1" *-- "0..*" ArtifactEntry : artifacts
     ModelRecord "1" *-- "0..1" ProducedInfo : produced
     ArtifactEntry "1" *-- "0..*" FileEntry : files
+    ArtifactEntry "1" *-- "0..1" AcquisitionScope : acquisition_scope
     ModelRecord ..> Role : roles
     ArtifactEntry ..> ArtifactFormat : format
     ArtifactEntry ..> Provenance : provenance
@@ -230,6 +237,7 @@ Semantics that don't fit in a box:
 | `FileEntry.superseded_from` / `superseded_on` | Schema v5 (spec 0027). Set together on a copy that `--replace` or `--refresh-docs` moved aside to `<name>.superseded-YYYY-MM-DD` instead of discarding it: the path it used to occupy, and the UTC date of the replacement. `superseded_from` is checked by the same validator as `path` and may not equal it. A superseded entry keeps its original `sha256`, `size`, `provenance` and per-file `revision`, and stays in the artifact's `files`, so `verify`, the manifest and `remove` cover it unchanged. `status` leaves it out of the missing-checksum flag, and `views` never links it. |
 | `FileEntry.transport` / `client_versions` | Schema v6 (spec 0030, issue #85). How a newly fetched file's bytes were requested, and the client stack that fetched them (`{"huggingface_hub": "1.33.0", "hf_xet": "1.8.2"}`, `hf_xet` null when not installed). `transport` is `client-default` (the client chose Xet or plain HTTP inside the call, invisibly), `http` (the tool forced plain HTTP: a cap, `HF_HUB_DISABLE_XET`, or no `hf-xet`), or `http-fallback` (archived by the plain-HTTP retry after a SHA-256 mismatch). There is no `xet` value: the tool cannot observe it. Both are null for bytes from an earlier process (adopted, reused from staging, copied from the local client cache) and for every file archived before v6, and are never back-filled. Rendered as the `Transport` column of `MODEL-RECORD.md` and `show`. |
 | `produced` | Schema v7 (spec 0036). Set only in a produced version's record (`models/@<namespace>/<name>/v<N>/model-record.json`): the version number `N`, the SHA-256 of the version's `recipe/recipe.json`, and the recipe's `schema_version`. `null` on every hub record. A version's record also has `hub_id` set to the produced id, every artifact and file with provenance `produced`, `license: null` (the input licenses live in the recipe), and no roles. |
+| `ArtifactEntry.acquisition_scope` | Schema v8 (spec 0041). Whether the artifact is everything the repo had or what someone picked, with the commit that was true at. `whole-repo` only when a `pull --whole-repo` finished and the artifact itself holds every file; `selective` when the artifact began as an `--include` pull, and a later selective pull never downgrades `whole-repo`. `null` is unknown: records from before v8, a capped pull that deferred files, or a `whole-repo` artifact `remove` took a current file from. `revision` is when the claim was made, not proof the bytes are still that commit's; each file has its own. Never shown by `status` or `show` text, only here and in [`--json`](json-output.md). |
 | Nullable fields | "Unknown at this point in time", serialized as explicit `null` — never omitted — so a reader can tell "unknown" from "not part of this schema version". Schema evolution is add-a-field, never rename. |
 
 ### Example record
@@ -698,7 +706,7 @@ models/
   @<namespace>/
     <name>/
       v1/                           # one version per admission; never rewritten
-        model-record.json           # record schema 7, provenance "produced", the produced block
+        model-record.json           # record schema 8, provenance "produced", the produced block
         MODEL-RECORD.md             # generated from the JSON
         manifest-sha256.txt         # sha256sum -c lines: the outputs and model-record.json
         recipe/
@@ -940,7 +948,8 @@ rename. v3 (spec 0017) added `base_model` and `base_model_source`; v4
 (spec 0027) added `FileEntry.superseded_from` and `superseded_on`; v6
 (spec 0030) added `FileEntry.transport` and `client_versions`; v7
 (spec 0036) added the `produced` provenance value and
-`ModelRecord.produced`. Every record this tool saves is stamped 7,
+`ModelRecord.produced`; v8 (spec 0041) added
+`ArtifactEntry.acquisition_scope`. Every record this tool saves is stamped 8,
 hub records included, so a host that has not upgraded shows `newer
 record schema` on a hub record this tool re-saved. An older
 tool still loads a newer record, because unknown fields are preserved,

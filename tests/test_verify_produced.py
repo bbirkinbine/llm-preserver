@@ -72,7 +72,7 @@ def checks(root: Path) -> dict[tuple[str, int], object]:
 def v1_problems(root: Path) -> list[str]:
     check = checks(root)[(PRODUCED_ID, 1)]
     assert check.newer is False  # type: ignore[attr-defined]
-    problems: list[str] = check.problems  # type: ignore[attr-defined]
+    problems = [problem.text for problem in check.problems]  # type: ignore[attr-defined]
     return problems
 
 

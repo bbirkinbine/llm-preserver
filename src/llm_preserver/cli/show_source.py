@@ -21,9 +21,11 @@ from pathlib import Path
 
 import typer
 
-from llm_preserver.cli.app import fail
+from llm_preserver.cli.pairing_marks import read_pairings
+from llm_preserver.cli.read_result import ReadStop
 from llm_preserver.cli.sources_cmd.output import current_policy
-from llm_preserver.cli.status_sources import read_pairings, size_cell
+from llm_preserver.cli.status_sources import size_cell
+from llm_preserver.envelope import NextCommand
 from llm_preserver.pairings.closure import entry_for, same_source
 from llm_preserver.pairings.index import IndexedPairing, PairingIndex
 from llm_preserver.render import clean_text
@@ -47,25 +49,44 @@ def show_source(root: Path, target: str) -> None:
         target: The source URL as given.
 
     Raises:
-        typer.Exit: Code 1 when the URL is refused, ``sources.json``
+        ReadStop: As :func:`find_declared`.
+    """
+    entry = find_declared(root, target)
+    index, note = read_pairings(root)
+    for line in _source_lines(entry, index, _size(root, entry)):
+        typer.echo(clean_text(line, single_line=True))
+    if note:
+        typer.echo(note)
+
+
+def find_declared(root: Path, target: str) -> SourceEntry:
+    """The ``sources.json`` entry ``target`` names.
+
+    Args:
+        root: The archive root.
+        target: The source URL as given.
+
+    Raises:
+        ReadStop: Exit 1 when the URL is refused, ``sources.json``
             cannot be read, or the URL is not declared.
     """
     try:
         parsed = parse_source_url(target, current_policy())
         declared = read_sources(root)
     except (SourceError, OSError) as exc:
-        raise fail(str(exc)) from exc
+        raise ReadStop(str(exc)) from exc
     entry = entry_for(declared, parsed.url)
     if entry is None:
-        raise fail(
-            f"{parsed.url} is not declared in {root}; declare it with"
-            f" `llm-preserver sources add {parsed.url}`"
+        add = NextCommand(
+            ["llm-preserver", "sources", "add", parsed.url, str(root.absolute())],
+            "declare this source and fetch it",
         )
-    index, note = read_pairings(root)
-    for line in _source_lines(entry, index, _size(root, entry)):
-        typer.echo(clean_text(line, single_line=True))
-    if note:
-        typer.echo(note)
+        raise ReadStop(
+            f"{parsed.url} is not declared in {root}; declare it with"
+            f" `llm-preserver sources add {parsed.url}`",
+            next_steps=[add],
+        )
+    return entry
 
 
 def _size(root: Path, entry: SourceEntry) -> str:
@@ -90,16 +111,16 @@ def _source_lines(entry: SourceEntry, index: PairingIndex | None, size: str) -> 
     if failure is not None:
         lines.append(f"last sync failed: {failure.at.date().isoformat()}: {failure.error}")
     lines.append(f"pins: {len(entry.pins)}")
-    uses = _uses([] if index is None else index.using_source(entry.url), entry.url)
+    uses = _uses(index, entry.url)
     for pin in entry.pins:
         lines.append(_pin_head(pin))
-        on_pin = [(found, kind) for found, (kind, sha) in uses if sha == pin.sha]
+        on_pin = [(found, kind) for found, kind, sha in uses if sha == pin.sha]
         lines += [_pairing_line(found, kind) for found, kind in on_pin] or [no_users]
     pinned = {pin.sha for pin in entry.pins}
-    unpinned = [(found, role) for found, role in uses if role[1] not in pinned]
+    unpinned = [use for use in uses if use[2] not in pinned]
     if unpinned:
         lines.append("pairings on commits with no pin record:")
-        for found, (kind, sha) in unpinned:
+        for found, kind, sha in unpinned:
             lines += [f"- {sha}", _pairing_line(found, kind)]
     return lines
 
@@ -113,17 +134,23 @@ def _pin_head(pin: SourcePin) -> str:
     return head
 
 
-def _uses(users: list[IndexedPairing], url: str) -> list[tuple[IndexedPairing, tuple[str, str]]]:
-    """Each ``(pairing, (engine|dependency, sha))`` that uses ``url``."""
-    found: list[tuple[IndexedPairing, tuple[str, str]]] = []
-    for user in users:
+def uses_by_commit(index: PairingIndex, url: str) -> dict[str, list[tuple[IndexedPairing, str]]]:
+    """Each commit of ``url`` a pairing uses, with ``(pairing, engine|dependency)`` per use."""
+    found: dict[str, list[tuple[IndexedPairing, str]]] = {}
+    for user, kind, sha in _uses(index, url):
+        found.setdefault(sha, []).append((user, kind))
+    return found
+
+
+def _uses(index: PairingIndex | None, url: str) -> list[tuple[IndexedPairing, str, str]]:
+    """Each ``(pairing, engine|dependency, sha)`` that uses ``url``; none without an index."""
+    found: list[tuple[IndexedPairing, str, str]] = []
+    for user in [] if index is None else index.using_source(url):
         pairing = user.pairing
         if same_source(pairing.engine.target, url):
-            found.append((user, ("engine", pairing.engine.pin)))
+            found.append((user, "engine", pairing.engine.pin))
         found += [
-            (user, ("dependency", ref.pin))
-            for ref in pairing.depends
-            if same_source(ref.target, url)
+            (user, "dependency", ref.pin) for ref in pairing.depends if same_source(ref.target, url)
         ]
     return found
 

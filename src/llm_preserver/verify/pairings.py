@@ -34,6 +34,7 @@ never fetches, never writes.
 """
 
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -49,6 +50,7 @@ from llm_preserver.sources.models import SourcesFile
 from llm_preserver.sources.pin_refs import has_commit
 from llm_preserver.sources.repo_config import require_tool_config
 from llm_preserver.sources.store import read_sources, require_real_dirs
+from llm_preserver.verify.models import Problem
 from llm_preserver.verify.produced_refs import check_produced_ref
 
 
@@ -76,7 +78,7 @@ class PairingCheck:
     model_id: str
     id: str
     path: Path
-    problems: list[str] = field(default_factory=list)
+    problems: list[Problem] = field(default_factory=list)
     newer: bool = False
     closure_incomplete: bool = False
     unchecked: list[str] = field(default_factory=list)
@@ -94,12 +96,18 @@ class PairingsReport:
     pairings: list[PairingCheck] = field(default_factory=list)
 
 
-def verify_pairings(root: Path, *, model_id: str | None = None) -> PairingsReport:
+def verify_pairings(
+    root: Path,
+    *,
+    model_id: str | None = None,
+    on_pairing: Callable[[PairingCheck], None] | None = None,
+) -> PairingsReport:
     """Check every pairing (or those filed under ``model_id``), offline.
 
     Args:
         root: The archive root.
         model_id: Check only pairings keyed by this model (``--repo``).
+        on_pairing: Called with each pairing's outcome as it completes.
 
     Returns:
         One check per pairing directory.
@@ -126,10 +134,12 @@ def verify_pairings(root: Path, *, model_id: str | None = None) -> PairingsRepor
         if isinstance(entry, UnreadablePairing):
             check = PairingCheck(entry.model_id, entry.id, entry.path, newer=entry.newer)
             if not entry.newer:
-                check.problems.append(clean_text(entry.error, single_line=True))
+                check.problems.append(Problem(_clean(entry.error)))
         else:
             check = _check(root, entry, declared, book)
         report.pairings.append(check)
+        if on_pairing is not None:
+            on_pairing(check)
     return report
 
 
@@ -151,12 +161,15 @@ def _check(
             check.unchecked.append(_clean(f"{label} commit {ref.pin} not checked: {exc}"))
             continue
         if detail is not None:
-            check.problems.append(_clean(f"{label} commit {ref.pin} of {ref.target}: {detail}"))
+            said = _clean(f"{label} commit {ref.pin} of {ref.target}: {detail}")
+            check.problems.append(Problem(said))
     for paired in pairing.files:
         named = f"{paired.role} file {paired.ref.target}"
         if paired.version is not None:  # a produced version's file (spec 0037 criterion 9)
             outcome = check_produced_ref(root, paired.ref, paired.version, named, "the pairing")
-            check.problems += [_clean(text) for text in outcome.problems]
+            check.problems += [
+                Problem(_clean(text), paired.ref.target) for text in outcome.problems
+            ]
             # A version needing a newer reader was not checked: the pairing
             # is not fully checked (exit 3), never intact (review round 2).
             held = check.unchecked if outcome.newer else check.notes
@@ -164,7 +177,7 @@ def _check(
             continue
         detail, kept_as = file_problem(paired.ref, book)
         if detail is not None:
-            check.problems.append(_clean(f"{named}: {detail}"))
+            check.problems.append(Problem(_clean(f"{named}: {detail}"), paired.ref.target))
         elif kept_as is not None:
             check.notes.append(
                 _clean(

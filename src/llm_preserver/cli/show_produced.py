@@ -21,11 +21,11 @@ from pathlib import Path
 
 import typer
 
-from llm_preserver.cli.app import fail
+from llm_preserver.cli.pairing_marks import UNKNOWN, read_pairings
+from llm_preserver.cli.read_result import ReadStop
 from llm_preserver.cli.shard_text import set_lines
 from llm_preserver.cli.show_lineage import lineage_lines
 from llm_preserver.cli.show_pairings import pairing_lines, unread_line
-from llm_preserver.cli.status_sources import UNKNOWN, read_pairings
 from llm_preserver.coverage import shard_sets_of
 from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.produced.chain_walk import LineageWalker
@@ -44,24 +44,13 @@ def show_produced(path: Path, target: str) -> None:
         target: The ``@NAMESPACE/NAME`` argument.
 
     Raises:
-        typer.Exit: Exit 1 for a malformed id or one the archive does
-            not hold, spelled exactly (as ``show`` exits for an unknown
-            hub model).
+        ReadStop: As :func:`find_versions`.
     """
-    try:
-        produced_id = ProducedId.parse(target)
-    except ValueError as exc:
-        raise fail(f"{exc}, got {target!r}") from exc
-    if produced_id not in produced_ids(path):
-        raise fail(f"no produced versions for {target} in {path}")
-    index = scan_recipes(path, produced_id)
-    entries: list[IndexedVersion | UnreadableVersion] = [*index.versions, *index.unreadable]
-    if not entries:
-        raise fail(f"no produced versions for {target} in {path}")
+    produced_id, entries = find_versions(path, target)
     pairings, note = read_pairings(path)
     walker = LineageWalker(path)
     typer.echo(f"# {produced_id}")
-    for entry in sorted(entries, key=lambda item: item.version):
+    for entry in entries:
         typer.echo("")
         lines = (
             _version_lines(entry, walker)
@@ -82,6 +71,33 @@ def show_produced(path: Path, target: str) -> None:
             typer.echo(clean_text(unread_line(skipped), single_line=True))
     if note:
         typer.echo(note)
+
+
+def find_versions(
+    path: Path, target: str
+) -> tuple[ProducedId, list[IndexedVersion | UnreadableVersion]]:
+    """The produced id ``target`` names and its versions, readable or not, by ``N``.
+
+    Args:
+        path: The archive root.
+        target: The ``@NAMESPACE/NAME`` argument.
+
+    Raises:
+        ReadStop: Exit 1 for a malformed id or one the archive does
+            not hold, spelled exactly (as ``show`` exits for an unknown
+            hub model).
+    """
+    try:
+        produced_id = ProducedId.parse(target)
+    except ValueError as exc:
+        raise ReadStop(f"{exc}, got {target!r}") from exc
+    entries: list[IndexedVersion | UnreadableVersion] = []
+    if produced_id in produced_ids(path):
+        index = scan_recipes(path, produced_id)
+        entries = [*index.versions, *index.unreadable]
+    if not entries:
+        raise ReadStop(f"no produced versions for {target} in {path}")
+    return produced_id, sorted(entries, key=lambda item: item.version)
 
 
 def _version_pairings(

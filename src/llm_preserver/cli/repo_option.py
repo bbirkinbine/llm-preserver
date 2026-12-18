@@ -11,39 +11,43 @@ could neither print the deprecation note nor keep ``--help`` free of
 the old name.
 """
 
-import typer
+from collections.abc import Callable
+
+from llm_preserver.cli.read_result import ReadStop
 
 ALIAS_NOTE = "note: --model is now --repo on this command; --model is still accepted"
 
 _BOTH_GIVEN = (
-    "error [user input]: --repo and --model are two spellings of the same option; "
+    "--repo and --model are two spellings of the same option; "
     "pass one, not both "
     "(--model is the deprecated spelling)"
 )
 
 
-def resolve_repo_alias(repo: str | None, model: str | None) -> str | None:
+def resolve_repo_alias(
+    repo: str | None, model: str | None, on_alias: Callable[[str], None]
+) -> str | None:
     """Collapse ``--repo`` and its ``--model`` alias into one value.
 
-    Prints the deprecation note to stderr when the alias is used, so a
+    Passes the deprecation note on when the alias is used, so a
     run that already says ``--repo`` stays byte-identical to a scoped
     run from before the rename.
 
     Args:
         repo: The ``--repo`` value, or None.
         model: The deprecated ``--model`` value, or None.
+        on_alias: Told the deprecation note when the alias is used.
 
     Returns:
         The scoping repo id, or None when neither was given.
 
     Raises:
-        typer.Exit: Code 2 when both spellings are given — user input
+        ReadStop: Exit 2 when both spellings are given — user input
             the command cannot resolve (spec 0009's exit-2 domain).
     """
     if repo is not None and model is not None:
-        typer.echo(_BOTH_GIVEN, err=True)
-        raise typer.Exit(code=2)
+        raise ReadStop(_BOTH_GIVEN, exit_code=2, prefix="error [user input]: ")
     if model is not None:
-        typer.echo(ALIAS_NOTE, err=True)
+        on_alias(ALIAS_NOTE)
         return model
     return repo
