@@ -1,7 +1,8 @@
 """Fault-domain errors and the hub-exception mapping.
 
 Mapping is by typed exception class and status code, never by message
-string (spec 0003, Notes → Logging). Messages carry the upstream
+string (spec 0003, Notes → Logging); the two client failures that have
+no type of their own are in ``hub.untyped_errors``. Messages carry the upstream
 error text and a next step, but never the request, headers, or token.
 
 Exception hierarchy and status codes were first verified against
