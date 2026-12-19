@@ -12,20 +12,21 @@ Reads only.
 """
 
 from collections.abc import Sequence
-from pathlib import Path
 
 import typer
 
-from llm_preserver.cli.pairing_marks import NEWER, UNKNOWN, last_test_line, read_pairings
+from llm_preserver.cli.pairing_marks import NEWER, UNKNOWN, last_test_line
 from llm_preserver.cli.shard_text import partly_paired_lines
 from llm_preserver.coverage import ShardSet
-from llm_preserver.pairings.index import IndexedPairing, UnreadablePairing
+from llm_preserver.pairings.index import IndexedPairing, PairingIndex, UnreadablePairing
 from llm_preserver.pairings.partly_paired import partly_paired_of
 from llm_preserver.references import parse_file_target
 from llm_preserver.render import clean_text
 
 
-def echo_pairings(path: Path, model_id: str, shard_sets: Sequence[ShardSet]) -> None:
+def echo_pairings(
+    index: PairingIndex | None, note: str | None, model_id: str, shard_sets: Sequence[ShardSet]
+) -> None:
     """List every pairing that references ``model_id``'s files, companions included.
 
     Derived by scanning ``pairings/`` (reverse links are never stored).
@@ -35,11 +36,11 @@ def echo_pairings(path: Path, model_id: str, shard_sets: Sequence[ShardSet]) -> 
     when some pairings could not be read.
 
     Args:
-        path: The archive root.
+        index: The archive's pairings, or None when they could not be read.
+        note: What :func:`~.pairing_marks.read_pairings` said about the rest.
         model_id: The hub model's ``<creator>/<model>`` id.
         shard_sets: The model's shard sets.
     """
-    index, note = read_pairings(path)
     found = [] if index is None else index.referencing_model(model_id)
     unread = [] if index is None else index.unread_filed_under(model_id)
     if found or unread:

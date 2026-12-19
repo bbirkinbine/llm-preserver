@@ -29,6 +29,7 @@ import typer
 
 from llm_preserver.cli.shard_text import partly_paired_lines
 from llm_preserver.cli.verify_cmd.section import Section
+from llm_preserver.pairings.index import PairingIndex, scan_pairings
 from llm_preserver.pairings.paths import pairings_root
 from llm_preserver.render import clean_text
 from llm_preserver.sources.errors import SourceError
@@ -38,6 +39,18 @@ from llm_preserver.verify.pairings import PairingCheck, PairingsReport, verify_p
 def has_pairings(path: Path) -> bool:
     """True when the archive at ``path`` has a ``pairings/`` directory."""
     return os.path.lexists(pairings_root(path))
+
+
+def index_pairings(path: Path) -> PairingIndex | None:
+    """Every pairing, so a partial shard set can name the one using it (spec 0043).
+
+    None when ``pairings/`` cannot be walked: :func:`check_pairings` reports
+    that itself, and the models are checked all the same.
+    """
+    try:
+        return scan_pairings(path)
+    except (SourceError, OSError):
+        return None
 
 
 def check_pairings(

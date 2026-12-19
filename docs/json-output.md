@@ -43,8 +43,22 @@ ones included, or null when no record could be read.
 | `missing` | The absent shards' file names |
 | `names_disagree` | The file names contradict `required` |
 | `note` | Why better metadata was not used, or what disagrees |
+| `named_by` | The pairings that use the set: `{model_id, id, note}`, or null (below) |
 
 A partial set is an advisory. It never changes `integrity` or the exit code.
+
+`named_by` says who uses a set, which for a partial one can be why it is
+partial. It lists the pairings naming at least one archived shard of the set
+and none of the missing ones; one that names a missing shard is left out,
+though it can still appear in `partly_paired_sets`. `model_id` is the id the
+pairing is filed under, and `note` is its note as stored (a login in
+front of a URL's host becomes `***`), or null. The newest
+pairing with a note comes first, then the rest, newest first. An empty list
+means that no such pairing exists. Null means that none was found but some
+pairing could not be read. A list that is not empty can also lack a pairing
+that could not be read. `notes` says so in `status` and `show`; in `verify` the
+`pairings` section does, but under `--repo` only for pairings filed under that
+model.
 
 **`partly_paired_sets`** is on each pairing that `pair add`, `show` and
 `verify` return. It lists the shard sets the pairing names some shards of but

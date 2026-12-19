@@ -1,4 +1,4 @@
-"""Archive shapes for partly paired shard sets (spec 0042).
+"""Archive shapes for partly paired shard sets (specs 0042, 0043).
 
 A "sharded shelf" is ``pairing_shapes.shelf`` plus two sharded hub models
 holding the spec's two cases:
@@ -13,14 +13,14 @@ paired file by SHA-256 within one model, and two sets with the same shard
 count hold the same bytes, so a second set in a model needs another count.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 import click
 from coverage_shapes import gguf_set, gguf_shard, shard_name
 from migrate_shapes import build_directory
-from pairing_shapes import Shelf, pair, request, shelf
-from produced_shapes import admit, admit_request, make_output
+from pairing_shapes import Shelf, pair, read_pairing, request, shelf, write_pairing
+from produced_shapes import PRODUCED_ID, admit, admit_request, make_output
 from typer.testing import CliRunner, Result
 
 from llm_preserver.cli import app
@@ -85,6 +85,12 @@ def most_files() -> list[str]:
     return files + [f"{TABLES_ID}/{tables(n)}:other" for n in (4, 5)]
 
 
+def with_roles(paths: Iterable[str]) -> list[str]:
+    """``--file`` values for ``paths``, the first one the primary."""
+    first, *others = paths
+    return [f"{first}:primary", *(f"{path}:other" for path in others)]
+
+
 def pair_most(arch: Shelf, **overrides: object) -> str:
     """Pair :func:`most_files` with a note; return the pairing's id."""
     fields = {"model_id": BIG_ID, "files": most_files(), "note": "ngram table from tables-GGUF"}
@@ -99,6 +105,33 @@ def admit_shards(arch: Shelf, tmp_path: Path) -> None:
         local = make_output(tmp_path, f"shard-{number}.gguf", gguf_shard(number, 3))
         outputs.append(f"{local}:{shard_name(MINE, number, 3)}")
     admit(arch.root, admit_request(arch, tmp_path, outputs=outputs))
+
+
+def admit_part(arch: Shelf, tmp_path: Path) -> None:
+    """Admit ``PRODUCED_ID`` v1 holding only shard 2 of the three ``MINE`` needs."""
+    local = make_output(tmp_path, "part.gguf", gguf_shard(2, 3))
+    outputs = [f"{local}:{shard_name(MINE, 2, 3)}"]
+    admit(arch.root, admit_request(arch, local, outputs=outputs))
+
+
+def pair_part(arch: Shelf, note: str | None = None) -> str:
+    """Pair :func:`admit_part`'s shard, filed under ``PRODUCED_ID``; return the pairing's id."""
+    files = [f"v1/{shard_name(MINE, 2, 3)}:primary"]
+    made = pair(arch.root, request(arch, model_id=PRODUCED_ID, files=files, note=note))
+    return str(made.id)  # type: ignore[attr-defined]
+
+
+def copy_pairing(arch: Shelf, pairing_id: str, day: str, note: str | None) -> str:
+    """File a copy of a ``BIG_ID`` pairing made on ``day`` with ``note``; return its id.
+
+    ``pair add`` always dates a pairing now, so an order needs a hand-dated one.
+    """
+    home = arch.root / "pairings" / BIG_ID
+    content = read_pairing(home / pairing_id)
+    copied = f"{day}-llama.cpp"
+    content.update(id=copied, created_at=f"{day}T12:00:00Z", note=note)
+    write_pairing(home / copied, content)
+    return copied
 
 
 def run(*argv: str) -> tuple[Result, str]:

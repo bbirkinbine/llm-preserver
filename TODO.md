@@ -835,6 +835,15 @@ queue entry did **not** make the spec and stay open here:
   --note`. This replaces the `gap add` / `gap remove` sketch (Brian,
   2026-12-18): the one set that needed it is explained by its pairings'
   notes, so a second place for the same reason is not worth a command.
+- [ ] **A URL inside stored text is not treated the same everywhere** (found
+  in spec 0043). `--json` and `pair list` can change one in a pairing:
+  the `pairing` object of `pair list`, `show` and `pair add` gets the broad
+  login rule made for error text, so a launch line or note holding
+  `https://host/o/r/tree/a@v1` prints as `https://***@v1`. The file on disk
+  is right. Wrap the object in `envelope.Stored`, as records, recipes and
+  `named_by` notes are, and use `redact_login` for the text. The other way
+  round, `show @NS/NAME` text prints a recipe's command and note with a URL
+  login unmasked, which `--json` hides (ADR 0005 rule 9).
 - [ ] **`pair add` with many files** (same run): a 40-file EXL3 pairing
   took 40 `--file PATH:ROLE` flags. Candidate: `--files-from FILE`, one
   `PATH:ROLE` per line, checked exactly like `--file`.

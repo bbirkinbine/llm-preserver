@@ -74,7 +74,8 @@ def _hub_model(
     model_id = summary.model_id
     found = [] if index is None else index.referencing_model(model_id)
     mark = pairing_mark(index, model_id, found)
-    return _model(summary, model_id, None, root / "models" / model_id, held, mark)
+    facts = record_facts(summary, index, model_id)
+    return _model(summary, model_id, None, root / "models" / model_id, held, facts, mark)
 
 
 def _produced_version(
@@ -88,7 +89,8 @@ def _produced_version(
     found = [] if index is None else index.referencing_version(model_id, version)
     mark = pairing_mark(index, model_id, found)
     path = version_dir(root, produced_id, version)
-    return _model(summary, model_id, version, path, set(), mark)
+    facts = record_facts(summary, index, f"{model_id}/v{version}")
+    return _model(summary, model_id, version, path, set(), facts, mark)
 
 
 def _model(
@@ -97,6 +99,7 @@ def _model(
     version: int | None,
     path: Path,
     held: set[str],
+    facts: dict[str, object],
     mark: PairingMark,
 ) -> dict[str, object]:
     known = summary.record is not None
@@ -111,7 +114,7 @@ def _model(
         "base_model": base,
         "base_model_archived": None if base is None else base in held,
         "integrity": NOT_CHECKED,
-        **record_facts(summary),
+        **facts,
         "pairing": _pairing(mark),
     }
 

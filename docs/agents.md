@@ -77,7 +77,8 @@ Rules:
    example --max-rate 20M.
 5. After every pull, run `llm-preserver verify --repo <repo> --json` and
    report its message, its exit code, and any shard set whose state is
-   not "complete".
+   not "complete", with the pairing and note in its `named_by`. Do not
+   pull missing shards unless I ask: the gap may be meant.
 6. For status, show, verify, sources, pair, and admit, pass --json, and run --plan first on
    any of them that takes it. Read the one JSON object on stdout;
    stderr carries progress. The envelope's `next` lists follow-up or

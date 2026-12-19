@@ -6,6 +6,7 @@ import typer
 
 from llm_preserver.cli.shard_text import advisory_lines
 from llm_preserver.model_scan import StagingLeftover
+from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.pull_preflight import human_size
 from llm_preserver.render import clean_text
 from llm_preserver.verify import ModelVerifyResult, VerifyReport
@@ -19,7 +20,7 @@ _MIGRATE_REMEDY = "run 'migrate' to give it its own directory"
 _LAYOUT_DETAIL = "record and files disagree with the directory"
 
 
-def _echo_result(result: ModelVerifyResult) -> None:
+def _echo_result(result: ModelVerifyResult, index: PairingIndex | None) -> None:
     """Print one model's result line plus its per-file detail lines.
 
     Called as each model completes — this stream is the progress
@@ -58,7 +59,7 @@ def _echo_result(result: ModelVerifyResult) -> None:
         typer.echo(
             clean_text(f"  unrecorded (on disk, not in record): {rel_path}", single_line=True)
         )
-    for line in advisory_lines(result.shard_sets):
+    for line in advisory_lines(result.shard_sets, index, result.model_id):
         typer.echo(line)
     if result.manifest_regenerated:
         typer.echo(

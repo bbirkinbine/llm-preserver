@@ -24,7 +24,7 @@ from llm_preserver.cli.model_errors import check_model_id, unknown_model, unknow
 from llm_preserver.cli.read_result import ReadResult, ReadStop, interruption, run_read
 from llm_preserver.cli.repo_option import resolve_repo_alias
 from llm_preserver.cli.verify_cmd.json_output import SCHEMA, JsonOutput
-from llm_preserver.cli.verify_cmd.pairings import check_pairings, has_pairings
+from llm_preserver.cli.verify_cmd.pairings import check_pairings, has_pairings, index_pairings
 from llm_preserver.cli.verify_cmd.produced import check_produced, has_produced, produced_scope
 from llm_preserver.cli.verify_cmd.render import _summary_line
 from llm_preserver.cli.verify_cmd.sources import check_sources, has_sources
@@ -164,7 +164,7 @@ class _Audit:
         scope = produced_scope(model)
         if model is not None and scope is None:
             check_model_id(model)
-        out.begin()
+        out.begin(index_pairings(path))
         try:
             report = verify_archive(
                 path, model=model, quick=quick, on_result=out.model, events=out.events

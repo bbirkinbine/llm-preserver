@@ -55,7 +55,7 @@ def show_produced(path: Path, target: str) -> None:
         shard_sets: list[ShardSet] = []
         if isinstance(entry, IndexedVersion):
             shard_sets = shard_sets_of(entry.record, entry.path)
-            lines = _version_lines(entry, walker, shard_sets)
+            lines = _version_lines(entry, walker, shard_sets, pairings)
         else:
             lines = [
                 f"## v{entry.version}  {'newer, not shown' if entry.newer else 'unreadable'}",
@@ -118,7 +118,10 @@ def _version_pairings(
 
 
 def _version_lines(
-    entry: IndexedVersion, walker: LineageWalker, shard_sets: list[ShardSet]
+    entry: IndexedVersion,
+    walker: LineageWalker,
+    shard_sets: list[ShardSet],
+    index: PairingIndex | None,
 ) -> list[str]:
     """One readable version: recipe, its lineage (spec 0039), then files and shard sets."""
     lines = [f"## v{entry.version}", f"  recipe sha256: {entry.recipe_sha256}"]
@@ -131,7 +134,11 @@ def _version_lines(
             lines.append(f"    {item.path}  {size}  sha256 {item.sha256 or 'none'}")
     if shard_sets:
         lines.append("  shard sets:")
-        lines += [f"    {line}" for line in set_lines(shard_sets)]
+        home = f"{entry.produced_id}/v{entry.version}"
+        for line, note in set_lines(shard_sets, index, home):
+            lines.append(f"    {line}")
+            if note is not None:
+                lines.append(f"      {note}")
     return lines
 
 

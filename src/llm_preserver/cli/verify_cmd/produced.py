@@ -29,6 +29,7 @@ from llm_preserver.archive import PRODUCED_PREFIX
 from llm_preserver.cli.read_result import ReadStop
 from llm_preserver.cli.shard_text import advisory_lines
 from llm_preserver.cli.verify_cmd.section import Section
+from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.produced.ids import ProducedId, produced_ids
 from llm_preserver.produced.walk import produced_strays
 from llm_preserver.render import clean_text
@@ -105,7 +106,7 @@ def check_produced(
     return Section(report, None, 1 if any(check.newer for check in report.versions) else 0)
 
 
-def print_produced(section: Section[ProducedReport]) -> None:
+def print_produced(section: Section[ProducedReport], index: PairingIndex | None) -> None:
     """Print the summary, one block per version, then strays and OS metadata files."""
     report = section.report
     if report is None:
@@ -115,14 +116,14 @@ def print_produced(section: Section[ProducedReport]) -> None:
         return
     _echo(produced_summary(report))
     for check in report.versions:
-        _echo_version(check)
+        _echo_version(check, index)
     for stray in report.strays:
         _echo(f"models/{stray}  not a produced id or version directory (drift)")
     for found in report.metadata:
         _echo(f"note: models/{found}  an OS metadata file (not drift)")
 
 
-def _echo_version(check: VersionCheck) -> None:
+def _echo_version(check: VersionCheck, index: PairingIndex | None) -> None:
     if check.newer:
         verdict = NEWER_VERDICT
     else:
@@ -137,7 +138,7 @@ def _echo_version(check: VersionCheck) -> None:
         _echo(f"  not checked: {reason}")
     for note in check.notes:
         _echo(f"  note: {note}")
-    for line in advisory_lines(check.shard_sets):
+    for line in advisory_lines(check.shard_sets, index, f"{check.id}/v{check.version}"):
         _echo(line)
 
 
