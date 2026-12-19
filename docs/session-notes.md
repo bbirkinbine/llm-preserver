@@ -1041,6 +1041,25 @@ is in `AGENTS.md`.
     EXL3 service ran a different engine than the one assumed.
   Owed: upgrade the tool on both hosts after merge; spec 0035
   (`pair test`).
+- **Session 46 (2026-12-18, PR #112): spec 0042, partly paired shard
+  sets.** Trigger: issue #111. A pairing named 8 of a quant's 9 shards,
+  nothing said so, and `remove` deleted the ninth with exit 0 while
+  `verify` still read `intact`. The advisories are derived from the model
+  record, so nothing new is stored. Version 0.7.1. Hard-won facts:
+  - **A deliberate gap already has a place for its reason: the pairing's
+    note.** The planned `gap add` command was dropped for it; the rest of
+    issue #108 derives the explanation from pairings (spec 0043).
+  - **Protecting current files is not enough after `pull --replace`.** The
+    pairing still pins the old bytes, so the only matching copy of an
+    unnamed shard is the superseded one. A review found this, not a test.
+  - **A shared test helper that strips a new field hides it.** Two tests
+    planted an unreadable pairing and compared around the field, so `[]`
+    in place of null passed the suite until a review changed it by hand.
+  - **An agent guide is part of a guard.** A refusal that names its own
+    override tells an agent to use it; `docs/agents.md` has to say that
+    the human decides.
+  Owed: 0.7.1 on every host; `pair test` on the four pairings that leave
+  shards out; spec 0043.
 - **Session 45 (2026-12-18, PRs #109, #110): version 0.6.1 and spec 0041,
   shard-set coverage.** Trigger: the repo's two open issues. #104 (a Xet
   download that dies with a bare `RuntimeError`) became 0.6.1. #108 came

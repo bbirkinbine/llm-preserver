@@ -258,6 +258,11 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0042 Partly paired shard sets (PR #112, issue #111): `pair add`,
+  `verify`, and `show` say which shards of a set a pairing leaves out and
+  whether each is archived, and `pair add` asks for a `--note`. `remove`
+  refuses to delete such a shard unless `--allow-partly-paired` is given.
+  No archive format change. Version 0.7.1.
 - 0041 Shard-set coverage (PR #110, issue #108): `status`, `show`, and
   `verify` say what each sharded weight set holds against what it needs,
   as an advisory that changes no integrity word or exit code. Each

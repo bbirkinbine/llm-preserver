@@ -1,6 +1,6 @@
 # 0042 — Partly Paired Shard Sets
 
-**Status:** shipping
+**Status:** shipped (PR #112)
 **Last updated:** 2026-12-18
 **Depends on:** 0033, 0037, 0041
 
