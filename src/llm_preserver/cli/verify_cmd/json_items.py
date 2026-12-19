@@ -10,6 +10,7 @@ from llm_preserver.archive import ModelSummary, summarize_model_dir, summarize_r
 from llm_preserver.cli.json_values import partly_paired_json, record_facts
 from llm_preserver.cli.verify_cmd.section import Section, integrity
 from llm_preserver.model_scan import StagingLeftover
+from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.produced.ids import ProducedId
 from llm_preserver.produced.walk import version_label
 from llm_preserver.verify import ModelVerifyResult
@@ -19,7 +20,9 @@ from llm_preserver.verify.produced import ProducedReport, VersionCheck
 from llm_preserver.verify.sources import SourceCheck, SourcesReport
 
 
-def model_item(root: Path, result: ModelVerifyResult) -> dict[str, object]:
+def model_item(
+    root: Path, result: ModelVerifyResult, index: PairingIndex | None
+) -> dict[str, object]:
     """One hub model: its integrity, its layout, and every finding."""
     model_dir = root / "models" / result.model_id
     summary: ModelSummary
@@ -40,18 +43,19 @@ def model_item(root: Path, result: ModelVerifyResult) -> dict[str, object]:
         "unrecorded": result.unrecorded,
         "manifest_regenerated": result.manifest_regenerated,
         "manifest_error": result.manifest_error,
-        **record_facts(summary, result.shard_sets),
+        **record_facts(summary, index, result.model_id, result.shard_sets),
     }
 
 
-def version_item(check: VersionCheck, quick: bool) -> dict[str, object]:
+def version_item(check: VersionCheck, quick: bool, index: PairingIndex | None) -> dict[str, object]:
     """One produced version, with the record facts ``status`` gives it."""
     label = version_label(ProducedId.parse(check.id), check.version)
+    home = f"{check.id}/v{check.version}"
     if check.record is None:
-        facts = record_facts(summarize_model_dir(check.path, label))
+        facts = record_facts(summarize_model_dir(check.path, label), index, home)
     else:
         summary = summarize_record(label, check.record, check.path)
-        facts = record_facts(summary, check.shard_sets)
+        facts = record_facts(summary, index, home, check.shard_sets)
     return {
         "model_id": check.id,
         "version": check.version,
@@ -118,7 +122,7 @@ def partial(key: str, seen: list[dict[str, object]], unknown: str) -> dict[str, 
 
 
 def produced_section(
-    root: Path, section: Section[ProducedReport], quick: bool
+    root: Path, section: Section[ProducedReport], quick: bool, index: PairingIndex | None
 ) -> dict[str, object]:
     """The whole ``produced`` object."""
     report = section.report
@@ -126,7 +130,7 @@ def produced_section(
         return {"error": section.error, "versions": None, "strays": None, "os_metadata": None}
     return {
         "error": None,
-        "versions": [version_item(check, quick) for check in report.versions],
+        "versions": [version_item(check, quick, index) for check in report.versions],
         "strays": [str(root / "models" / stray) for stray in report.strays],
         "os_metadata": [str(root / "models" / found) for found in report.metadata],
     }

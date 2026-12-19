@@ -91,6 +91,7 @@ def test_a_hub_model_row_is_complete_and_exact(tmp_path: Path) -> None:
                     "missing": [],
                     "names_disagree": False,
                     "note": None,
+                    "named_by": [],
                 }
             ],
             "acquisition_scope": [

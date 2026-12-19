@@ -11,7 +11,9 @@ from pathlib import Path
 
 from llm_preserver.archive import ModelSummary
 from llm_preserver.coverage import ShardSet, shard_sets_of
-from llm_preserver.pairings.index import IndexedPairing, UnreadablePairing
+from llm_preserver.envelope import Stored
+from llm_preserver.pairings.index import IndexedPairing, PairingIndex, UnreadablePairing
+from llm_preserver.pairings.naming import naming_of, note_of
 from llm_preserver.pairings.partly_paired import PartlyPairedSet, partly_paired_of
 from llm_preserver.pairings.result_history import ResultHistory
 from llm_preserver.records import ModelRecord
@@ -21,12 +23,18 @@ NOT_CHECKED = "not-checked"
 
 
 def record_facts(
-    summary: ModelSummary, shard_sets: Sequence[ShardSet] | None = None
+    summary: ModelSummary,
+    index: PairingIndex | None,
+    home: str,
+    shard_sets: Sequence[ShardSet] | None = None,
 ) -> dict[str, object]:
     """``record_problems``, ``shard_sets`` and ``acquisition_scope`` of one record.
 
     Args:
         summary: The model's or version's inventory summary.
+        index: The archive's pairings, or None when they could not be read.
+        home: The model id, or ``@NAMESPACE/NAME/v<N>`` (not the summary's
+            ``@NAMESPACE/NAME v<N>`` label).
         shard_sets: The record's sets when the caller has already derived
             them; None derives them here, which reads one payload header
             or index per set.
@@ -40,7 +48,7 @@ def record_facts(
         shard_sets = shard_sets_of(summary.record, summary.model_dir)
     return {
         "record_problems": record_problems(summary),
-        "shard_sets": None if shard_sets is None else shard_sets_json(shard_sets),
+        "shard_sets": None if shard_sets is None else shard_sets_json(shard_sets, index, home),
         "acquisition_scope": None if summary.record is None else scope_json(summary.record),
     }
 
@@ -62,7 +70,9 @@ def record_problems(summary: ModelSummary) -> list[str]:
     return [word for word, present in flags if present]
 
 
-def shard_sets_json(shard_sets: Sequence[ShardSet]) -> list[dict[str, object]]:
+def shard_sets_json(
+    shard_sets: Sequence[ShardSet], index: PairingIndex | None, home: str
+) -> list[dict[str, object]]:
     """Every set, complete ones included; ``missing`` lists file names."""
     return [
         {
@@ -74,8 +84,22 @@ def shard_sets_json(shard_sets: Sequence[ShardSet]) -> list[dict[str, object]]:
             "missing": list(shard_set.missing),
             "names_disagree": shard_set.names_disagree,
             "note": shard_set.note,
+            "named_by": _named_by(index, home, shard_set),
         }
         for shard_set in shard_sets
+    ]
+
+
+def _named_by(
+    index: PairingIndex | None, home: str, shard_set: ShardSet
+) -> list[dict[str, object]] | None:
+    """The pairings naming a set; None when there may be one that could not be read."""
+    naming = naming_of(index, home, shard_set)
+    if not naming.pairings and not naming.all_read:
+        return None
+    return [
+        {"model_id": entry.model_id, "id": entry.id, "note": Stored(note_of(entry))}
+        for entry in naming.pairings
     ]
 
 

@@ -2091,6 +2091,10 @@ refuses to delete an archived shard that such a pairing leaves out.
 the whole archive, so an engine that opens the other shards by name finds
 them.
 
+The note also answers the question from the other side. When a record holds
+only part of a set, [`show` and `verify`](#incomplete-shard-sets) name the
+pairing that uses that part, and `show` prints its note (spec 0043).
+
 ### The secret scan
 
 A pairing is permanent, so a token pasted into a launch line or note
@@ -3258,12 +3262,38 @@ only some, the cell says so after its flags (spec 0041):
 | --- | --- |
 | `ok · 8/9` | One sharded set: the record names 8 of the 9 shards it needs |
 | `ok · 8/9 filename-derived` | The same, but the 9 comes from the file names, not from metadata |
+| `ok · 2/5 (paired)` | A pairing names at least one of the archived shards and none of the missing ones |
 | `ok · unrecognized shard names` | Names shaped like shards that the tool cannot count |
-| `ok · 1 partial, 1 unrecognized shard sets` | Several such sets |
+| `ok · 1 partial, 1 unrecognized shard sets` | Several such sets; ` (1 paired)` follows when a pairing names one of the partial ones |
 
 Nothing is added when every set is complete. This is an advisory: the gap may
 be deliberate, and it never changes `verify`'s verdict. `show` names the
 missing shards.
+
+When the gap is deliberate, record the setup that uses the shards with
+[`pair add --note`](#naming-only-some-shards-of-a-set). There is no separate
+command for it. `show` and `verify` then end a partial set's line with that
+pairing, and `show` adds its note (spec 0043):
+
+```text
+Shard sets:
+- gguf/XS/tables-*.gguf: 2/5 shards (split.count), missing 1-3; named by pairing acme/big-GGUF/2026-12-18-engine-4 and 3 more
+  note: The engine reads only shards 4 and 5, the lookup tables.
+```
+
+- A pairing counts when it names at least one archived shard of the set and
+  none of the missing ones. It may be filed under any model.
+- With several, the newest one that has a note is printed, or the newest one
+  when none has. The others are only counted; `pair list` shows them all.
+- The tool does not judge whether the note explains the gap. It matches file
+  paths, not hashes: whether the pinned bytes are still there is in
+  `verify`'s [pairings section](#pairings).
+- When no pairing names the set, the line points here instead: `no pairing
+  names it (if the gap is meant, 'pair add --note' can record why)`. That is
+  left out when it might be wrong: some pairing in the archive could not be
+  read, or a pairing names one of the missing shards or the set's own
+  `.safetensors.index.json`. Naming only the index does not count as using
+  the set: an index asks for every shard.
 
 The count comes from what is already archived, never from the hub: the
 safetensors index, or `split.count` in one GGUF shard's header. `status`
@@ -3366,11 +3396,14 @@ set, complete ones included (spec 0041):
 
 ```text
 Shard sets:
-- gguf/tiny-chat-Q8_0-*.gguf: 8/9 shards (split.count), missing 8
+- gguf/tiny-chat-Q8_0-*.gguf: 8/9 shards (split.count), missing 8; no pairing names it (if the gap is meant, 'pair add --note' can record why)
 - model.safetensors.index.json: 46/46 shards (safetensors index)
 ```
 
-A produced version lists its sets under `shard sets:`.
+A partial set's line ends with the pairing that uses it, if any, and that
+pairing's note follows (see
+[Incomplete shard sets](#incomplete-shard-sets)). A produced version lists its
+sets under `shard sets:`.
 
 Each pairing shows its state, `proven` or `recorded` (with
 `, closure incomplete` when that applies), and a `last test:` line:
@@ -3586,7 +3619,9 @@ categories:
   some of a sharded weight's files, or names it cannot count, or names that
   contradict the set's own count (spec 0041). It never changes the verdict or
   the exit code: a recorded file missing from disk is `incomplete`, while a
-  shard that was never archived is only an advisory.
+  shard that was never archived is only an advisory. For a partial set it
+  also [names the pairing that uses it](#incomplete-shard-sets), or points to
+  `pair add --note`.
 
 Verify is read-only over payloads and records. Its one write is
 `manifest-sha256.txt` in each model directory: a regenerable,
@@ -4246,6 +4281,10 @@ format as newer and stops or fails closed, except where noted:
   has it, that host's `remove` still deletes a shard a pairing leaves out
   without saying so. From 0.7.1 a scripted `remove --include ... --yes`
   that would do that exits 2 instead of 0.
+- **0.7.2 changes no format**, so hosts upgrade in any order. The line for a
+  partial shard set in `verify` and `show` is longer, and `status` can add
+  ` (paired)`. A script that matches those lines whole should read `--json`
+  instead.
 
 How each version number makes the tool react is in
 [`data-structures.md`](data-structures.md#version-numbers-and-how-the-tool-reacts).

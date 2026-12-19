@@ -50,6 +50,7 @@ SHARD_SET_KEYS = {
     "missing",
     "names_disagree",
     "note",
+    "named_by",
 }
 SCOPE_KEYS = {"format", "quantization", "source_repo", "scope", "revision"}
 

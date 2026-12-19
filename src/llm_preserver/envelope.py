@@ -149,11 +149,12 @@ def redact_value(value: object) -> object:
     :func:`redact_userinfo`, or the narrower rule inside a :class:`Stored`.
     """
     if isinstance(value, Stored):
-        return _scrubbed(value.value, _redact_login)
+        return _scrubbed(value.value, redact_login)
     return _scrubbed(value, redact_userinfo)
 
 
-def _redact_login(text: str) -> str:
+def redact_login(text: str) -> str:
+    """:func:`redact_userinfo` for stored text: an ``@`` after a URL's host is kept."""
     return _LOGIN.sub(lambda match: f"{match['scheme']}{REDACTED_USERINFO}@", text)
 
 

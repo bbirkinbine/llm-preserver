@@ -58,7 +58,9 @@ def model_result(
             "model_id": model_id,
             "path": str(model_dir),
             "integrity": NOT_CHECKED,
-            **record_facts(summarize_record(model_id, record, model_dir), shard_sets),
+            **record_facts(
+                summarize_record(model_id, record, model_dir), index, model_id, shard_sets
+            ),
             "record": Stored(record.model_dump(mode="json")),
             "derived_models": derived,
             "pairings": _model_pairings(index, model_id, shard_sets),

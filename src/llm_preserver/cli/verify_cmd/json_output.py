@@ -19,6 +19,7 @@ from llm_preserver.cli.verify_cmd.section import Section
 from llm_preserver.cli.verify_cmd.sources import QUICK_SOURCES_NOTE, pin_command, sources_summary
 from llm_preserver.envelope import NextCommand
 from llm_preserver.model_scan import StagingLeftover
+from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.verify import ModelVerifyResult, ProgressEvents, VerifyReport
 from llm_preserver.verify.pairings import PairingCheck, PairingsReport
 from llm_preserver.verify.produced import ProducedReport, VersionCheck
@@ -42,6 +43,7 @@ class JsonOutput:
         self._mode = mode
         self._quick = mode == "quick"
         self._repo = repo
+        self._index: PairingIndex | None = None
         self._said: list[str] = []
         self._notes: list[str] = []
         self._not_rewritten = False
@@ -91,8 +93,13 @@ class JsonOutput:
         """The ``--model`` deprecation note."""
         echo_event("note", message=note)
 
-    def begin(self) -> None:
-        """Models are about to be checked (a produced ``--repo`` has none)."""
+    def begin(self, index: PairingIndex | None) -> None:
+        """Models are about to be checked (a produced ``--repo`` has none).
+
+        Args:
+            index: The archive's pairings, or None when they could not be read.
+        """
+        self._index = index
         if self._repo is None or not self._repo.startswith("@"):
             self._models = []
         if self._quick:
@@ -104,7 +111,7 @@ class JsonOutput:
     def model(self, result: ModelVerifyResult) -> None:
         """One model, as its audit completes."""
         if self._models is not None:
-            self._models.append(json_items.model_item(self._root, result))
+            self._models.append(json_items.model_item(self._root, result, self._index))
         if result.manifest_error is not None:
             echo_event(
                 "manifest-not-refreshed", model_id=result.model_id, error=result.manifest_error
@@ -125,12 +132,12 @@ class JsonOutput:
 
     def version(self, check: VersionCheck) -> None:
         """One produced version, as its check completes."""
-        self._versions_seen.append(json_items.version_item(check, self._quick))
+        self._versions_seen.append(json_items.version_item(check, self._quick, self._index))
         self._produced = json_items.partial("versions", self._versions_seen, "strays os_metadata")
 
     def produced(self, section: Section[ProducedReport]) -> None:
         """The produced-versions section."""
-        self._produced = json_items.produced_section(self._root, section, self._quick)
+        self._produced = json_items.produced_section(self._root, section, self._quick, self._index)
         report = section.report
         if report is None:
             self._said.append(f"produced versions not checked: {section.error}")

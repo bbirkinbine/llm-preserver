@@ -176,7 +176,7 @@ def _model_table(
                 ",".join(summary.formats) or "-",
                 ",".join(summary.roles) or _roleless_cell(summary),
                 human_size(summary.total_size),
-                _completeness(summary) + coverage_suffix(summary),
+                _completeness(summary) + coverage_suffix(summary, index, summary.model_id),
                 pairing_cell(index, summary.model_id),
             )
         )
@@ -188,7 +188,7 @@ def _model_table(
             ",".join(summary.formats) or "-",
             ",".join(summary.roles) or _roleless_cell(summary),
             human_size(summary.total_size),
-            _completeness(summary) + coverage_suffix(summary),
+            _completeness(summary) + coverage_suffix(summary, index, f"{produced_id}/v{number}"),
             version_pairing_cell(index, str(produced_id), number),
         )
         for produced_id, number, summary in produced

@@ -188,10 +188,15 @@ class PairingIndex:
 
 def newest(entries: list[IndexedPairing]) -> IndexedPairing | None:
     """The newest of ``entries`` by ``created_at`` (UTC), then id; None when empty."""
-    return max(entries, key=_newest_first) if entries else None
+    return max(entries, key=_created) if entries else None
 
 
-def _newest_first(entry: IndexedPairing) -> tuple[datetime, str]:
+def newest_first(entries: list[IndexedPairing]) -> list[IndexedPairing]:
+    """``entries`` in :func:`newest`'s order, the newest first."""
+    return sorted(entries, key=_created, reverse=True)
+
+
+def _created(entry: IndexedPairing) -> tuple[datetime, str]:
     """The order "newest pairing": ``created_at`` (UTC), then id."""
     return (_as_utc(entry.pairing.created_at), entry.id)
 

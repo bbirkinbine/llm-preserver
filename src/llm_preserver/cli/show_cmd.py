@@ -31,6 +31,7 @@ from llm_preserver.archive import (
     require_readable_archive,
 )
 from llm_preserver.cli.app import ArchivePath, JsonOption
+from llm_preserver.cli.pairing_marks import read_pairings
 from llm_preserver.cli.read_result import ReadResult, ReadStop, run_read
 from llm_preserver.cli.shard_text import set_lines
 from llm_preserver.cli.show_json import SCHEMA, model_result, source_result
@@ -39,6 +40,7 @@ from llm_preserver.cli.show_produced import show_produced
 from llm_preserver.cli.show_produced_json import produced_result
 from llm_preserver.cli.show_source import looks_like_url, show_source
 from llm_preserver.coverage import ShardSet, shard_sets_of
+from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.records import (
     ID_COMPONENT_RE,
     RECORD_FILENAME,
@@ -142,22 +144,25 @@ def _print(path: Path, target: str) -> None:
         )
     typer.echo(render_model_record(record, file_header=False))
     shard_sets = shard_sets_of(record, path / "models" / target)
-    _echo_shard_sets(shard_sets)
+    index, note = read_pairings(path)
+    _echo_shard_sets(shard_sets, index, target)
     derived = _derived_models(path, target)
     if derived:
         typer.echo("Archived repos deriving from this one:")
         for child in derived:
             typer.echo(f"- {clean_text(child, single_line=True)}")
-    echo_pairings(path, target, shard_sets)
+    echo_pairings(index, note, target, shard_sets)
 
 
-def _echo_shard_sets(shard_sets: list[ShardSet]) -> None:
+def _echo_shard_sets(shard_sets: list[ShardSet], index: PairingIndex | None, model_id: str) -> None:
     """List every sharded weight set of the record; nothing when it has none."""
-    lines = set_lines(shard_sets)
+    lines = set_lines(shard_sets, index, model_id)
     if lines:
         typer.echo("Shard sets:")
-    for line in lines:
+    for line, note in lines:
         typer.echo(f"- {line}")
+        if note is not None:
+            typer.echo(f"  {note}")
 
 
 def _derived_models(path: Path, model_id: str) -> list[str] | None:

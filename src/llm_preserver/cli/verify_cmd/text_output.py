@@ -12,6 +12,7 @@ from llm_preserver.cli.verify_cmd.render import QUICK_NOTE, _echo_result, _stagi
 from llm_preserver.cli.verify_cmd.section import Section
 from llm_preserver.cli.verify_cmd.sources import echo_repo, print_sources
 from llm_preserver.model_scan import StagingLeftover
+from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.render import clean_text
 from llm_preserver.verify import ModelVerifyResult, ProgressEvents, VerifyReport
 from llm_preserver.verify.pairings import PairingCheck, PairingsReport
@@ -29,6 +30,7 @@ class TextOutput:
     def __init__(self, path: Path, quick: bool) -> None:
         self._path = path
         self._quick = quick
+        self._index: PairingIndex | None = None
         self._renderer = ProgressRenderer(sys.stderr)
         self.events = ProgressEvents(
             on_model_start=self._renderer.on_model_start,
@@ -40,8 +42,13 @@ class TextOutput:
         """The ``--model`` deprecation note."""
         typer.echo(note, err=True)
 
-    def begin(self) -> None:
-        """Say that a quick run skips hashing, before anything is checked."""
+    def begin(self, index: PairingIndex | None) -> None:
+        """Say that a quick run skips hashing, before anything is checked.
+
+        Args:
+            index: The archive's pairings, or None when they could not be read.
+        """
+        self._index = index
         if self._quick:
             typer.echo(QUICK_NOTE)
 
@@ -52,7 +59,7 @@ class TextOutput:
     def model(self, result: ModelVerifyResult) -> None:
         """One model, as its audit completes."""
         self.end_progress()
-        _echo_result(result)
+        _echo_result(result, self._index)
 
     def models_done(self, report: VerifyReport, headline: str | None, note: str | None) -> None:
         """The models' summary line and the manifests note."""
@@ -66,7 +73,7 @@ class TextOutput:
     def produced(self, section: Section[ProducedReport]) -> None:
         """The produced-versions section."""
         self.end_progress()
-        print_produced(section)
+        print_produced(section, self._index)
 
     def source(self, check: SourceCheck) -> None:
         """One engine source, as its check completes."""

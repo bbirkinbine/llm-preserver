@@ -232,6 +232,7 @@ def test_a_missing_shard_is_listed_and_changes_no_verdict(
             "missing": [shard_name(prefix, 2, 3)],
             "names_disagree": False,
             "note": None,
+            "named_by": [],
         }
     ]
 

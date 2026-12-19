@@ -79,7 +79,7 @@ def _version(
         "state": state,
         "error": error,
         "integrity": NOT_CHECKED,
-        **record_facts(summarize_model_dir(entry.path, label), shard_sets),
+        **record_facts(summarize_model_dir(entry.path, label), index, home, shard_sets),
         **contents,
         "pairings": None
         if users is None
