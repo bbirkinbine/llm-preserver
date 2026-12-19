@@ -26,7 +26,7 @@ from llm_preserver.cli.read_result import ReadStop
 from llm_preserver.cli.shard_text import set_lines
 from llm_preserver.cli.show_lineage import lineage_lines
 from llm_preserver.cli.show_pairings import pairing_lines, unread_line
-from llm_preserver.coverage import shard_sets_of
+from llm_preserver.coverage import ShardSet, shard_sets_of
 from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.produced.chain_walk import LineageWalker
 from llm_preserver.produced.ids import ProducedId, produced_ids
@@ -52,15 +52,16 @@ def show_produced(path: Path, target: str) -> None:
     typer.echo(f"# {produced_id}")
     for entry in entries:
         typer.echo("")
-        lines = (
-            _version_lines(entry, walker)
-            if isinstance(entry, IndexedVersion)
-            else [
+        shard_sets: list[ShardSet] = []
+        if isinstance(entry, IndexedVersion):
+            shard_sets = shard_sets_of(entry.record, entry.path)
+            lines = _version_lines(entry, walker, shard_sets)
+        else:
+            lines = [
                 f"## v{entry.version}  {'newer, not shown' if entry.newer else 'unreadable'}",
                 f"  {entry.error}",
             ]
-        )
-        lines += _version_pairings(pairings, produced_id, entry.version)
+        lines += _version_pairings(pairings, produced_id, entry.version, shard_sets)
         for line in lines:
             typer.echo(clean_text(line, single_line=True))
     unread = [] if pairings is None else pairings.unread_filed_under(str(produced_id))
@@ -101,7 +102,7 @@ def find_versions(
 
 
 def _version_pairings(
-    index: PairingIndex | None, produced_id: ProducedId, version: int
+    index: PairingIndex | None, produced_id: ProducedId, version: int, shard_sets: list[ShardSet]
 ) -> list[str]:
     """The pairings that use a file of the version, wherever filed, with their state."""
     if index is None:
@@ -112,11 +113,13 @@ def _version_pairings(
     home = f"{produced_id}/v{version}"
     lines = ["  pairings:"]
     for entry in found:
-        lines += [f"    {line}" for line in pairing_lines(entry, home)]
+        lines += [f"    {line}" for line in pairing_lines(entry, home, shard_sets)]
     return lines
 
 
-def _version_lines(entry: IndexedVersion, walker: LineageWalker) -> list[str]:
+def _version_lines(
+    entry: IndexedVersion, walker: LineageWalker, shard_sets: list[ShardSet]
+) -> list[str]:
     """One readable version: recipe, its lineage (spec 0039), then files and shard sets."""
     lines = [f"## v{entry.version}", f"  recipe sha256: {entry.recipe_sha256}"]
     lines += _recipe_lines(entry.recipe)
@@ -126,10 +129,9 @@ def _version_lines(entry: IndexedVersion, walker: LineageWalker) -> list[str]:
         for item in artifact.files:
             size = human_size(item.size) if item.size is not None else "size unknown"
             lines.append(f"    {item.path}  {size}  sha256 {item.sha256 or 'none'}")
-    shard_sets = set_lines(shard_sets_of(entry.record, entry.path))
     if shard_sets:
         lines.append("  shard sets:")
-        lines += [f"    {line}" for line in shard_sets]
+        lines += [f"    {line}" for line in set_lines(shard_sets)]
     return lines
 
 

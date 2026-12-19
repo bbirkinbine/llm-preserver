@@ -62,7 +62,9 @@ Rules:
    archive by hand. The only deletion path is `llm-preserver remove`.
    Run it first without --yes: with no terminal it prints the full
    preview, exits 2, and deletes nothing. Show me that preview. Re-run
-   with --yes only after I approve that exact preview.
+   with --yes only after I approve that exact preview. If it refuses
+   because a pairing leaves out a shard, show me that message and the
+   pairing's note. Add --allow-partly-paired only after I approve it.
 2. Pull only exact repo ids I have chosen. `discover <query>` is
    interactive; do not drive it. You may suggest repo ids; I pick.
 3. Before any pull, run the same command with --plan. Show me the
@@ -123,9 +125,11 @@ The agent runs `sources add <url> --json` (it fetches every branch
 and tag, so the commit is present unless it is newer than the fetch),
 then `pair add unsloth/Qwen3-4B-GGUF --engine <url> --commit <sha>
 --file gguf/Qwen3-4B-Q4_K_M.gguf:primary --launch-file ./launch.txt
---plan --json`, the same without `--plan`, then `pair test
-unsloth/Qwen3-4B-GGUF/<pairing-id> --script ./test.sh --prompt ...
---expect-contains Paris --json`. `pair test` needs Linux with `bwrap`;
+--plan --json`. If the plan's `advisories` say shards are left out, it
+asks you whether that is meant and puts the reason in `--note`, because
+a recorded pairing cannot be changed. Then it runs the same without
+`--plan`, then `pair test unsloth/Qwen3-4B-GGUF/<pairing-id>
+--script ./test.sh --prompt ... --expect-contains Paris --json`. `pair test` needs Linux with `bwrap`;
 elsewhere it exits 3 and runs nothing. A pass moves the pairing from
 `recorded` to `proven`. The test script contract is in
 [`cli.md` → pair test](cli.md#pair-test).
@@ -165,7 +169,7 @@ command that has one.
 | `pull` | adds files | after you approve its `--plan` | no | yes | file listing: `--include` or `--whole-repo`; size confirmation: `--yes`; "selection covers every weight file" (several quants in one repo): no flag, narrow `--include` or use `--whole-repo` |
 | `status`, `show` | no | yes | yes | no | none |
 | `verify` | rewrites only the regenerable `manifest-sha256.txt`; `--quick` and `--staging` write nothing | yes | yes | no | none |
-| `remove` | deletes | no: only after you approve its preview | no | no | the delete confirmation: `--yes`. Without `--yes` and with no terminal it prints the preview and exits 2 |
+| `remove` | deletes | no: only after you approve its preview | no | no | the delete confirmation: `--yes`. Without `--yes` and with no terminal it prints the preview and exits 2. A shard a pairing leaves out is refused before the preview, `--yes` or not: `--allow-partly-paired`, only after you approve it |
 | `migrate` | moves model directories | no | no | yes | the confirmation: `--yes` |
 | `sources add`, `sync`, `pin` | adds repos, refs, pins | yes | yes | yes | none |
 | `sources list` | no | yes | yes | no | none |
@@ -186,7 +190,7 @@ Every command uses the same codes and fault domains; each section of
 | --- | --- | --- |
 | 0 | success | Report. Also an idempotent re-run that changed nothing, and any `--plan` with nothing refused |
 | 1 | archive/usage | Not an archive, or a marker or file newer than this tool ("upgrade llm-preserver"). Stop and report |
-| 2 | user input | Fix the invocation: unknown id, no matching files, a bad flag, an unanswerable prompt, `remove` without `--yes` |
+| 2 | user input | Fix the invocation: unknown id, no matching files, a bad flag, an unanswerable prompt, `remove` without `--yes`. A `remove` refusal that names pairings or recipes is for the human to decide, not a flag to add |
 | 3 | local environment | Network down, disk full, `git` missing, another run holds the same repo, `pair test` off Linux or without `bwrap`. Report; do not clear claim markers by hand |
 | 4 | hub-side | The hub or a git server failed (5xx, rate limit, a failed fetch). Retry later |
 | 5 | integrity | A hash mismatch, drift found by `verify`, an altered source repo, or a `pair test` that ran and failed or timed out. Stop and report |

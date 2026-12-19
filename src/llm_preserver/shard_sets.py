@@ -59,3 +59,21 @@ def shard_set_key(path: str) -> str | None:
     if match is None:
         return None
     return f"{match['prefix']}-*{match['ext']}"
+
+
+_MOST_DIGITS = 18
+
+
+def shard_number(path: str) -> int | None:
+    """The shard number in ``path``'s name, or None when it has none to count by.
+
+    Args:
+        path: A file path; only its name is read. Recorded paths are
+            untrusted, so a number longer than any real one is None
+            (``int`` refuses very long digit strings).
+    """
+    match = SHARD_RE.match(PurePosixPath(path).name)
+    if match is None:
+        return None
+    digits = match["index"].lstrip("0") or "0"
+    return int(digits) if len(digits) <= _MOST_DIGITS else None

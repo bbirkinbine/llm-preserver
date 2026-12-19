@@ -62,6 +62,7 @@ def test_an_index_mixing_two_totals_is_one_complete_set(tmp_path: Path) -> None:
 
     found = only_set(lay_snapshot(tmp_path, {INDEX: index_file(shards), **files}))
 
+    assert found.held == tuple((f"{HOME}/{name}",) for name in sorted(shards))
     assert found == ShardSet(
         name=INDEX,
         state="complete",
@@ -70,6 +71,7 @@ def test_an_index_mixing_two_totals_is_one_complete_set(tmp_path: Path) -> None:
         archived=46,
         missing=(),
         note=None,
+        held=found.held,
     )
 
 

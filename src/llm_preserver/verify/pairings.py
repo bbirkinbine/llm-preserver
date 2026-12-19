@@ -26,6 +26,9 @@ in ``unchecked``, so ``verify`` exits 3), as a commit git cannot check
 does; it is never a problem. Its recipe is re-hashed (it is small); no
 payload is.
 
+A shard set the pairing names only in part is stated, never judged (spec
+0042); counting a set reads one payload header or index.
+
 The checks read records, ``lstat`` files, and ask git whether a commit
 object exists; none hashes payload bytes, so ``--quick`` keeps them
 all. ``sources.json`` is read only when a pairing in scope is readable,
@@ -41,6 +44,7 @@ from pathlib import Path
 from llm_preserver.pairings.closure import closure_incomplete, entry_for
 from llm_preserver.pairings.index import IndexedPairing, UnreadablePairing, scan_pairings
 from llm_preserver.pairings.inputs import RecordBook, find_file_entry, recorded_sha256s
+from llm_preserver.pairings.partly_paired import PartlyPaired, ShardSetBook, partly_paired_sets
 from llm_preserver.records import FileEntry
 from llm_preserver.references import Reference, split_model_file_target
 from llm_preserver.render import clean_text
@@ -73,6 +77,8 @@ class PairingCheck:
             newer reader); empty when every check ran.
         notes: Information that is not a problem: a replaced file whose
             pinned bytes a superseded copy still holds, naming the copy.
+        partly_paired: The shard sets it names only in part (information,
+            spec 0042); None when ``pairing.json`` was not read.
     """
 
     model_id: str
@@ -83,6 +89,7 @@ class PairingCheck:
     closure_incomplete: bool = False
     unchecked: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    partly_paired: PartlyPaired | None = None
 
 
 @dataclass
@@ -130,6 +137,7 @@ def verify_pairings(
     readable = any(isinstance(entry, IndexedPairing) for entry in in_scope)
     declared = read_sources(root) if readable else SourcesFile()
     book = RecordBook(root)
+    shard_sets = ShardSetBook(root, book)
     for entry in in_scope:
         if isinstance(entry, UnreadablePairing):
             check = PairingCheck(entry.model_id, entry.id, entry.path, newer=entry.newer)
@@ -137,6 +145,8 @@ def verify_pairings(
                 check.problems.append(Problem(_clean(entry.error)))
         else:
             check = _check(root, entry, declared, book)
+            targets = [paired.ref.target for paired in entry.pairing.files]
+            check.partly_paired = partly_paired_sets(targets, shard_sets)
         report.pairings.append(check)
         if on_pairing is not None:
             on_pairing(check)

@@ -12,7 +12,9 @@ from typing import Annotated
 import typer
 
 from llm_preserver.cli.app import ArchivePath, JsonOption
+from llm_preserver.cli.json_values import partly_paired_json
 from llm_preserver.cli.pair_cmd import pair_app
+from llm_preserver.cli.shard_text import partly_paired_lines
 from llm_preserver.cli.sources_cmd.add import PlanOption
 from llm_preserver.cli.sources_cmd.output import Outcome, current_policy, event_sink, run_command
 from llm_preserver.pairings.add import PairRequest, PairResult, add_pairing
@@ -78,6 +80,8 @@ def add(
     identical re-run returns the existing one. A file of a produced
     version is pinned by its SHA-256 and by its version's recipe
     SHA-256, and such a pairing is written as pairing.json schema 2.
+    Naming only some shards of a sharded weight set is recorded with an
+    advisory listing the others; say why with --note.
     """
     request = PairRequest(
         model_id=model_id,
@@ -107,10 +111,15 @@ def add(
                 exit_code=exc.exit_code,
                 next_steps=exc.next_steps,
             )
+        advisories = _advisories(result)
         return Outcome(
             message=_message(result),
-            data=result.to_dict(),
-            lines=_lines(result),
+            data={
+                **result.to_dict(),
+                "partly_paired_sets": partly_paired_json(result.partly_paired.sets),
+                "advisories": advisories,
+            },
+            lines=[*_lines(result), *(f"  {line}" for line in advisories)],
             exit_code=result.exit_code,
             next_steps=result.next_steps,
         )
@@ -132,6 +141,23 @@ def _message(result: PairResult) -> str:
         missing = sum(len(pin.unfetchable) for pin in result.pins)
         summary += f"; pin closure incomplete: {missing} submodule commit(s) {could} fetched"
     return summary
+
+
+def _advisories(result: PairResult) -> list[str]:
+    """What the pairing leaves out of its shard sets, and a request for the reason."""
+    lines = partly_paired_lines(result.partly_paired.sets)
+    if lines and not (result.pairing.note or "").strip():
+        if result.plan and not result.already_recorded:
+            lines.append(
+                "advisory: no note says why; a pairing cannot be changed once recorded, "
+                "so give the reason now with --note"
+            )
+        else:
+            lines.append(
+                "advisory: no note says why, and a recorded pairing cannot be changed; "
+                "a re-run with --note records a second pairing beside this one"
+            )
+    return lines
 
 
 def _lines(result: PairResult) -> list[str]:

@@ -12,6 +12,7 @@ from pathlib import Path
 from llm_preserver.archive import ModelSummary
 from llm_preserver.coverage import ShardSet, shard_sets_of
 from llm_preserver.pairings.index import IndexedPairing, UnreadablePairing
+from llm_preserver.pairings.partly_paired import PartlyPairedSet, partly_paired_of
 from llm_preserver.pairings.result_history import ResultHistory
 from llm_preserver.records import ModelRecord
 
@@ -117,6 +118,38 @@ def pairing_entry(found: IndexedPairing | UnreadablePairing) -> dict[str, object
         "tests": tests_json(found.tests),
         "pairing": found.pairing.model_dump(mode="json"),
     }
+
+
+def shown_pairing(
+    found: IndexedPairing | UnreadablePairing, home: str, shard_sets: Sequence[ShardSet] | None
+) -> dict[str, object]:
+    """A pairing as ``show`` gives it: with what it leaves out of ``home``'s shard sets.
+
+    Args:
+        found: The pairing.
+        home: The shown hub model, or ``@NAMESPACE/NAME/v<N>``.
+        shard_sets: ``home``'s shard sets; None when its record cannot be read.
+    """
+    sets = None
+    if isinstance(found, IndexedPairing) and shard_sets is not None:
+        sets = partly_paired_json(partly_paired_of(home, found.paths_in(home), shard_sets))
+    return {**pairing_entry(found), "partly_paired_sets": sets}
+
+
+def partly_paired_json(sets: Sequence[PartlyPairedSet]) -> list[dict[str, object]]:
+    """Every shard set a pairing names only in part, with the shards it leaves out."""
+    return [
+        {
+            "model_id": partly.model_id,
+            "name": partly.name,
+            "required": partly.required,
+            "named": partly.named,
+            "not_named": [
+                {"path": shard.path, "archived": shard.archived} for shard in partly.not_named
+            ],
+        }
+        for partly in sets
+    ]
 
 
 def tests_json(history: ResultHistory) -> dict[str, object]:

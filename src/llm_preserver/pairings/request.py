@@ -13,6 +13,7 @@ from llm_preserver.sources.pin import PinResult
 from llm_preserver.sources.pin_records import partial_exit_code
 
 from .models import PairingFile
+from .partly_paired import PartlyPaired
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ class PairResult:
         pairing: The pairing as recorded (or as it would be).
         pins: ``sources pin``'s result for the engine and each dependency.
         archive: The archive root, for the ``next`` commands.
+        partly_paired: The shard sets it names only in part (spec 0042).
     """
 
     id: str
@@ -63,6 +65,7 @@ class PairResult:
     pairing: PairingFile
     pins: list[PinResult]
     archive: Path
+    partly_paired: PartlyPaired = field(default_factory=PartlyPaired)
 
     @property
     def complete(self) -> bool:

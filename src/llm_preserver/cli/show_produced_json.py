@@ -12,13 +12,14 @@ from llm_preserver.archive import summarize_model_dir
 from llm_preserver.cli.json_values import (
     NOT_CHECKED,
     archive_path,
-    pairing_entry,
     record_facts,
+    shown_pairing,
 )
 from llm_preserver.cli.pairing_marks import read_pairings
 from llm_preserver.cli.read_result import ReadResult
 from llm_preserver.cli.show_lineage import verdict_of
 from llm_preserver.cli.show_produced import find_versions
+from llm_preserver.coverage import ShardSet, shard_sets_of
 from llm_preserver.envelope import Stored
 from llm_preserver.pairings.index import PairingIndex
 from llm_preserver.produced.chain_nodes import LineageNode, LineageTally
@@ -51,7 +52,7 @@ def produced_result(path: Path, target: str) -> ReadResult:
             "versions": [_version(entry, walker, index) for entry in entries],
             "unread_pairings": None
             if unread is None
-            else [pairing_entry(entry) for entry in unread],
+            else [shown_pairing(entry, model_id, None) for entry in unread],
             "notes": [note] if note else [],
         },
     )
@@ -64,7 +65,10 @@ def _version(
         None if index is None else index.referencing_version(str(entry.produced_id), entry.version)
     )
     label = version_label(entry.produced_id, entry.version)
+    home = f"{entry.produced_id}/v{entry.version}"
+    shard_sets: list[ShardSet] | None = None
     if isinstance(entry, IndexedVersion):
+        shard_sets = shard_sets_of(entry.record, entry.path)
         state, error, contents = "readable", None, _contents(entry, walker)
     else:
         state = "newer" if entry.newer else "unreadable"
@@ -75,9 +79,11 @@ def _version(
         "state": state,
         "error": error,
         "integrity": NOT_CHECKED,
-        **record_facts(summarize_model_dir(entry.path, label)),
+        **record_facts(summarize_model_dir(entry.path, label), shard_sets),
         **contents,
-        "pairings": None if users is None else [pairing_entry(user) for user in users],
+        "pairings": None
+        if users is None
+        else [shown_pairing(user, home, shard_sets) for user in users],
     }
 
 

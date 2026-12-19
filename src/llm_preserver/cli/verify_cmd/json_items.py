@@ -7,7 +7,7 @@ not check, are null.
 from pathlib import Path
 
 from llm_preserver.archive import ModelSummary, summarize_model_dir, summarize_record
-from llm_preserver.cli.json_values import record_facts
+from llm_preserver.cli.json_values import partly_paired_json, record_facts
 from llm_preserver.cli.verify_cmd.section import Section, integrity
 from llm_preserver.model_scan import StagingLeftover
 from llm_preserver.produced.ids import ProducedId
@@ -81,7 +81,8 @@ def source_item(check: SourceCheck, quick: bool) -> dict[str, object]:
 
 
 def pairing_item(check: PairingCheck) -> dict[str, object]:
-    """One pairing directory. No pairing check reads payload, so a quick run skips nothing."""
+    """One pairing directory. No pairing check hashes payload, so a quick run skips nothing."""
+    partly = check.partly_paired
     return {
         "model_id": check.model_id,
         "id": check.id,
@@ -91,6 +92,9 @@ def pairing_item(check: PairingCheck) -> dict[str, object]:
         "unchecked": check.unchecked,
         "closure_incomplete": check.closure_incomplete,
         "notes": check.notes,
+        "partly_paired_sets": None
+        if partly is None or partly.unread
+        else partly_paired_json(partly.sets),
     }
 
 
