@@ -215,7 +215,7 @@ Check items off as they ship; update when priorities shift.
   private validator to check `stored_as`. Make it a public function
   of `records` and call that.
 
-## Next spec (0043) — pick one
+## Next spec (0044) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -258,6 +258,11 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0043 Explained shard gaps (PR #113, issue #108): `verify` and `show`
+  name the pairing that uses a partial shard set, `show` prints that
+  pairing's note, `status` adds `(paired)`, and `--json` gains `named_by`.
+  A set no pairing names points to `pair add --note`. Replaces the `gap
+  add` sketch. No archive format change. Version 0.7.2.
 - 0042 Partly paired shard sets (PR #112, issue #111): `pair add`,
   `verify`, and `show` say which shards of a set a pairing leaves out and
   whether each is archived, and `pair add` asks for a `--note`. `remove`
@@ -268,8 +273,8 @@ queue entry did **not** make the spec and stay open here:
   as an advisory that changes no integrity word or exit code. Each
   artifact records whether a pull took the whole repo or a selection
   (record schema 8). The three commands gain `--json`; its fields are in
-  `docs/json-output.md`. Acknowledging a deliberate gap is deferred (see
-  "Next spec"). Version 0.7.0.
+  `docs/json-output.md`. Acknowledging a deliberate gap came with spec 0043.
+  Version 0.7.0.
 - 0040 Remove runtime views and `discover --match-ollama` (PR #106):
   the `views` command, `discover --match-ollama` (with `--search` and
   `--limit`), `migrate --view-dest`, the Ollama store reader, and
@@ -828,13 +833,6 @@ queue entry did **not** make the spec and stay open here:
   first: does adding or changing an owner license make a new version
   (in the recipe identity), or is it bookkeeping like the copied
   license files (left out of it)? No admission has needed one yet.
-- [ ] **Explain a partial shard set from its pairing** (the rest of issue
-  #108; planned as spec 0043, after 0042). Where a partial set is reported,
-  say which pairing uses the archived shards, and print that pairing's note
-  in `show`. A partial set no pairing uses gets a pointer to `pair add
-  --note`. This replaces the `gap add` / `gap remove` sketch (Brian,
-  2026-12-18): the one set that needed it is explained by its pairings'
-  notes, so a second place for the same reason is not worth a command.
 - [ ] **A URL inside stored text is not treated the same everywhere** (found
   in spec 0043). `--json` and `pair list` can change one in a pairing:
   the `pairing` object of `pair list`, `show` and `pair add` gets the broad

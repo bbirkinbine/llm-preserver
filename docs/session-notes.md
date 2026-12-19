@@ -1041,8 +1041,8 @@ is in `AGENTS.md`.
     EXL3 service ran a different engine than the one assumed.
   Owed: upgrade the tool on both hosts after merge; spec 0035
   (`pair test`).
-- **Session 46 (2026-12-18, PR #112): spec 0042, partly paired shard
-  sets.** Trigger: issue #111. A pairing named 8 of a quant's 9 shards,
+- **Session 46 (2026-12-18 and 19, PRs #112, #113): specs 0042, partly
+  paired shard sets, and 0043, explained shard gaps.** Trigger: issue #111. A pairing named 8 of a quant's 9 shards,
   nothing said so, and `remove` deleted the ninth with exit 0 while
   `verify` still read `intact`. The advisories are derived from the model
   record, so nothing new is stored. Version 0.7.1. Hard-won facts:
@@ -1058,8 +1058,16 @@ is in `AGENTS.md`.
   - **An agent guide is part of a guard.** A refusal that names its own
     override tells an agent to use it; `docs/agents.md` has to say that
     the human decides.
-  Owed: 0.7.1 on every host; `pair test` on the four pairings that leave
-  shards out; spec 0043.
+  Spec 0043 followed the same day, worked unattended. Version 0.7.2:
+  - **"None" is the claim that needs the most checking.** "No pairing names
+    it" was false when a pairing named the set's index file, and two
+    reviewers found it apart from each other. A positive fact can be printed
+    from part of the data; a negative one needs all of it.
+  - **Printing a stored field in a new place needs the output rules again.**
+    `show` had never printed a pairing's note, so a URL login in one was
+    masked in `--json` and bare in text.
+  Owed: 0.7.2 on every host; `pair test` on the four pairings that leave
+  shards out.
 - **Session 45 (2026-12-18, PRs #109, #110): version 0.6.1 and spec 0041,
   shard-set coverage.** Trigger: the repo's two open issues. #104 (a Xet
   download that dies with a bare `RuntimeError`) became 0.6.1. #108 came

@@ -1,6 +1,6 @@
 # 0043 — Explained Shard Gaps
 
-**Status:** shipping
+**Status:** shipped (PR #113)
 **Last updated:** 2026-12-18
 **Depends on:** 0033, 0037, 0041, 0042
 
