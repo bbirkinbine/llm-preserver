@@ -11,17 +11,21 @@ A file target is hub (``OWNER/REPO/PATH``) or produced
 Reads only.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import typer
 
 from llm_preserver.cli.pairing_marks import NEWER, UNKNOWN, last_test_line, read_pairings
+from llm_preserver.cli.shard_text import partly_paired_lines
+from llm_preserver.coverage import ShardSet
 from llm_preserver.pairings.index import IndexedPairing, UnreadablePairing
+from llm_preserver.pairings.partly_paired import partly_paired_of
 from llm_preserver.references import parse_file_target
 from llm_preserver.render import clean_text
 
 
-def echo_pairings(path: Path, model_id: str) -> None:
+def echo_pairings(path: Path, model_id: str, shard_sets: Sequence[ShardSet]) -> None:
     """List every pairing that references ``model_id``'s files, companions included.
 
     Derived by scanning ``pairings/`` (reverse links are never stored).
@@ -33,6 +37,7 @@ def echo_pairings(path: Path, model_id: str) -> None:
     Args:
         path: The archive root.
         model_id: The hub model's ``<creator>/<model>`` id.
+        shard_sets: The model's shard sets.
     """
     index, note = read_pairings(path)
     found = [] if index is None else index.referencing_model(model_id)
@@ -40,7 +45,7 @@ def echo_pairings(path: Path, model_id: str) -> None:
     if found or unread:
         typer.echo("Pairings referencing this model:")
         for entry in found:
-            for line in pairing_lines(entry, model_id):
+            for line in pairing_lines(entry, model_id, shard_sets):
                 typer.echo(clean_text(line, single_line=True))
         for skipped in unread:
             typer.echo(clean_text(unread_line(skipped), single_line=True))
@@ -48,14 +53,19 @@ def echo_pairings(path: Path, model_id: str) -> None:
         typer.echo(note)
 
 
-def pairing_lines(entry: IndexedPairing, home: str) -> list[str]:
-    """One pairing: id and state, latest test, engine, dependencies, ``home``'s files by role.
+def pairing_lines(entry: IndexedPairing, home: str, shard_sets: Sequence[ShardSet]) -> list[str]:
+    """One pairing: id, state, latest test, engine, dependencies, and what it uses of ``home``.
+
+    That is ``home``'s files by role, then an advisory per shard set of
+    ``home`` the pairing names only in part (spec 0042).
 
     Args:
         entry: The pairing.
         home: Whose files get a role line: a hub ``<owner>/<repo>``, or
             a produced version ``@NAMESPACE/NAME/v<N>`` (compared
             ignoring case).
+        shard_sets: ``home``'s shard sets; empty when its record cannot
+            be read.
 
     Returns:
         The lines, unindented first line ``- <filed-under>/<id>  <state>``.
@@ -74,7 +84,8 @@ def pairing_lines(entry: IndexedPairing, home: str) -> list[str]:
         owner, file_path = parse_file_target(paired.ref.target)
         if owner.casefold() == home.casefold():
             lines.append(f"  {paired.role}: {file_path}")
-    return lines
+    partly = partly_paired_of(home, entry.paths_in(home), shard_sets)
+    return lines + [f"  {line}" for line in partly_paired_lines(partly)]
 
 
 def unread_line(skipped: UnreadablePairing) -> str:

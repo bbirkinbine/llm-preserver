@@ -73,7 +73,7 @@ def refuse_paired_files(
     model_id: str,
     files: Sequence[PlannedFile],
     record: ModelRecord | None,
-) -> None:
+) -> PairingIndex:
     """Refuse a removal that would delete a file any pairing references.
 
     Args:
@@ -83,6 +83,10 @@ def refuse_paired_files(
         record: The model's record, for each planned file's SHA-256;
             None when it is unreadable (paths are still matched).
 
+    Returns:
+        The pairings as read, all of them readable; empty, and not read,
+        when ``files`` is.
+
     Raises:
         PairedFilesError: A pairing references a planned file (exit 2).
         RemoveError: ``pairings/`` is a symlink, or a pairing cannot be
@@ -90,7 +94,7 @@ def refuse_paired_files(
             unreferenced (exit 1).
     """
     if not files:
-        return
+        return PairingIndex()
     try:
         index = scan_pairings(root)  # files only: closure state is not needed here
     except SourceArchiveError as exc:
@@ -106,6 +110,7 @@ def refuse_paired_files(
     if referencing:
         raise PairedFilesError(model_id, sorted(referencing))
     _fail_closed(index)
+    return index
 
 
 def refuse_paired_version(root: Path, produced_id: str, version: int) -> None:

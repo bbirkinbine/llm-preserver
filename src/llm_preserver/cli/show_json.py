@@ -11,15 +11,16 @@ from llm_preserver.archive import summarize_record
 from llm_preserver.cli.json_values import (
     NOT_CHECKED,
     archive_path,
-    pairing_entry,
     record_facts,
+    shown_pairing,
 )
 from llm_preserver.cli.pairing_marks import read_pairings
 from llm_preserver.cli.read_result import ReadResult
 from llm_preserver.cli.show_source import find_declared, uses_by_commit
 from llm_preserver.cli.status_sources import is_missing
+from llm_preserver.coverage import ShardSet, shard_sets_of
 from llm_preserver.envelope import Stored
-from llm_preserver.pairings.index import IndexedPairing, PairingIndex
+from llm_preserver.pairings.index import IndexedPairing, PairingIndex, UnreadablePairing
 from llm_preserver.records import RECORD_SCHEMA_VERSION, ModelRecord
 from llm_preserver.sources.errors import SourceError
 from llm_preserver.sources.listing import listed_source
@@ -40,6 +41,7 @@ def model_result(
             when the archive could not be walked.
     """
     model_dir = path.absolute() / "models" / model_id
+    shard_sets = shard_sets_of(record, model_dir)
     index, note = read_pairings(path)
     notes = [note] if note else []
     if record.record_schema_version > RECORD_SCHEMA_VERSION:
@@ -56,21 +58,26 @@ def model_result(
             "model_id": model_id,
             "path": str(model_dir),
             "integrity": NOT_CHECKED,
-            **record_facts(summarize_record(model_id, record, model_dir)),
+            **record_facts(summarize_record(model_id, record, model_dir), shard_sets),
             "record": Stored(record.model_dump(mode="json")),
             "derived_models": derived,
-            "pairings": _model_pairings(index, model_id),
+            "pairings": _model_pairings(index, model_id, shard_sets),
             "notes": notes,
         },
     )
 
 
-def _model_pairings(index: PairingIndex | None, model_id: str) -> list[dict[str, object]] | None:
+def _model_pairings(
+    index: PairingIndex | None, model_id: str, shard_sets: list[ShardSet]
+) -> list[dict[str, object]] | None:
     """Every pairing naming one of the model's files, then the unreadable ones filed under it."""
     if index is None:
         return None
-    found = [pairing_entry(entry) for entry in index.referencing_model(model_id)]
-    return found + [pairing_entry(entry) for entry in index.unread_filed_under(model_id)]
+    found: list[IndexedPairing | UnreadablePairing] = [
+        *index.referencing_model(model_id),
+        *index.unread_filed_under(model_id),
+    ]
+    return [shown_pairing(entry, model_id, shard_sets) for entry in found]
 
 
 def source_result(root: Path, target: str) -> ReadResult:

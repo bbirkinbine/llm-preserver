@@ -16,8 +16,8 @@ from pathlib import Path, PurePosixPath
 from llm_preserver.coverage.gguf_header import read_split_count
 from llm_preserver.coverage.models import MAX_SHARDS, MetadataError, ShardSet
 from llm_preserver.coverage.safetensors_index import INDEX_SUFFIX, read_required_files
+from llm_preserver.path_safety import escapes_model_dir
 from llm_preserver.records import ModelRecord
-from llm_preserver.remove.models import escapes_model_dir
 from llm_preserver.shard_sets import SHARD_RE
 
 _GGUF = ".gguf"
@@ -97,6 +97,7 @@ def _from_index(index: str, required: set[str], live: set[str]) -> ShardSet:
         required=len(required),
         archived=len(required) - len(missing),
         missing=missing,
+        held=tuple((path,) for path in sorted(required & live)),
     )
 
 
@@ -104,10 +105,14 @@ def _from_names(
     name: str, shards: list[_Shard], model_dir: Path, bad_indexes: list[str]
 ) -> ShardSet:
     """The set ``shards`` belong to, counted by a GGUF header or by their names."""
-    numbers = {_whole(shard.number) for shard in shards}
+    carried: dict[int, list[str]] = defaultdict(list)
+    for shard in shards:
+        carried[_whole(shard.number)].append(shard.path)
+    numbers = carried.keys()
+    every = tuple(tuple(sorted(carried[number])) for number in sorted(numbers))
     ext = shards[0].ext
     if ext not in (_GGUF, _SAFETENSORS):
-        return ShardSet(name, "unrecognized", None, None, len(numbers))
+        return ShardSet(name, "unrecognized", None, None, len(numbers), held=every)
     notes = list(bad_indexes) if ext == _SAFETENSORS else []
     totals = sorted({_whole(shard.total) for shard in shards})
     split_count: int | None = None
@@ -123,7 +128,9 @@ def _from_names(
     required = totals[-1] if split_count is None else split_count
     if not 0 < required <= MAX_SHARDS:
         notes.append(f"a total of {_shown(required)} is not believable")
-        return ShardSet(name, "unrecognized", None, None, len(numbers), note="; ".join(notes))
+        return ShardSet(
+            name, "unrecognized", None, None, len(numbers), note="; ".join(notes), held=every
+        )
     first = 0 if 0 in numbers else 1
     needed = range(first, first + required)
     past_the_total = any(number not in needed for number in numbers)
@@ -139,6 +146,7 @@ def _from_names(
         missing=_names_of(absent, required, shards),
         names_disagree=past_the_total or totals != [required],
         note="; ".join(notes) or None,
+        held=tuple(tuple(sorted(carried[number])) for number in needed if number in numbers),
     )
 
 

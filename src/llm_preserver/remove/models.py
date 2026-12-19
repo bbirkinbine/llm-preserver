@@ -9,6 +9,7 @@ be copied from elsewhere, so every path is untrusted).
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from llm_preserver.path_safety import escapes_model_dir as escapes_model_dir
 from llm_preserver.records import ModelRecord
 
 
@@ -58,6 +59,21 @@ class PlannedFile:
     recipe_copy: bool = False
 
 
+@dataclass(frozen=True)
+class LeftOutShards:
+    """Planned files that one pairing leaves out of a shard set it uses (spec 0042).
+
+    Attributes:
+        owner: The model id the pairing is filed under.
+        pairing_id: The pairing's id.
+        paths: The planned files, relative to the model directory.
+    """
+
+    owner: str
+    pairing_id: str
+    paths: tuple[str, ...]
+
+
 @dataclass
 class RemovePlan:
     """What a removal will delete, computed before any deletion.
@@ -81,6 +97,8 @@ class RemovePlan:
         version: For a produced version's removal (spec 0036), its
             ``N``; ``model_id`` is then ``@NAMESPACE/NAME`` and
             ``model_dir`` the version directory. None for a hub model.
+        left_out: The pairings that leave a planned shard out of a set
+            they use; non-empty only when the caller allowed it.
     """
 
     model_id: str
@@ -93,6 +111,7 @@ class RemovePlan:
     include: tuple[str, ...] = ()
     record: ModelRecord | None = field(default=None, repr=False)
     version: int | None = None
+    left_out: list[LeftOutShards] = field(default_factory=list)
 
 
 def reached_through_symlink(base: Path, creator: str, name: str) -> bool:
@@ -106,19 +125,3 @@ def reached_through_symlink(base: Path, creator: str, name: str) -> bool:
     return (
         base.is_symlink() or (base / creator).is_symlink() or (base / creator / name).is_symlink()
     )
-
-
-def escapes_model_dir(model_dir: Path, rel_path: str) -> bool:
-    """Whether deleting ``model_dir/rel_path`` would leave the model dir.
-
-    The same symlink posture as verify (spec 0009) and every other
-    archive surface: a recorded path is untrusted, and an intermediate
-    symlink component could redirect an ``unlink`` at data *outside* the
-    archive. Such a target is refused — the offending symlink itself is
-    still swept away by the directory removal, which never follows it.
-    """
-    target = model_dir / rel_path
-    try:
-        return target.is_symlink() or not target.resolve().is_relative_to(model_dir.resolve())
-    except OSError:
-        return True  # unresolvable path: refuse to touch it

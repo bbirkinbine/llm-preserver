@@ -14,7 +14,7 @@ import pytest
 from coverage_shapes import gguf_shard, shard_name
 from json_read_shapes import (
     SCOPE_KEYS,
-    by_id,
+    as_listed,
     listed_pairings,
     make_unwalkable,
     plant_unreadable_pairing,
@@ -248,11 +248,13 @@ def test_pairings_sit_under_the_version_they_use(arch: Shelf, tmp_path: Path) ->
 
     data = show(arch.root)
 
-    assert [by_id(version["pairings"]) for version in data["versions"]] == [
+    assert [as_listed(version["pairings"]) for version in data["versions"]] == [
         {own_key: listed[own_key]},
         {},
     ]
-    assert by_id(data["unread_pairings"]) == {
+    assert data["versions"][0]["pairings"][0]["partly_paired_sets"] == []
+    assert data["unread_pairings"][0]["partly_paired_sets"] is None
+    assert as_listed(data["unread_pairings"]) == {
         f"{PRODUCED_ID}/{broken}": listed[f"{PRODUCED_ID}/{broken}"]
     }
     assert "1 pairing(s) could not be read" in " ".join(data["notes"])

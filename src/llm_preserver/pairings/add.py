@@ -44,6 +44,7 @@ from .models import (
     load_pairing,
     written_schema_version,
 )
+from .partly_paired import ShardSetBook, partly_paired_sets
 from .paths import base_name, model_pairings_dir, next_free_name, pairing_dirs, taken_names
 from .request import PairRequest, PairResult
 from .store import write_pairing
@@ -94,7 +95,8 @@ def add_pairing(
     require_layout(root)
     findings = Findings()
     launch, launch_texts = read_launch(request.launch, request.launch_file, findings)
-    files = check_files(request.files, request.model_id, RecordBook(root), findings)
+    book = RecordBook(root)
+    files = check_files(request.files, request.model_id, book, findings)
     commits = check_commits(
         root, _commit_slots(request, findings), load_sources(root), policy, findings
     )
@@ -103,6 +105,7 @@ def add_pairing(
         raise PairingRefusedError(findings.problems, next_steps=findings.next_steps)
     engine, depends = commits[0], commits[1:]
     paired = [_paired(found) for found in files]
+    partly = partly_paired_sets([one.ref.target for one in paired], ShardSetBook(root, book))
     candidate = PairingFile(
         schema_version=written_schema_version(paired),
         id="",
@@ -139,6 +142,7 @@ def add_pairing(
         pairing=recorded,
         pins=pins,
         archive=root,
+        partly_paired=partly,
     )
 
 

@@ -55,6 +55,7 @@ PAIRING_KEYS = {
     "unchecked",
     "closure_incomplete",
     "notes",
+    "partly_paired_sets",
 }
 
 
@@ -134,6 +135,7 @@ def test_intact_sources_and_pairings_are_listed_exactly(arch: Shelf) -> None:
                 **quiet,
                 "closure_incomplete": False,
                 "notes": [],
+                "partly_paired_sets": [],
             }
         ],
     }
@@ -264,6 +266,8 @@ def test_a_pairing_that_cannot_be_read_says_which_way(
 
     found = {pairing["id"]: pairing["integrity"] for pairing in pairings_of(data)}
     assert found == {readable.name: "intact", name: integrity}
+    left_out = {pairing["id"]: pairing["partly_paired_sets"] for pairing in pairings_of(data)}
+    assert left_out == {readable.name: [], name: None}
 
 
 def test_a_replaced_files_kept_copy_is_a_note_on_the_pairing(arch: Shelf) -> None:

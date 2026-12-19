@@ -40,6 +40,10 @@ class ShardSet:
             mentions the set even when it is complete (spec 0041 D7).
         note: Why better metadata was not used, or what in the names
             disagrees; None when there is nothing to say.
+        held: The archived files behind each needed shard the record
+            names, in shard order (by path for an index). Two files can
+            carry one number. Every archived shard for an unrecognized
+            set. Not published in ``--json``.
     """
 
     name: str
@@ -50,3 +54,4 @@ class ShardSet:
     missing: tuple[str, ...] = ()
     names_disagree: bool = False
     note: str | None = None
+    held: tuple[tuple[str, ...], ...] = ()

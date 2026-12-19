@@ -149,6 +149,16 @@ def by_id(entries: list[dict]) -> dict[str, dict]:
     return found
 
 
+def as_listed(entries: list[dict]) -> dict[str, dict]:
+    """``show``'s pairings by id, without the one field ``pair list`` does not give (spec 0042)."""
+    return by_id(
+        [
+            {key: value for key, value in entry.items() if key != "partly_paired_sets"}
+            for entry in entries
+        ]
+    )
+
+
 def make_unwalkable(directory: Path) -> None:
     """Put a symlink where ``directory`` was (or would be): every reader refuses to walk it.
 

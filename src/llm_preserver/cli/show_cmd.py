@@ -38,7 +38,7 @@ from llm_preserver.cli.show_pairings import echo_pairings
 from llm_preserver.cli.show_produced import show_produced
 from llm_preserver.cli.show_produced_json import produced_result
 from llm_preserver.cli.show_source import looks_like_url, show_source
-from llm_preserver.coverage import shard_sets_of
+from llm_preserver.coverage import ShardSet, shard_sets_of
 from llm_preserver.records import (
     ID_COMPONENT_RE,
     RECORD_FILENAME,
@@ -141,18 +141,19 @@ def _print(path: Path, target: str) -> None:
             err=True,
         )
     typer.echo(render_model_record(record, file_header=False))
-    _echo_shard_sets(path, target, record)
+    shard_sets = shard_sets_of(record, path / "models" / target)
+    _echo_shard_sets(shard_sets)
     derived = _derived_models(path, target)
     if derived:
         typer.echo("Archived repos deriving from this one:")
         for child in derived:
             typer.echo(f"- {clean_text(child, single_line=True)}")
-    echo_pairings(path, target)
+    echo_pairings(path, target, shard_sets)
 
 
-def _echo_shard_sets(path: Path, model_id: str, record: ModelRecord) -> None:
+def _echo_shard_sets(shard_sets: list[ShardSet]) -> None:
     """List every sharded weight set of the record; nothing when it has none."""
-    lines = set_lines(shard_sets_of(record, path / "models" / model_id))
+    lines = set_lines(shard_sets)
     if lines:
         typer.echo("Shard sets:")
     for line in lines:

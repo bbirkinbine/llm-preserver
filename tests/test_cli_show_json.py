@@ -16,7 +16,7 @@ from coverage_shapes import MODEL_ID as SHARDS_ID
 from coverage_shapes import gguf_set, lay_model, shard_name
 from json_read_shapes import (
     SCOPE_KEYS,
-    by_id,
+    as_listed,
     listed_pairings,
     make_unwalkable,
     plant_unreadable_pairing,
@@ -137,7 +137,9 @@ def test_the_archived_models_deriving_from_it_are_listed_by_id(tmp_path: Path) -
     assert show(root, MODEL_ID)["derived_models"] == ["beta/quant", "zeta/tune"]
 
 
-def test_pairings_are_the_entries_pair_list_gives(arch: Shelf) -> None:
+def test_pairings_are_the_entries_pair_list_gives_plus_their_partly_paired_sets(
+    arch: Shelf,
+) -> None:
     files = [f"{Q4_REL}:primary", f"{COMPANION_ARG}:draft"]
     shared = pair(arch.root, request(arch, files=files))
     broken = plant_unreadable_pairing(arch.root, MODEL_ID)
@@ -147,8 +149,10 @@ def test_pairings_are_the_entries_pair_list_gives(arch: Shelf) -> None:
     owner, companion = show(arch.root, MODEL_ID), show(arch.root, COMPANION_ID)
 
     assert set(listed) == {shared_key, f"{MODEL_ID}/{broken}"}
-    assert by_id(owner["pairings"]) == listed
-    assert by_id(companion["pairings"]) == {shared_key: listed[shared_key]}
+    assert as_listed(owner["pairings"]) == listed
+    assert as_listed(companion["pairings"]) == {shared_key: listed[shared_key]}
+    assert [entry["partly_paired_sets"] for entry in companion["pairings"]] == [[]]
+    assert [entry["partly_paired_sets"] for entry in owner["pairings"]] == [[], None]
     assert "1 pairing(s) could not be read" in " ".join(owner["notes"])
 
 

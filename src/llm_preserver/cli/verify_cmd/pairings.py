@@ -8,7 +8,9 @@ model with no pairings, prints nothing here.
 
 One line per pairing names its model id and pairing id, then one
 indented line per problem, and one ``note:`` line per replaced file
-whose pinned bytes a superseded copy still holds (not a problem).
+whose pinned bytes a superseded copy still holds (not a problem), and one
+``advisory:`` line per shard set the pairing names only in part (spec
+0042).
 Exit-code contribution: 5 when any pairing has a problem (an
 unparseable ``pairing.json`` included); else 3 when a commit or file
 could not be checked (git missing or timed out; a produced file whose
@@ -25,6 +27,7 @@ from pathlib import Path
 
 import typer
 
+from llm_preserver.cli.shard_text import partly_paired_lines
 from llm_preserver.cli.verify_cmd.section import Section
 from llm_preserver.pairings.paths import pairings_root
 from llm_preserver.render import clean_text
@@ -92,6 +95,9 @@ def _echo_pairing(check: PairingCheck) -> None:
         _echo(f"  not checked: {reason}")
     for note in check.notes:
         _echo(f"  note: {note}")
+    if check.partly_paired is not None:
+        for line in partly_paired_lines(check.partly_paired.sets):
+            _echo(f"  {line}")
 
 
 def pairings_summary(report: PairingsReport) -> str:

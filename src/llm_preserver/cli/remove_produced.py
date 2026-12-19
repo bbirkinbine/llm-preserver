@@ -2,10 +2,11 @@
 
 A produced version is removed whole, so the flag rules are strict: an
 ``@`` id needs ``--version``, ``--version`` belongs only to an ``@`` id,
-and file patterns never apply to a version. Each misuse is refused at
-exit 2 naming the flag, before the archive is read. The preview and
-result lines name the version ``@NAMESPACE/NAME v<N>``; the confirm
-contract and the re-run hint are ``remove``'s own.
+and neither file patterns nor ``--allow-partly-paired`` apply to a
+version. Each misuse is refused at exit 2 naming the flag, before the
+archive is read. The preview and result lines name the version
+``@NAMESPACE/NAME v<N>``; the confirm contract and the re-run hint are
+``remove``'s own.
 """
 
 from pathlib import Path
@@ -28,17 +29,21 @@ def _refuse(message: str) -> typer.Exit:
     return typer.Exit(code=2)
 
 
-def check_version_flags(model_id: str, version: int | None, patterns: list[str]) -> None:
-    """Refuse ``--version`` / ``--include`` misuse at exit 2, naming the flag.
+def check_version_flags(
+    model_id: str, version: int | None, patterns: list[str], *, allow_partly_paired: bool
+) -> None:
+    """Refuse ``--version`` misuse, alone or with a hub-only flag, at exit 2, naming the flag.
 
     Args:
         model_id: The id argument.
         version: The ``--version`` value, or None.
         patterns: The ``--include`` patterns.
+        allow_partly_paired: Whether ``--allow-partly-paired`` was given.
 
     Raises:
         typer.Exit: Exit 2 for an ``@`` id without ``--version``,
-            ``--version`` on a hub id, or patterns on a version.
+            ``--version`` on a hub id, or patterns or
+            ``--allow-partly-paired`` on a version.
     """
     if not model_id.startswith(PRODUCED_PREFIX):
         if version is not None:
@@ -59,6 +64,11 @@ def check_version_flags(model_id: str, version: int | None, patterns: list[str])
             "--include does not apply to a produced version: a version changes only by "
             f"being removed whole, so drop --include and run 'remove {model_id} --version "
             f"{version}'"
+        )
+    if allow_partly_paired:
+        raise _refuse(
+            "--allow-partly-paired does not apply to a produced version: a version a pairing "
+            "uses is never removed, so drop the flag"
         )
 
 

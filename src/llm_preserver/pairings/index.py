@@ -74,6 +74,11 @@ class IndexedPairing:
             keys.append((home.casefold(), path, paired.ref.pin))
         return keys
 
+    def paths_in(self, home: str) -> list[str]:
+        """The paths it names inside ``home`` (``file_keys``'s form, any case)."""
+        wanted = home.casefold()
+        return [path for found, path, _ in self.file_keys() if found == wanted]
+
 
 @dataclass(frozen=True)
 class UnreadablePairing:

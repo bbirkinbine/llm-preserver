@@ -76,9 +76,12 @@ def test_names_disagreeing_on_the_total_use_the_largest_and_say_so(tmp_path: Pat
 def test_a_shard_shaped_name_with_another_extension_gets_no_completeness_claim(
     tmp_path: Path, prefix: str, ext: str
 ) -> None:
-    model_dir = lay_names(tmp_path, shard_name(prefix, 1, 8, ext))
+    name = shard_name(prefix, 1, 8, ext)
 
-    assert facts(only_set(model_dir)) == (f"{prefix}-*{ext}", "unrecognized", None, None, 1, ())
+    found = only_set(lay_names(tmp_path, name))
+
+    assert facts(found) == (f"{prefix}-*{ext}", "unrecognized", None, None, 1, ())
+    assert found.held == ((name,),)
 
 
 def test_the_same_set_name_in_two_folders_is_two_sets(tmp_path: Path) -> None:
@@ -126,10 +129,13 @@ def test_a_total_too_large_to_believe_makes_no_completeness_claim(tmp_path: Path
 def test_shards_are_counted_by_number_when_two_sets_share_a_name(tmp_path: Path) -> None:
     """Shard 1 of both a 2-part and a 3-part set is one shard, never a third."""
     parts = ["00001-of-00002", "00002-of-00002", "00001-of-00003"]
-    found = only_set(lay_names(tmp_path, *(f"{HOME}/model-{part}.safetensors" for part in parts)))
+    one, two, also_one = (f"{HOME}/model-{part}.safetensors" for part in parts)
+
+    found = only_set(lay_names(tmp_path, one, two, also_one))
 
     assert (found.state, found.archived, found.required) == ("partial", 2, 3)
     assert found.missing == (f"{HOME}/model-00003-of-00003.safetensors",)
+    assert found.held == ((one, also_one), (two,))
 
 
 def test_a_shard_number_past_the_total_does_not_count_toward_it(tmp_path: Path) -> None:
@@ -137,4 +143,5 @@ def test_a_shard_number_past_the_total_does_not_count_toward_it(tmp_path: Path) 
     found = only_set(lay_names(tmp_path, *names))
 
     assert (found.state, found.archived, found.required) == ("partial", 1, 2)
+    assert found.held == ((names[0],),)
     assert found.note

@@ -46,6 +46,21 @@ ones included, or null when no record could be read.
 
 A partial set is an advisory. It never changes `integrity` or the exit code.
 
+**`partly_paired_sets`** is on each pairing that `pair add`, `show` and
+`verify` return. It lists the shard sets the pairing names some shards of but
+not all, an empty list when there are none, or null when the pairing or any of
+the records it needs could not be read. For a version you made, that means its
+record or its recipe, so the field can be null beside a filled `shard_sets`. In
+`show` it covers the shown model or
+version only. `pair list` and `status` do not have it.
+
+| Field | Meaning |
+| --- | --- |
+| `model_id` | The model the set is in; `@NAMESPACE/NAME/v<N>` for a version you made |
+| `name` | The set's name, as in `shard_sets` |
+| `required`, `named` | Shards the set needs (null when it cannot be counted), and how many the pairing names |
+| `not_named` | The other shards: `{path, archived}`, with `path` relative to the model directory |
+
 **`acquisition_scope`** has one entry per artifact, or is null when no record
 could be read: `format`, `quantization`, `source_repo`, `scope`, `revision`.
 
@@ -66,7 +81,8 @@ each file keeps its own commit and hash in the record.
 for the same model or version. `status` does not read recipes, so a version
 whose recipe needs a newer tool shows that only in `show` and `verify`.
 
-**A pairing entry** is the object `pair list --json` gives.
+**A pairing entry** is the object `pair list --json` gives, plus
+`partly_paired_sets` in `show`.
 
 **`notes`** holds the one-line warnings the human output would print.
 
@@ -158,7 +174,7 @@ are then null), and:
 | --- | --- | --- |
 | `produced` | `versions`, `strays`, `os_metadata` | `model_id`, `version`, `path`, `integrity`, `problems`, `unchecked`, `notes`, `record_problems`, `shard_sets`, `acquisition_scope` |
 | `engine_sources` | `sources`, `undeclared` | `url`, `path`, `integrity`, `pin_count`, `problems` (`{pin, detail}`), `unchecked`, `unrecorded_pins`, `partial_pins` (`{sha, unresolved_count}`) |
-| `pairings` | `pairings` | `model_id`, `id`, `path`, `integrity`, `problems`, `unchecked`, `closure_incomplete`, `notes` |
+| `pairings` | `pairings` | `model_id`, `id`, `path`, `integrity`, `problems`, `unchecked`, `closure_incomplete`, `notes`, `partly_paired_sets` |
 
 `integrity` in these three is one of:
 
@@ -173,7 +189,7 @@ are then null), and:
 A version's or pairing's `problems` are `{path, detail}`. `path` is the
 version's own file, relative to the version; or the file a recipe or pairing
 pins, as `OWNER/REPO/PATH` or `@NAMESPACE/NAME/v<N>/PATH`; or null when no file
-is involved. Pairings read no payload, so `--quick` leaves them `intact`.
+is involved. Pairings hash no payload, so `--quick` leaves them `intact`.
 
 Under `--quick`, `notes` says which checks were skipped.
 

@@ -8,11 +8,11 @@ confirm contract: a non-TTY run without ``--yes`` is refused at exit 2,
 and Ctrl-C mid-removal prints a re-run command that carries
 ``--version``. Flag misuse is refused at exit 2 naming the flag: an
 ``@`` id without ``--version``, ``--version`` on a hub id, and file
-patterns on a version. A hub file a recipe pins is refused at exit 2
-naming the version; a recipe this tool cannot read is exit 1. A version
-a pairing uses is refused at exit 2 naming the pairing, deleting nothing
-(spec 0037 criterion 10). After a
-removal, ``verify`` reports nothing left of the removed version.
+patterns or ``--allow-partly-paired`` (spec 0042) on a version. A hub
+file a recipe pins is refused at exit 2 naming the version; a recipe
+this tool cannot read is exit 1. A version a pairing uses is refused at
+exit 2 naming the pairing, deleting nothing (spec 0037 criterion 10).
+After a removal, ``verify`` reports nothing left of the removed version.
 
 Output is ``click.unstyle``d; nothing here counts lines through a
 stderr merge.
@@ -140,8 +140,14 @@ def test_ctrl_c_mid_removal_prints_a_rerun_command_carrying_the_version(
         (PRODUCED_ID, [], ["--version"]),
         (COMPANION_ID, ["--version", "1"], ["--version", COMPANION_ID]),
         (PRODUCED_ID, ["--version", "1", "--include", "gguf/*"], ["--include"]),
+        (PRODUCED_ID, ["--version", "1", "--allow-partly-paired"], ["--allow-partly-paired"]),
     ],
-    ids=["at-id-without-version", "version-on-a-hub-id", "patterns-on-a-version"],
+    ids=[
+        "at-id-without-version",
+        "version-on-a-hub-id",
+        "patterns-on-a-version",
+        "partly-paired-override-on-a-version",
+    ],
 )
 def test_flag_misuse_is_refused_at_exit_two_naming_the_flag(
     arch: Shelf, model_id: str, extra: list[str], named: list[str]
@@ -151,6 +157,7 @@ def test_flag_misuse_is_refused_at_exit_two_naming_the_flag(
     result, out = remove(arch.root, model_id, *extra, "--yes")
 
     assert result.exit_code == 2, out
+    assert "No such option" not in out  # the rule refuses it, not the parser
     for text in named:
         assert text in out
     assert tree_snapshot(arch.root) == before

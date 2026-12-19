@@ -31,6 +31,7 @@ from llm_preserver.remove.models import (
     reached_through_symlink,
 )
 from llm_preserver.remove.pairing_guard import refuse_paired_files
+from llm_preserver.remove.partly_paired_guard import PartlyPairedError, shards_left_out
 from llm_preserver.remove.recipe_guard import refuse_recipe_pinned_files
 
 
@@ -47,7 +48,13 @@ def _try_load(model_dir: Path) -> ModelRecord | None:
         return None
 
 
-def plan_removal(root: Path, model_id: str, include: Sequence[str] | None) -> RemovePlan:
+def plan_removal(
+    root: Path,
+    model_id: str,
+    include: Sequence[str] | None,
+    *,
+    allow_partly_paired: bool = False,
+) -> RemovePlan:
     """Plan a removal without deleting anything.
 
     Args:
@@ -56,6 +63,8 @@ def plan_removal(root: Path, model_id: str, include: Sequence[str] | None) -> Re
             validated by the CLI).
         include: fnmatch patterns for a pattern-scoped removal, or None
             / empty for a whole-model removal.
+        allow_partly_paired: Plan the removal of a shard a pairing leaves
+            out of a set it uses, instead of refusing it (spec 0042).
 
     Returns:
         The removal plan.
@@ -77,6 +86,9 @@ def plan_removal(root: Path, model_id: str, include: Sequence[str] | None) -> Re
             (spec 0033 criterion 9); a ``RemoveUserError``.
         RecipePinnedError: If a produced version's recipe pins a planned
             file (spec 0036 criterion 20); a ``RemoveUserError``.
+        PartlyPairedError: If a planned file is a shard some pairing
+            leaves out of a set it uses, and ``allow_partly_paired`` is
+            off; a ``RemoveUserError``.
     """
     require_archive(root)
     # remove relocates content too: it rewrites the very source_repo
@@ -125,9 +137,13 @@ def plan_removal(root: Path, model_id: str, include: Sequence[str] | None) -> Re
     # Spec 0033 criterion 9: a file any pairing references is never
     # deleted, by either granularity.
     record = plan.record if plan.record is not None else _try_load(model_dir)
-    refuse_paired_files(root, model_id, plan.files, record)
+    pairings = refuse_paired_files(root, model_id, plan.files, record)
     # Spec 0036 criterion 20: nor one a produced version's recipe pins.
     refuse_recipe_pinned_files(root, model_id, plan.files, record)
+    # Spec 0042 criterion 10, last: the one refusal a flag can lift.
+    plan.left_out = shards_left_out(model_id, plan.model_dir, plan.files, record, pairings)
+    if plan.left_out and not allow_partly_paired:
+        raise PartlyPairedError(model_id, plan.left_out)
     return plan
 
 

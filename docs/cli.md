@@ -2066,6 +2066,31 @@ the model files it references stay (see [remove](#remove--delete-a-model-or-some
 Because nothing can be removed, check the launch line and note before
 recording: the secret scan is a backstop, not a review.
 
+#### Naming only some shards of a set
+
+A weight split into shards needs one `--file` per shard. When a pairing
+names some shards of a set and not the others, `pair add` says so, with
+`--plan` too (spec 0042):
+
+```text
+  advisory: names 8 of 9 shards of acme/big-GGUF/gguf/Q8/big-Q8-*.gguf; not named: 8 (archived)
+  advisory: names 2 of 5 shards of other/tables-GGUF/gguf/XS/tables-*.gguf; not named: 1-3 (not archived)
+```
+
+The pairing is still recorded and the exit code does not change, because
+leaving a shard out can be right: an engine may read that data from
+another repo. The tool cannot tell which it is. **Say why in `--note`.**
+Without a note, one more advisory asks for it. Run `--plan` first: once
+recorded, a pairing cannot be changed, and adding the reason then means a
+second pairing beside the first.
+
+`show` and [`verify`](#pairings) print the same line for an existing
+pairing, worked out from the records each time. [`remove`](#remove--delete-a-model-or-some-of-its-files-from-the-archive)
+refuses to delete an archived shard that such a pairing leaves out.
+[`pair test`](#pair-test) does not catch an omission: its sandbox mounts
+the whole archive, so an engine that opens the other shards by name finds
+them.
+
 ### The secret scan
 
 A pairing is permanent, so a token pasted into a launch line or note
@@ -2618,7 +2643,7 @@ The envelope is the one [`sources` uses](#--json---plan-and-agents)
 
 | Schema | `data` |
 | --- | --- |
-| `llm-preserver.pair.add/1` | `{id, model_id, path, already_recorded, plan, complete, pairing, pins}`: `pairing` is the `pairing.json` content (each produced file with its `version` pin; the inlined object omits `min_reader_version`, and `schema_version` 2 implies a minimum reader of 2), `pins` one `sources pin` result per commit (`{url, sha, pinned, unfetchable, complete, plan}`). On a refusal: `{problems: [{code, input, detail}]}`, where `code` is 2 or 5 |
+| `llm-preserver.pair.add/1` | `{id, model_id, path, already_recorded, plan, complete, pairing, pins, partly_paired_sets, advisories}`: `pairing` is the `pairing.json` content (each produced file with its `version` pin; the inlined object omits `min_reader_version`, and `schema_version` 2 implies a minimum reader of 2), `pins` one `sources pin` result per commit (`{url, sha, pinned, unfetchable, complete, plan}`), `partly_paired_sets` the shard sets it [names only in part](#naming-only-some-shards-of-a-set) ([fields](json-output.md#shared-values)), and `advisories` the `advisory:` lines as printed. On a refusal: `{problems: [{code, input, detail}]}`, where `code` is 2 or 5 |
 | `llm-preserver.pair.list/1` | `{pairings: [{path, model_id, id, state, closure_incomplete, tests, pairing}]}`: `state` is `proven` or `recorded`; `pairing` is the `pairing.json` content inlined (each produced file with its `version` pin; `min_reader_version` is omitted, and `schema_version` 2 implies a minimum reader of 2); for an unreadable or newer pairing `state` is `unreadable` or `newer`, `pairing` and `tests` are `null`, and `error` says why. `tests` is `{count, latest: {file, started_at, outcome} or null, unreadable: [file names]}`, where `count` counts readable results only. `closure_incomplete` is `null` when `sources.json` cannot be read |
 | `llm-preserver.pair.test/1` | `{pairing, plan, outcome, result_path, result}`: `pairing` is the qualified id; `plan` is `{pairing, script_bytes, script_sha256, match: {kind, value}, timeout, isolation: {mechanism, version}}`, filled on every run; `outcome` (`pass`, `fail`, `timeout`), `result_path`, and `result` (the result file's content) are `null` for `--plan`. `result_path` is `null` and `result` still filled when the result could not be written. On a refusal: `{problems: [{code, input, detail}]}`, as for `pair add` |
 
@@ -3353,7 +3378,9 @@ Each pairing shows its state, `proven` or `recorded` (with
 start time, with `<n>` counting the readable results, or
 `last test: none`; `, <n> unreadable` is added when some result files
 could not be read (see [pair test](#test-results)).
-Only this model's files are listed under each pairing, by role. A
+Only this model's files are listed under each pairing, by role, then an
+`advisory:` line for each of this model's shard sets the pairing
+[names only in part](#naming-only-some-shards-of-a-set). A
 pairing filed under this model that cannot be read is listed as
 `- <owner>/<repo>/<id>  unknown (unreadable)`, and one with a newer
 schema as `- <owner>/<repo>/<id>  newer pairing`. The section is
@@ -3693,6 +3720,10 @@ own:
   disk at its size, the pairing is intact, and a `note:` line names
   the copy. If no superseded copy holds the pinned bytes, it is a
   problem.
+- **An `advisory:` line** under a pairing: it
+  [names only some shards](#naming-only-some-shards-of-a-set) of a set.
+  The line gives the ones it does not name and whether each is archived.
+  The pairing stays `intact`.
 
 Other outcomes:
 
@@ -4102,6 +4133,20 @@ Behavior worth knowing:
   pinning versions first. If any version's record or recipe cannot be
   read, or is newer than the tool, `remove` refuses at exit 1 and
   deletes nothing, as for an unreadable pairing.
+- **A shard a pairing leaves out needs a flag** (spec 0042). When a
+  pairing names some shards of a set, `remove` refuses at exit 2 to
+  delete an archived shard of that set the pairing does not name, and
+  lists each pairing and shard. `--yes` does not override it. The tool
+  cannot tell a forgotten shard from one the setup does without, and a
+  deleted shard may not be downloadable again. Check the pairing's note
+  (`pair list`), then pass `--allow-partly-paired`. The preview still
+  names the pairings. The flag lifts only this refusal: files a pairing
+  names or a recipe pins are refused with or without it, and reported
+  first. Only files in the record are guarded. After `pull --replace`,
+  an old (superseded) copy of the left-out shard is guarded as well, for
+  as long as the pairing pins the old copies of the set.
+  If only the left-out shard was replaced, the pairing pins no old copy,
+  so the old copy of that shard is not guarded; the new one is.
 
 ### Removing a produced version
 
@@ -4153,7 +4198,7 @@ Exit codes match the rest of the tool:
 | --- | --- | --- |
 | 0 | success | model or files removed; also a declined confirmation ("nothing removed") |
 | 1 | archive/usage | path is not an archive; malformed `<owner>/<repo>` or `@NAMESPACE/NAME`; a symlinked model or version directory (refused, never followed); pattern removal against a model with no readable record; a `pairing.json` that cannot be read or is newer than the tool, or a symlinked `pairings/`; a produced version's record or recipe that cannot be read or is newer than the tool (nothing removed) |
-| 2 | user input | unknown model (the archive's model ids are listed so a typo self-corrects); a pattern matching nothing; any non-interactive run (no terminal on stdin) without `--yes`; a planned file that a pairing references, or that a produced version's recipe pins; `--version` misuse (missing for an `@` id, given for a hub id, below 1, or with `--include`); a version the id does not have, one another version's recipe pins, or one a pairing uses (nothing removed) |
+| 2 | user input | unknown model (the archive's model ids are listed so a typo self-corrects); a pattern matching nothing; any non-interactive run (no terminal on stdin) without `--yes`; a planned file that a pairing references, or that a produced version's recipe pins; a shard a pairing leaves out of a set it uses, without `--allow-partly-paired`; `--version` misuse (missing for an `@` id, given for a hub id, below 1, or with `--include` or `--allow-partly-paired`); a version the id does not have, one another version's recipe pins, or one a pairing uses (nothing removed) |
 | 130 | interrupted | Ctrl-C during deletion — paste the re-run command (printed as the last line) to finish |
 
 Removing whole models, pattern subsets, or whole produced versions is
@@ -4197,6 +4242,10 @@ format as newer and stops or fails closed, except where noted:
     exits 1, or 3 when another version uses it as an input;
   - their `admit` skips that version when looking for a match, so repeating
     the admission writes a duplicate version.
+- **0.7.1 changes no format**, so hosts upgrade in any order. Until a host
+  has it, that host's `remove` still deletes a shard a pairing leaves out
+  without saying so. From 0.7.1 a scripted `remove --include ... --yes`
+  that would do that exits 2 instead of 0.
 
 How each version number makes the tool react is in
 [`data-structures.md`](data-structures.md#version-numbers-and-how-the-tool-reacts).

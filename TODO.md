@@ -215,7 +215,7 @@ Check items off as they ship; update when priorities shift.
   private validator to check `stored_as`. Make it a public function
   of `records` and call that.
 
-## Next spec (0042) — pick one
+## Next spec (0043) — pick one
 
 Engine-source preservation is the recommended next track (ADRs 0004,
 0005, 0006 accepted 2026-12-10). Its specs run in this order; each
@@ -258,6 +258,11 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- 0042 Partly paired shard sets (PR #112, issue #111): `pair add`,
+  `verify`, and `show` say which shards of a set a pairing leaves out and
+  whether each is archived, and `pair add` asks for a `--note`. `remove`
+  refuses to delete such a shard unless `--allow-partly-paired` is given.
+  No archive format change. Version 0.7.1.
 - 0041 Shard-set coverage (PR #110, issue #108): `status`, `show`, and
   `verify` say what each sharded weight set holds against what it needs,
   as an advisory that changes no integrity word or exit code. Each
@@ -823,15 +828,13 @@ queue entry did **not** make the spec and stay open here:
   first: does adding or changing an owner license make a new version
   (in the recipe identity), or is it bookkeeping like the copied
   license files (left out of it)? No admission has needed one yet.
-- [ ] **Acknowledge a deliberate shard gap** (issue #108; deferred from
-  spec 0041 on 2026-12-18, when one archived set would have used it).
-  Sketch: `gap add MODEL_ID --set NAME --reason replaced|not-needed
-  [--replaced-by OWNER/REPO/PATH] [--pairing ID] [--note TEXT]` and `gap
-  remove`, agent-first (ADR 0005). The tool fills in the missing shards; the
-  reason lives on the artifact in the model record, each replacement pinned
-  by SHA-256. It covers exactly the shards it names, and reads as out of date
-  when a replacement is gone. Match it by missing file name, not set name:
-  an unreadable index changes the set's name.
+- [ ] **Explain a partial shard set from its pairing** (the rest of issue
+  #108; planned as spec 0043, after 0042). Where a partial set is reported,
+  say which pairing uses the archived shards, and print that pairing's note
+  in `show`. A partial set no pairing uses gets a pointer to `pair add
+  --note`. This replaces the `gap add` / `gap remove` sketch (Brian,
+  2026-12-18): the one set that needed it is explained by its pairings'
+  notes, so a second place for the same reason is not worth a command.
 - [ ] **`pair add` with many files** (same run): a 40-file EXL3 pairing
   took 40 `--file PATH:ROLE` flags. Candidate: `--files-from FILE`, one
   `PATH:ROLE` per line, checked exactly like `--file`.

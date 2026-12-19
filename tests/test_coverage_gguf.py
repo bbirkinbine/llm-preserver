@@ -92,7 +92,10 @@ def test_a_gguf_set_is_counted_against_its_split_count(
 
     model_dir = lay_model(tmp_path, gguf_set(prefix, count, archived))
 
-    assert only_set(model_dir) == ShardSet(
+    found = only_set(model_dir)
+
+    assert found.held == tuple((shard_name(prefix, number, count),) for number in archived)
+    assert found == ShardSet(
         name=f"{prefix}-*.gguf",
         state="partial" if missing else "complete",
         source=SOURCE,
@@ -100,6 +103,7 @@ def test_a_gguf_set_is_counted_against_its_split_count(
         archived=len(archived),
         missing=tuple(shard_name(prefix, number, count) for number in missing),
         note=None,
+        held=found.held,
     )
 
 
