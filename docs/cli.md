@@ -3263,12 +3263,22 @@ only some, the cell says so after its flags (spec 0041):
 | `ok · 8/9` | One sharded set: the record names 8 of the 9 shards it needs |
 | `ok · 8/9 filename-derived` | The same, but the 9 comes from the file names, not from metadata |
 | `ok · 2/5 (paired)` | A pairing names at least one of the archived shards and none of the missing ones |
-| `ok · unrecognized shard names` | Names shaped like shards that the tool cannot count |
-| `ok · 1 partial, 1 unrecognized shard sets` | Several such sets; ` (1 paired)` follows when a pairing names one of the partial ones |
+| `ok · 2 partial shard sets` | Several partial sets; ` (1 paired)` follows when a pairing names one of them |
+| `ok · 1 uncounted shard set` | Names shaped like shards that the tool cannot count. `--json` calls this state `unrecognized` |
+| `ok · 3 complete, 2 uncounted shard sets` | The same beside other sets: every set is counted by state, complete ones included. Partial ones read `1 partial`, with ` (1 paired)` at the end as above |
 
 Nothing is added when every set is complete. This is an advisory: the gap may
 be deliberate, and it never changes `verify`'s verdict. `show` names the
 missing shards.
+
+Uncounted does not mean damaged: the tool cannot tell whether the set is
+complete. `show` and `verify` say why it has no count: the files are in a format the tool does not read as shards, or the
+total is not believable.
+
+```text
+- gguf/extra/tiny-chat-Q4_K-*.gguf_file: not counted: .gguf_file is not a shard format this tool reads
+- gguf/huge-*.safetensors: not counted: a total of over 65536 is not believable
+```
 
 When the gap is deliberate, record the setup that uses the shards with
 [`pair add --note`](#naming-only-some-shards-of-a-set). There is no separate
@@ -4285,6 +4295,10 @@ format as newer and stops or fails closed, except where noted:
   partial shard set in `verify` and `show` is longer, and `status` can add
   ` (paired)`. A script that matches those lines whole should read `--json`
   instead.
+- **0.7.3 changes no format**, so hosts upgrade in any order. Only the words
+  for a shard set the tool cannot count differ: `status` says `uncounted` and
+  counts the complete sets beside it, and `show` and `verify` give the
+  reason. `--json` still says `unrecognized`.
 
 How each version number makes the tool react is in
 [`data-structures.md`](data-structures.md#version-numbers-and-how-the-tool-reacts).

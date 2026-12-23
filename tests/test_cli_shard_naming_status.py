@@ -4,7 +4,7 @@ Which pairings name a set is pinned in ``test_shard_naming.py``; the cells
 of a set no pairing names are in ``test_cli_coverage.py``.
 
 Expected red (test-first): the cell has no mark (behavior-level
-AssertionError). The ``unrecognized`` case pins today's behavior.
+AssertionError). The ``unrecognized`` case pins that no mark is added.
 """
 
 import re
@@ -64,9 +64,9 @@ BY_NAME = named_files(["gguf/model-00001-of-00002.safetensors"])
         (
             PARTIAL | UNCOUNTED,
             PARTIAL | UNCOUNTED,
-            "ok · 1 partial, 1 unrecognized shard sets (1 paired)",
+            "ok · 1 partial, 1 uncounted shard sets (1 paired)",
         ),
-        (UNCOUNTED, UNCOUNTED, "ok · unrecognized shard names"),
+        (UNCOUNTED, UNCOUNTED, "ok · 1 uncounted shard set"),
     ],
     ids=["by-name", "one-of-two", "counts-partial-sets-only", "unrecognized"],
 )

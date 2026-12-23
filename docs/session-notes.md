@@ -1041,6 +1041,11 @@ is in `AGENTS.md`.
     EXL3 service ran a different engine than the one assumed.
   Owed: upgrade the tool on both hosts after merge; spec 0035
   (`pair test`).
+- **Session 47 (2026-12-23): version 0.7.3, issue #114, no spec.** Two
+  small `.gguf_file` files beside three complete weight sets made `status`
+  read `ok · 2 unrecognized shard sets`, which looked like damage. The text
+  now counts the complete sets too and gives the reason a set has no count.
+  `--json` states are unchanged. Owed: 0.7.3 on every host, in any order.
 - **Session 46 (2026-12-18 and 19, PRs #112, #113): specs 0042, partly
   paired shard sets, and 0043, explained shard gaps.** Trigger: issue #111. A pairing named 8 of a quant's 9 shards,
   nothing said so, and `remove` deleted the ninth with exit 0 while
