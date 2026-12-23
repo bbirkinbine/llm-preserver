@@ -244,7 +244,7 @@ def test_only_a_partial_set_gets_an_ending(
     ending = "; named by pairing " if paired else "; no pairing names it"
     assert ending in set_line(lines, "gguf/part-*.gguf")
     assert set_line(lines, "gguf/whole-*.gguf").endswith("the file names say 9")
-    assert set_line(lines, "gguf/odd-*.gguf_file").endswith("not a recognized shard set")
+    assert set_line(lines, "gguf/odd-*.gguf_file").endswith("is not a shard format this tool reads")
 
 
 @verify_and_show

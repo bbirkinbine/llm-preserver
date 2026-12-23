@@ -42,6 +42,8 @@ EIGHT_OF_NINE = gguf_set(Q8, 9, [1, 2, 3, 4, 5, 6, 7, 9])
 ONE_OF_TWO_BY_NAME = named_files(["gguf/model-00001-of-00002.safetensors"])
 UNRECOGNIZED = named_files(["gguf/tiny-Q4_K-00001-of-00008.gguf_file"])
 COMPLETE = gguf_set("gguf/tiny-Q6_K", 2, [1, 2])
+UNBELIEVABLE = named_files(["gguf/huge-00001-of-99999.safetensors"])
+WRONG_FORMAT = "not counted: .gguf_file is not a shard format this tool reads"
 INDEX = "hf-snapshot/model.safetensors.index.json"
 
 
@@ -84,11 +86,27 @@ def advisories(lines: list[str]) -> list[str]:
         (COMPLETE, "ok"),
         (EIGHT_OF_NINE | COMPLETE, "ok · 8/9"),
         (ONE_OF_TWO_BY_NAME, "ok · 1/2 filename-derived"),
-        (UNRECOGNIZED, "ok · unrecognized shard names"),
-        (EIGHT_OF_NINE | UNRECOGNIZED, "ok · 1 partial, 1 unrecognized shard sets"),
+        (UNRECOGNIZED, "ok · 1 uncounted shard set"),
+        (UNRECOGNIZED | UNBELIEVABLE, "ok · 2 uncounted shard sets"),
+        (COMPLETE | UNRECOGNIZED, "ok · 1 complete, 1 uncounted shard sets"),
+        (EIGHT_OF_NINE | UNRECOGNIZED, "ok · 1 partial, 1 uncounted shard sets"),
+        (
+            COMPLETE | EIGHT_OF_NINE | UNRECOGNIZED,
+            "ok · 1 complete, 1 partial, 1 uncounted shard sets",
+        ),
         (EIGHT_OF_NINE | ONE_OF_TWO_BY_NAME, "ok · 2 partial shard sets"),
     ],
-    ids=["complete", "partial", "by-name", "unrecognized", "one-of-each", "two-partial"],
+    ids=[
+        "complete",
+        "partial",
+        "by-name",
+        "uncounted",
+        "two-uncounted",
+        "complete-and-uncounted",
+        "partial-and-uncounted",
+        "one-of-each",
+        "two-partial",
+    ],
 )
 def test_status_says_what_the_shard_sets_lack(
     tmp_path: Path, payloads: dict[str, bytes], cell: str
@@ -142,9 +160,19 @@ def test_show_lists_complete_and_unrecognized_sets_after_the_record(tmp_path: Pa
     assert "2/2" in complete
     assert "split.count" in complete
     assert "missing" not in complete
-    assert "not a recognized shard set" in only_line(block(lines), "gguf/tiny-Q4_K-*.gguf_file")
+    assert only_line(block(lines), "gguf/tiny-Q4_K-*.gguf_file").endswith(WRONG_FORMAT)
     last_record_row = max(i for i, line in enumerate(lines) if line.startswith("| "))
     assert lines.index("Shard sets:") > last_record_row
+
+
+@pytest.mark.parametrize("argv", [("show", MODEL_ID), ("verify",)], ids=["show", "verify"])
+def test_an_unbelievable_total_is_the_reason_given_not_the_format(
+    tmp_path: Path, argv: tuple[str, ...]
+) -> None:
+    lines = run(lay_model(tmp_path, UNBELIEVABLE), *argv)
+
+    line = only_line(lines, "gguf/huge-*.safetensors: ")
+    assert line.endswith("not counted: a total of over 65536 is not believable")
 
 
 def test_show_says_why_metadata_was_not_used(tmp_path: Path) -> None:
@@ -185,7 +213,7 @@ def test_verify_advises_per_lacking_set_and_judges_as_before(
     assert len(found) == 2, "\n".join(lines)
     partial = only_line(found, f"{Q8}-*.gguf")
     assert all(text in partial for text in ("8/9", "split.count", "missing 8"))
-    assert "not a recognized shard set" in only_line(found, "gguf/tiny-Q4_K-*.gguf_file")
+    assert only_line(found, "gguf/tiny-Q4_K-*.gguf_file").endswith(WRONG_FORMAT)
     verdict, total = lines.index(f"{MODEL_ID}  {state}"), lines.index(f"1 model: 1 {state}")
     assert all(verdict < lines.index(line) < total for line in found)
 

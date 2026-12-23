@@ -37,7 +37,7 @@ ones included, or null when no record could be read.
 | Field | Meaning |
 | --- | --- |
 | `name` | The index's path, or `<dir>/<prefix>-*<ext>` for a set found by file name |
-| `state` | `complete`, `partial`, or `unrecognized` (shard-shaped names that cannot be counted) |
+| `state` | `complete`, `partial`, or `unrecognized` (shard-shaped names that cannot be counted; the text output says `uncounted`) |
 | `source` | Where `required` comes from: `safetensors-index`, `gguf-split-count`, `filename`; null when unrecognized |
 | `required`, `archived` | Shards the set needs, and how many the record names |
 | `missing` | The absent shards' file names |

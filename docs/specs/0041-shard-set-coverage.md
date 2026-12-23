@@ -64,8 +64,10 @@ is deferred (D2).
    - A total above 65,536 (`split.count` is a `uint16`) is not believed: the
      set is `unrecognized` with a note, since every missing shard is listed.
 5. **Unrecognized names.** A file whose name has the shard shape but whose
-   extension is not `.gguf` or `.safetensors` reports `not a recognized
-   shard set`, with no count and no completeness claim.
+   extension is not `.gguf` or `.safetensors` reports `not counted: <ext> is
+   not a shard format this tool reads`, with no count and no completeness
+   claim. A set whose total is not believable gives that as its reason
+   instead (wording revised in 0.7.3, issue #114).
 6. **The issue's five fixtures**, as records with small synthetic payloads:
 
    | Fixture | Result |
@@ -73,15 +75,17 @@ is deferred (D2).
    | DeepSeek `UD-Q8_K_XL`, shard 8 absent | partial, 8/9, missing 8, `gguf-split-count` |
    | Maya `IQ1_S`, shards 1-3 absent | partial, 2/5, missing 1-3, `gguf-split-count` |
    | dealignai EXL3, 44 files `-of-00044` and 2 `-of-00048` | complete, 46/46, `safetensors-index`, no advisory |
-   | GLM `UD-IQ4_XS` `.gguf_file`, 1 present | not a recognized shard set |
-   | GLM `UD-Q4_K_XL` `.gguf_file`, 1 present | not a recognized shard set |
+   | GLM `UD-IQ4_XS` `.gguf_file`, 1 present | not counted: not a shard format |
+   | GLM `UD-Q4_K_XL` `.gguf_file`, 1 present | not counted: not a shard format |
 
 ### Showing it
 
 7. **`status`** appends to the completeness cell, only when there is
-   something to say: `ok · 8/9`, `ok · 8/9 filename-derived`, `ok ·
-   unrecognized shard names`. With several such sets it counts them by state
-   (`ok · 1 partial, 1 unrecognized shard sets`). The suffix also follows a
+   something to say: `ok · 8/9`, `ok · 8/9 filename-derived`, `ok · 1
+   uncounted shard set`. With several such sets it counts them by state
+   (`ok · 1 partial, 1 uncounted shard sets`), and when one is uncounted it
+   counts the complete sets too (`ok · 3 complete, 2 uncounted shard sets`;
+   0.7.3, issue #114). The suffix also follows a
    cell that is not `ok`. A model whose sets are all complete prints exactly
    what it prints today.
 8. **`show`** adds a `Shard sets:` block with one line per set: name,

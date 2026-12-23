@@ -6,6 +6,7 @@ is cleaned before it is returned.
 """
 
 from collections.abc import Sequence
+from pathlib import PurePosixPath
 
 from llm_preserver.archive import ModelSummary
 from llm_preserver.coverage import ShardSet, shard_sets_of
@@ -21,6 +22,9 @@ _SOURCES = {
     "gguf-split-count": "split.count",
     "filename": "filename-derived",
 }
+_STATE_WORDS = (("complete", "complete"), ("partial", "partial"), ("unrecognized", "uncounted"))
+"""How ``status`` words each state, in the order it lists them."""
+
 _MOST_MISSING = 10
 """How many missing names or number ranges one line spells out."""
 
@@ -41,28 +45,25 @@ def coverage_suffix(summary: ModelSummary, index: PairingIndex | None, home: str
     """
     if summary.record is None or summary.model_dir is None:
         return ""
-    lacking = [
-        shard_set
-        for shard_set in shard_sets_of(summary.record, summary.model_dir)
-        if shard_set.state != "complete"
-    ]
+    shard_sets = shard_sets_of(summary.record, summary.model_dir)
+    lacking = [shard_set for shard_set in shard_sets if shard_set.state != "complete"]
     if not lacking:
         return ""
-    if len(lacking) == 1:
+    uncounted = any(shard_set.state == "unrecognized" for shard_set in lacking)
+    if len(lacking) == 1 and not uncounted:
         (only,) = lacking
-        if only.state == "unrecognized":
-            return " · unrecognized shard names"
         by_name = f" {_SOURCES['filename']}" if only.source == "filename" else ""
         paired = " (paired)" if naming_of(index, home, only).pairings else ""
         return f" · {only.archived}/{only.required}{by_name}{paired}"
-    states = [shard_set.state for shard_set in lacking]
-    counts = [
-        f"{states.count(state)} {state}" for state in ("partial", "unrecognized") if state in states
-    ]
+    # An uncounted set alone reads like damage, so the complete ones are counted beside it.
+    shown = shard_sets if uncounted else lacking
+    states = [shard_set.state for shard_set in shown]
+    counts = [f"{states.count(state)} {word}" for state, word in _STATE_WORDS if state in states]
+    noun = "shard set" if len(shown) == 1 else "shard sets"
     partial = [shard_set for shard_set in lacking if shard_set.state == "partial"]
     named = sum(1 for shard_set in partial if naming_of(index, home, shard_set).pairings)
     mark = f" ({named} paired)" if named else ""
-    return f" · {', '.join(counts)} shard sets{mark}"
+    return f" · {', '.join(counts)} {noun}{mark}"
 
 
 def set_lines(
@@ -134,15 +135,20 @@ def _partly_paired_line(partly: PartlyPairedSet) -> str:
 
 def _set_line(shard_set: ShardSet) -> str:
     if shard_set.source is None:
-        line = f"{shard_set.name}: not a recognized shard set"
-    else:
-        count = f"{shard_set.archived}/{shard_set.required}"
-        line = f"{shard_set.name}: {count} shards ({_SOURCES[shard_set.source]})"
-        if shard_set.missing:
-            line += f", missing {_listed(shard_set.missing)}"
+        return clean_text(f"{shard_set.name}: {_not_counted(shard_set)}", single_line=True)
+    count = f"{shard_set.archived}/{shard_set.required}"
+    line = f"{shard_set.name}: {count} shards ({_SOURCES[shard_set.source]})"
+    if shard_set.missing:
+        line += f", missing {_listed(shard_set.missing)}"
     if shard_set.note is not None:
         line += f"; {shard_set.note}"
     return clean_text(line, single_line=True)
+
+
+def _not_counted(shard_set: ShardSet) -> str:
+    """Why an unrecognized set has no count: its note, or else its file format."""
+    ext = PurePosixPath(shard_set.name).suffix
+    return f"not counted: {shard_set.note or f'{ext} is not a shard format this tool reads'}"
 
 
 def _naming_text(shard_set: ShardSet, naming: SetNaming) -> str:

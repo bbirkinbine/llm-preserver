@@ -258,6 +258,9 @@ queue entry did **not** make the spec and stay open here:
 
 ## Shipped
 
+- Version 0.7.3 (issue #114, no spec): `status` says `uncounted` for a
+  shard set the tool cannot count and counts the complete sets beside it;
+  `show` and `verify` say why it has no count. No archive format change.
 - 0043 Explained shard gaps (PR #113, issue #108): `verify` and `show`
   name the pairing that uses a partial shard set, `show` prints that
   pairing's note, `status` adds `(paired)`, and `--json` gains `named_by`.
