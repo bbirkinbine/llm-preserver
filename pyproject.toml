@@ -33,7 +33,7 @@ dev = [
   "pre-commit",
   # Stubs for the tqdm subclass in hub/progress_bridge.py (spec 0026);
   # held to the runtime tqdm series rather than the newest stub build.
-  "types-tqdm>=4.70.0.20261204,<4.71",
+  "types-tqdm>=4.70.0.20261217,<4.71",
   # Optional verification depth — cheap when an agent does the labor.
   # Uncomment per project once there is real logic worth the rigor:
   # "pytest-cov",       # line-coverage report: uv run pytest --cov (CI does not gate on it)
