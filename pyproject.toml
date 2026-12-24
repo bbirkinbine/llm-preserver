@@ -13,8 +13,8 @@ dependencies = [
     "hf-xet>=1.8.2,<1.9; platform_machine == 'x86_64' or platform_machine == 'amd64' or platform_machine == 'AMD64' or platform_machine == 'arm64' or platform_machine == 'aarch64'",
     "huggingface-hub>=1.26.0,<2",
     "pydantic>=2.14.4",
-    "tqdm>=4.70.1",
-    "typer>=0.29.3",
+    "tqdm>=4.70.2",
+    "typer>=0.29.5",
 ]
 
 [project.scripts]
@@ -28,8 +28,8 @@ build-backend = "uv_build"
 dev = [
   "pytest>=9.2.0",
   "pytest-asyncio",
-  "ruff>=0.17.6",
-  "mypy>=2.4.1",
+  "ruff>=0.17.8",
+  "mypy>=2.5.0",
   "pre-commit",
   # Stubs for the tqdm subclass in hub/progress_bridge.py (spec 0026);
   # held to the runtime tqdm series rather than the newest stub build.
